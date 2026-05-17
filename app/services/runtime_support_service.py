@@ -352,3 +352,10 @@ def clean_username(v: str | None) -> str:
         return ""
     return u
 
+
+def maybe_send_goal_milestone_bot(entry: dict | None, conn=None):
+    # Reuse current production logic until milestone flow is moved out of legacy.
+    from app.web.api_miniapp_legacy import _maybe_send_goal_milestone_bot
+
+    return _maybe_send_goal_milestone_bot(entry, conn=conn)
+

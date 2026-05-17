@@ -21,6 +21,7 @@ os.environ.setdefault("TG_AGG_DISABLE_BACKGROUND_WORKER", "1")
 
 from app.db.miniapp_migrations import run_migrations
 from app.db.pg import pg_exec, pg_fetch, pg_one
+from app.services.payroll_service import payroll_period_for, previous_payroll_periods
 from app.web import api_miniapp_legacy as legacy
 from main_web import app
 
@@ -324,8 +325,8 @@ def smoke_shifts(admin, operator_user, operator):
 def smoke_payroll(admin, operator_user, operator, model):
     ac = admin_client(admin)
     oc = operator_client(operator_user, operator)
-    current = legacy._payroll_period_for()
-    previous = legacy._previous_payroll_periods(count=1)[0]
+    current = payroll_period_for()
+    previous = previous_payroll_periods(count=1)[0]
     insert_income(operator, model, 100.50, occurred_at=current["from"] + timedelta(hours=2))
     insert_income(operator, model, 200.25, occurred_at=previous["from"] + timedelta(hours=2))
     mine = oc.get("/api/miniapp/payroll/me")

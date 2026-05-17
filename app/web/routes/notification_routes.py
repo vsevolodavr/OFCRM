@@ -18,6 +18,7 @@ from app.services.runtime_support_service import (
     admin_settings_for_user,
     cleanup_screen_token,
     insert_operator_notification,
+    maybe_send_goal_milestone_bot,
     to_str,
 )
 from app.services.shift_service import resolve_shift_submission_payload
@@ -206,7 +207,7 @@ def register_notification_routes(bp):
             tg_id=g.tg_id,
             resolve_shift_submission_fn=_resolve_shift_submission,
             insert_operator_notification_fn=insert_operator_notification,
-            maybe_send_goal_milestone_fn=lambda *args, **kwargs: None,
+            maybe_send_goal_milestone_fn=maybe_send_goal_milestone_bot,
             cleanup_screen_token_fn=cleanup_screen_token,
             to_str_fn=to_str,
         )
