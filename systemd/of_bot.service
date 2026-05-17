@@ -1,0 +1,15 @@
+[Unit]
+Description=OF Management Bot
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/of_bot
+EnvironmentFile=/opt/of_bot/.env
+ExecStart=/opt/of_bot/venv/bin/python main_bot.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

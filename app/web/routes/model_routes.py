@@ -1,0 +1,36 @@
+from flask import request
+
+from app.web.api_miniapp_legacy import require_admin, require_auth
+from app.services.model_service import (
+    create_model_payload,
+    delete_model_payload,
+    get_models_payload,
+    update_model_payload,
+)
+from app.web.common.responses import jsonify_safe
+
+
+def register_model_routes(bp):
+    @bp.route("/models", methods=["GET"])
+    @require_auth
+    def list_models_route():
+        payload, status = get_models_payload()
+        return jsonify_safe(payload, status)
+
+    @bp.route("/models", methods=["POST"])
+    @require_admin
+    def add_model_route():
+        payload, status = create_model_payload(request.get_json(silent=True) or {})
+        return jsonify_safe(payload, status)
+
+    @bp.route("/models/<model_id>", methods=["PUT"])
+    @require_admin
+    def update_model_route(model_id):
+        payload, status = update_model_payload(model_id, request.get_json(silent=True) or {})
+        return jsonify_safe(payload, status)
+
+    @bp.route("/models/<model_id>", methods=["DELETE"])
+    @require_admin
+    def delete_model_route(model_id):
+        payload, status = delete_model_payload(model_id)
+        return jsonify_safe(payload, status)

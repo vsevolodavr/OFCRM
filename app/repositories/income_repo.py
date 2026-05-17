@@ -1,0 +1,214 @@
+"""Income-related SQL queries."""
+
+from app.db.pg import pg_exec, pg_fetch, pg_one
+
+
+def get_team_goal_daily_rows(date_from: str, date_to: str):
+    return pg_fetch(
+        """SELECT ie.occurred_at::date AS d, COALESCE(SUM(ie.amount),0) AS total
+           FROM income_entries ie
+           JOIN miniapp_team_goal_operator_targets t
+             ON t.operator_id=ie.operator_id
+            AND t.goal_id=1
+            AND t.target_amount > 0
+           WHERE ie.status='approved'
+             AND ie.occurred_at::date BETWEEN %s::date AND %s::date
+           GROUP BY ie.occurred_at::date
+           ORDER BY ie.occurred_at::date""",
+        (date_from, date_to),
+    )
+
+
+def list_income_admin(where_sql: str, params: tuple):
+    return pg_fetch(
+        f"""SELECT ie.*, o.display_name AS operator_name, m.name AS model_name
+           FROM income_entries ie
+           JOIN operators o ON o.id = ie.operator_id
+           JOIN models    m ON m.id = ie.model_id
+           {where_sql}
+           ORDER BY ie.created_at DESC
+           LIMIT 5000""",
+        params,
+    )
+
+
+def list_income_operator(where_sql: str, params: tuple):
+    return pg_fetch(
+        f"""SELECT ie.*, m.name AS model_name
+           FROM income_entries ie
+           JOIN models m ON m.id = ie.model_id
+           {where_sql}
+           ORDER BY ie.created_at DESC
+           LIMIT 5000""",
+        params,
+    )
+
+
+def list_expenses(where_sql: str, params: tuple):
+    return pg_fetch(
+        f"""SELECT id,
+                   amount,
+                   expense_type,
+                   social_source,
+                   model_name,
+                   comment,
+                   occurred_at,
+                   created_at
+            FROM miniapp_expenses
+            {where_sql}
+            ORDER BY occurred_at DESC, created_at DESC
+            LIMIT 1000""",
+        params,
+    )
+
+
+def create_expense(
+    expense_id: str,
+    amount: float,
+    expense_type: str,
+    social: str | None,
+    model_name: str | None,
+    comment: str | None,
+    occurred_at: str | None,
+    created_by_user_id: str,
+):
+    return pg_exec(
+        """INSERT INTO miniapp_expenses
+           (id, amount, expense_type, social_source, model_name, comment, occurred_at, created_by_user_id)
+           VALUES (%s, %s, %s, %s, %s, %s, COALESCE(%s::date::timestamptz, now()), %s)
+           RETURNING id,
+                     amount,
+                     expense_type,
+                     social_source,
+                     model_name,
+                     comment,
+                     occurred_at,
+                     created_at""",
+        (expense_id, amount, expense_type, social, model_name, comment, occurred_at, created_by_user_id),
+    )
+
+
+def get_active_model_by_name(model_name: str):
+    return pg_one("SELECT * FROM models WHERE name = %s AND is_active = true", (model_name,))
+
+
+def has_open_shift(operator_id: str):
+    return pg_one(
+        "SELECT 1 FROM shift_sessions WHERE operator_id=%s AND status='opened' LIMIT 1",
+        (operator_id,),
+    )
+
+
+def get_active_payment_requisite(requisite_id: str):
+    return pg_one(
+        """SELECT *
+           FROM miniapp_payment_requisites
+           WHERE id=%s AND is_active=true""",
+        (requisite_id,),
+    )
+
+
+def get_matching_active_payment_requisite(entry_subtype: str, crypto_network: str):
+    return pg_one(
+        """SELECT id
+           FROM miniapp_payment_requisites
+           WHERE is_active=true
+             AND (
+               (payment_type='paypal' AND %s='PayPal')
+               OR (payment_type='card' AND %s='Карта')
+               OR (payment_type='crypto' AND network=%s)
+             )
+           LIMIT 1""",
+        (entry_subtype, entry_subtype, crypto_network),
+    )
+
+
+def find_recent_duplicate_income(
+    operator_id: str,
+    model_id: str,
+    entry_type: str,
+    entry_subtype: str,
+    amount: float,
+    status: str,
+):
+    return pg_one(
+        """SELECT *
+           FROM income_entries
+           WHERE operator_id=%s
+             AND model_id=%s
+             AND entry_type=%s
+             AND COALESCE(entry_subtype,'')=%s
+             AND amount=%s
+             AND status=%s
+             AND created_at >= (now() - interval '20 seconds')
+           ORDER BY created_at DESC
+           LIMIT 1""",
+        (operator_id, model_id, entry_type, entry_subtype or "", amount, status),
+    )
+
+
+def get_new_admin_notification_for_income(entry_id: str):
+    return pg_one(
+        """SELECT id
+           FROM admin_notifications
+           WHERE related_entity_type='income_entry'
+             AND related_entity_id=%s
+             AND status='new'
+             AND type='payment_confirmation'
+           ORDER BY created_at DESC
+           LIMIT 1""",
+        (entry_id,),
+    )
+
+
+def insert_admin_income_notification(entry_id: str, operator_id: str, title: str, body: str, payload_json: str):
+    return pg_exec(
+        """INSERT INTO admin_notifications
+           (type, related_entity_type, related_entity_id, operator_id,
+            status, title, body, payload_json)
+           VALUES ('payment_confirmation','income_entry',%s,%s,'new',%s,%s,%s::jsonb)""",
+        (entry_id, operator_id, title, body, payload_json),
+    )
+
+
+def insert_income_entry(
+    operator_id: str,
+    model_id: str,
+    entry_type: str,
+    entry_subtype: str,
+    amount: float,
+    meta_json: str,
+    status: str,
+    occurred_at_override,
+):
+    return pg_exec(
+        """INSERT INTO income_entries
+           (operator_id, model_id, entry_type, entry_subtype, amount, meta_json, status, source, occurred_at)
+           VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, 'operator', COALESCE(%s, now()))
+           RETURNING *""",
+        (operator_id, model_id, entry_type, entry_subtype, amount, meta_json, status, occurred_at_override),
+    )
+
+
+def insert_income_event(entry_id: str, actor_user_id: str, event_type: str, comment: str | None = None, conn=None):
+    return pg_exec(
+        """INSERT INTO income_entry_events (income_entry_id, actor_user_id, event_type, comment)
+           VALUES (%s, %s, %s, %s)""",
+        (entry_id, actor_user_id, event_type, comment),
+        conn=conn,
+    )
+
+
+def get_income_entry(entry_id: str):
+    return pg_one("SELECT * FROM income_entries WHERE id = %s", (entry_id,))
+
+
+def set_income_status(entry_id: str, status: str):
+    return pg_exec(
+        "UPDATE income_entries SET status=%s, updated_at=now() WHERE id=%s",
+        (status, entry_id),
+    )
+
+
+def get_model_name(model_id: str):
+    return pg_one("SELECT name FROM models WHERE id=%s", (model_id,))

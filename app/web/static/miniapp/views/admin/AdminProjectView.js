@@ -1,0 +1,1243 @@
+// PROJECT PAGE — SHIFTS GRID
+// ═══════════════════════════════════════════════════════════════
+
+function renderProject(){
+  const el=document.getElementById("page-project");
+  if(!["shifts","ops","mods"].includes(S.projTab)) S.projTab="shifts";
+  const t=S.projTab;
+  const days=["Пн","Вт","Ср","Чт","Пт","Сб","Вс"];
+  const todayDow=(new Date().getDay()+6)%7; // 0=Пн
+  const shiftPendingTotal=(SHIFT_SUBMISSIONS||[]).filter(s=>(s.status||"")==="submitted").length;
+
+  const tabs=`<div class="tabs">
+    <button class="tab ${t==="shifts"?"active":""}" onclick="setProjTab('shifts')">🗓 Смены${shiftPendingTotal?` · ${shiftPendingTotal}`:""}</button>
+    <button class="tab ${t==="ops"?"active":""}" onclick="setProjTab('ops')">Операторы / Тимлиды</button>
+    <button class="tab ${t==="mods"?"active":""}" onclick="setProjTab('mods')">Модели</button>
+  </div>`;
+
+
+  if(t==="shifts"){
+    const offset=Math.max(-3,Math.min(3,S.shiftWeekOffset||0));
+    S.shiftWeekOffset=offset;
+    // Вычисляем начало текущей недели (понедельник)
+    const today=new Date();
+    const curMon=new Date(today);
+    curMon.setDate(today.getDate()-((today.getDay()+6)%7)+offset*7);
+
+    // 3 недели: [0..20] — 3 строки по 7 дней
+    const weekStart=new Date(curMon);
+    const dates=Array.from({length:7},(_,i)=>{
+      const d=new Date(weekStart);
+      d.setDate(weekStart.getDate()+i);
+      return d;
+    });
+
+    const dayNames=["Пн","Вт","Ср","Чт","Пт","Сб","Вс"];
+    const week=dates;
+    const isToday=(d)=>d.getDate()===today.getDate()&&d.getMonth()===today.getMonth()&&d.getFullYear()===today.getFullYear();
+
+    // Approved shifts are rendered from DB assignments, not from stale UI state.
+    function opHasShift(op, date){
+      const key=getShiftKey(date);
+      const opId=String(op?._uuid||"");
+      const tg=String(op?.tg||"");
+      return (SHIFT_ASSIGNMENTS||[]).some(a=>{
+        if((a.status||"")!=="approved") return false;
+        if(String(a.shift_date||"").slice(0,10)!==key) return false;
+        return String(a.operator_id||"")===opId || String(a.telegram_id||"")===tg;
+      });
+    }
+    // Был ли реально открыт shift_session оператором за этот день?
+    function opWorkedOnDate(op, date){
+      const key=getShiftKey(date);
+      const opId=String(op?._uuid||"");
+      return (SHIFT_WORKED_DATES||[]).some(w=>
+        String(w.operator_id||"")===opId && String(w.shift_date||"").slice(0,10)===key
+      );
+    }
+    // Статус ячейки: approved + прошедший день + не было session = "missed"
+    const _today=new Date(); _today.setHours(0,0,0,0);
+    function opCellStatus(op, date){
+      const has=opHasShift(op,date);
+      if(!has) return "none";
+      const d=new Date(date); d.setHours(0,0,0,0);
+      const past=d < _today;
+      const worked=opWorkedOnDate(op,date);
+      if(worked) return "worked";
+      if(past) return "missed";
+      return "planned";
+    }
+
+    // Заголовок недели
+    function weekLabel(week){
+      const a=week[0], b=week[6];
+      const fmt=(d)=>`${d.getDate()} ${d.toLocaleString("ru",{month:"short"})}`;
+      return `${fmt(a)} — ${fmt(b)}`;
+    }
+
+    const calHTML=`
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+        <button onclick="if((S.shiftWeekOffset||0)>-3){S.shiftWeekOffset=(S.shiftWeekOffset||0)-1;renderProject()}" ${offset<=-3?'disabled style="background:rgba(255,255,255,.03);border:1.5px solid rgba(255,255,255,.08);color:rgba(255,255,255,.24);width:40px;height:40px;border-radius:12px;cursor:default;font-size:20px;display:flex;align-items:center;justify-content:center;flex-shrink:0"':'style="background:var(--sec);border:1.5px solid rgba(255,255,255,.12);color:var(--text);width:40px;height:40px;border-radius:12px;cursor:pointer;font-size:20px;display:flex;align-items:center;justify-content:center;flex-shrink:0"'}>‹</button>
+        <div style="text-align:center">
+          <div style="font-size:13px;font-weight:700">${weekLabel(week)}</div>
+          <div style="font-size:11px;color:var(--hint);margin-top:2px">1 неделя · вперед и назад на 3 недели</div>
+        </div>
+        <button onclick="if((S.shiftWeekOffset||0)<3){S.shiftWeekOffset=(S.shiftWeekOffset||0)+1;renderProject()}" ${offset>=3?'disabled style="background:rgba(255,255,255,.03);border:1.5px solid rgba(255,255,255,.08);color:rgba(255,255,255,.24);width:40px;height:40px;border-radius:12px;cursor:default;font-size:20px;display:flex;align-items:center;justify-content:center;flex-shrink:0"':'style="background:var(--sec);border:1.5px solid rgba(255,255,255,.12);color:var(--text);width:40px;height:40px;border-radius:12px;cursor:pointer;font-size:20px;display:flex;align-items:center;justify-content:center;flex-shrink:0"'}>›</button>
+      </div>
+      ${offset!==0?`<button onclick="S.shiftWeekOffset=0;renderProject()" style="width:100%;margin-bottom:10px;background:rgba(37,99,235,.12);border:1px solid rgba(37,99,235,.3);color:var(--blue);border-radius:8px;padding:6px;font-size:12px;font-weight:600;cursor:pointer">↩ К текущей неделе</button>`:""}
+      <div style="margin-bottom:14px">
+        <div style="overflow-x:hidden">
+          <table style="width:100%;border-collapse:separate;border-spacing:2px;table-layout:fixed">
+            <thead>
+              <tr>
+                <td style="width:58px;font-size:9px;color:var(--hint)"></td>
+                ${week.map(d=>`<td style="text-align:center;padding:3px 1px">
+                  <div style="font-size:9px;color:var(--hint);font-weight:600">${dayNames[(d.getDay()+6)%7]}</div>
+                  <div style="font-size:11px;font-weight:700;color:${isToday(d)?"var(--blue)":"var(--text)"};margin-top:1px">${d.getDate()}</div>
+                </td>`).join("")}
+              </tr>
+            </thead>
+            <tbody>
+              ${OPS.map(op=>`<tr>
+                <td style="padding:2px 4px 2px 0">
+                  <div style="display:flex;align-items:center;gap:4px">
+                    ${opAva(op,16)}
+                    <span style="font-size:9px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:36px">${op.name.replace("@","")}</span>
+                  </div>
+                </td>
+                ${week.map(d=>{
+                  const status=opCellStatus(op,d);
+                  const tod=isToday(d);
+                  let bg, border, marker, color;
+                  if(status==="worked"){
+                    bg="rgba(34,197,94,.32)"; border="rgba(34,197,94,.7)"; marker="✓"; color="#fff";
+                  } else if(status==="missed"){
+                    bg="rgba(248,113,113,.22)"; border="rgba(248,113,113,.65)"; marker="✕"; color="#fca5a5";
+                  } else if(status==="planned"){
+                    bg=op.color+"55"; border=op.color+"99"; marker="✓"; color="#fff";
+                  } else {
+                    bg="rgba(255,255,255,.04)"; border="transparent"; marker=""; color="rgba(255,255,255,.2)";
+                  }
+                  if(tod) border="var(--blue)";
+                  return `<td style="padding:2px 1px;text-align:center" title="${status==='missed'?'пропущена':status==='worked'?'отработана':status==='planned'?'запланирована':''}">
+                    <div style="width:100%;aspect-ratio:1;border-radius:6px;background:${bg};border:1px solid ${border};display:flex;align-items:center;justify-content:center;font-size:8px;font-weight:800;color:${color}">${marker}</div>
+                  </td>`;
+                }).join("")}
+              </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;font-size:10px;color:var(--hint);margin-top:6px;padding:6px 8px;background:rgba(255,255,255,.03);border-radius:8px">
+        <span style="display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:3px;background:rgba(34,197,94,.32);border:1px solid rgba(34,197,94,.7)"></span>отработана</span>
+        <span style="display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:3px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.2)"></span>запланирована</span>
+        <span style="display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:3px;background:rgba(248,113,113,.22);border:1px solid rgba(248,113,113,.65)"></span>пропущена</span>
+      </div>`;
+
+    // ── Панель уведомлений: заявки операторов ──
+    const notifWeek=week;
+    const weekStartKey=getShiftKey(week[0]);
+    const weekEndKey=getShiftKey(week[6]);
+    const weekSubmissions=(SHIFT_SUBMISSIONS||[]).filter(s=>
+      String(s.period_end||"").slice(0,10) >= weekStartKey && String(s.period_start||"").slice(0,10) <= weekEndKey
+    );
+    const pendingSubs=(SHIFT_SUBMISSIONS||[]).filter(s=>(s.status||"")==="submitted");
+    const approvedSubs=weekSubmissions.filter(s=>(s.status||"")==="approved");
+
+    function opNotifRow(sub, approved){
+      const op=OPS.find(o=>String(o._uuid)===String(sub.operator_id)) || {tg:sub.telegram_id,name:sub.operator_name,color:"#2563eb"};
+      const subDates = Array.isArray(sub.payload_json?.dates) ? sub.payload_json.dates : [];
+      const squares = subDates.length
+        ? subDates.map(ds=>{
+            const d=new Date(String(ds).slice(0,10)+"T00:00:00");
+            const label=Number.isNaN(d.getTime()) ? String(ds).slice(5) : `${dayNames[(d.getDay()+6)%7]} ${d.getDate()}`;
+            return `<div title="${ds}" style="min-width:34px;height:24px;border-radius:7px;background:${approved?"rgba(74,222,128,.20)":"rgba(37,99,235,.20)"};border:1px solid ${approved?"rgba(74,222,128,.45)":"rgba(37,99,235,.42)"};display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;line-height:1;color:${approved?"var(--green)":"var(--blue)"};flex:0 0 auto">${label}</div>`;
+          }).join("")
+        : notifWeek.map((d,i)=>{
+            const sel=opHasShift(op,d);
+            return `<div title="${dayNames[i]} ${d.getDate()}" style="width:22px;height:22px;border-radius:6px;background:${sel?(approved?"rgba(74,222,128,.26)":"rgba(37,99,235,.28)"):"rgba(255,255,255,.04)"};border:1px solid ${sel?(approved?"rgba(74,222,128,.5)":"rgba(37,99,235,.45)"):"rgba(255,255,255,.08)"};display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:${sel?"800":"600"};line-height:1;color:${sel?(approved?"var(--green)":"var(--blue)"):"rgba(255,255,255,.34)"};flex:0 0 auto">${d.getDate()}</div>`;
+          }).join("");
+      const periodLine = `${String(sub.period_start||"").slice(0,10)} — ${String(sub.period_end||"").slice(0,10)}`;
+      return `<div style="background:${approved?"rgba(74,222,128,.05)":"rgba(37,99,235,.06)"};border:1px solid ${approved?"rgba(74,222,128,.2)":"rgba(37,99,235,.2)"};border-radius:12px;padding:8px 10px;margin-bottom:6px">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
+          ${opAva(op,20)}
+          <span style="font-size:12px;font-weight:600;flex:1">${op.name}<span style="display:block;font-size:10px;color:var(--hint);font-weight:600;margin-top:1px">${periodLine}</span></span>
+          ${approved
+            ?`<div style="display:flex;gap:6px">
+                <button style="background:rgba(74,222,128,.15);border:1px solid rgba(74,222,128,.35);color:var(--green);border-radius:8px;padding:3px 8px;font-size:10px;font-weight:700;cursor:default">✓ Утверждено</button>
+              </div>`
+            : S.adminCanApprove===false
+            ?`<div style="display:flex;gap:6px">
+                <button style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);color:var(--hint);border-radius:8px;padding:4px 10px;font-size:11px;font-weight:700;cursor:default">без апрува</button>
+              </div>`
+            :`<div style="display:flex;gap:6px">
+                <button onclick="approveShiftSubmission('${sub.id}')" style="background:rgba(74,222,128,.2);border:1.5px solid rgba(74,222,128,.45);color:var(--green);border-radius:8px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer">✓ Утвердить</button>
+                <button onclick="rejectShiftSubmission('${sub.id}')" style="background:rgba(248,113,113,.14);border:1px solid rgba(248,113,113,.32);color:var(--red);border-radius:8px;padding:4px 9px;font-size:11px;font-weight:700;cursor:pointer">Ч</button>
+              </div>`}
+        </div>
+        <div style="display:flex;gap:4px;flex-wrap:wrap">${squares}</div>
+      </div>`;
+    }
+
+    const notifHTML=`<div style="margin-top:14px">
+      <div style="font-size:11px;font-weight:700;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px">📬 Заявки на смены</div>
+      ${pendingSubs.length?`<div style="font-size:11px;color:var(--orange);font-weight:600;margin-bottom:6px">⏳ Ожидают утверждения (${pendingSubs.length})</div>${pendingSubs.map(s=>opNotifRow(s,false)).join("")}`:""}
+      ${approvedSubs.length?`<div style="font-size:11px;color:var(--green);font-weight:600;margin-bottom:6px;margin-top:${pendingSubs.length?10:0}px">✓ Утверждено (${approvedSubs.length})</div>${approvedSubs.map(s=>opNotifRow(s,true)).join("")}`:""}
+      ${(!pendingSubs.length&&!approvedSubs.length)?`<div class="empty" style="padding:18px 10px">Заявок пока нет</div>`:""}
+    </div>`;
+
+    const online=OPS.filter(o=>o.online);
+    const onlineBlock=online.length?`<div class="card" style="margin-bottom:10px">
+      <div class="ct">🟢 Сейчас на смене</div>
+      ${online.map(o=>`<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.05)">
+        ${ava(o.name,o.color,24)}
+        <div style="flex:1;font-weight:600;font-size:13px">${o.name}</div>
+        <span class="online-dot"></span>
+        <span style="font-size:11px;color:var(--green)">онлайн</span>
+      </div>`).join("")}
+    </div>`:"";
+
+    el.innerHTML=tabs+onlineBlock+`<div class="card">${calHTML}</div>`+notifHTML;
+    schedulePersist();
+  }
+
+  else if(t==="ops"){
+    const canManageLeads = canManageAdmins();
+    let peopleTab = S.projectPeopleTab || "operators";
+    if(!canManageLeads && peopleTab === "admins") peopleTab = "operators";
+    S.projectPeopleTab = peopleTab;
+    const peopleTabs = canManageLeads
+      ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:10px">
+          <button class="tab ${peopleTab==="operators"?"active":""}" onclick="S.projectPeopleTab='operators';renderProject()" style="${peopleTab==="operators"?"background:rgba(245,158,11,.18);border-color:rgba(245,158,11,.42);color:var(--orange)":""}">Операторы</button>
+          <button class="tab ${peopleTab==="admins"?"active":""}" onclick="S.projectPeopleTab='admins';renderProject()" style="${peopleTab==="admins"?"background:rgba(245,158,11,.18);border-color:rgba(245,158,11,.42);color:var(--orange)":""}">Тимлиды</button>
+        </div>`
+      : `<div style="display:grid;grid-template-columns:1fr;gap:7px;margin-bottom:10px">
+          <button class="tab active" onclick="S.projectPeopleTab='operators';renderProject()" style="background:rgba(245,158,11,.18);border-color:rgba(245,158,11,.42);color:var(--orange)">Операторы</button>
+        </div>`;
+    const cards=peopleTab==="operators" ? OPS.map(op=>{
+      const dur=workDuration(op.joined);
+      const dispName = op.name || op.tg_contact || "Оператор";
+      const normName = (op.name || "").trim().replace(/^@/, "").toLowerCase();
+      const normUser = (op.tg_contact || "").trim().replace(/^@/, "").toLowerCase();
+      const hasRealName = !!(op.name && normName && normName !== normUser);
+      const subLine  = op.tg_contact && hasRealName
+        ? `<div style="font-size:11px;color:var(--blue);margin-top:1px">${op.tg_contact}</div>`
+        : (op.tg ? `<div style="font-size:11px;color:var(--hint);margin-top:1px">ID: ${op.tg}</div>` : "");
+      return `<div style="background:var(--sec);border-radius:14px;padding:10px;margin-bottom:7px">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:7px;min-height:36px">
+          ${opAva(op,34)}
+          <div style="flex:1;min-width:0">
+            <div style="font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${dispName}</div>
+            ${subLine ? subLine.replace('font-size:11px','font-size:10px') : ""}
+          </div>
+          <div style="display:flex;gap:6px">
+            <button class="pbtn blue" onclick="openOpStats(${op.tg});goPage('stats')" title="Статистика">📊</button>
+            <button class="pbtn red" onclick="removeOpFromTeam(${op.tg})" title="Удалить">🗑</button>
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:7px">
+          <div style="background:rgba(255,255,255,.05);border-radius:9px;padding:7px 9px;min-height:50px">
+            <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">⏱ В КОМАНДЕ</div>
+            <div style="font-size:11px;font-weight:600;color:var(--text);line-height:1.3">${dur||"—"}</div>
+          </div>
+          <div style="background:rgba(255,255,255,.05);border-radius:9px;padding:7px 9px;min-height:50px">
+            <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">💰 ВСЕГО ВНЕСЕНО</div>
+            <div style="font-size:12px;font-weight:700;color:var(--blue)">${fmtA(op.alltime_earned||0)}</div>
+          </div>
+        </div>
+        <button onclick="showOpProfileSheet(${op.tg})" style="width:100%;height:32px;background:rgba(37,99,235,.12);border:1.5px solid rgba(37,99,235,.3);color:var(--blue);border-radius:9px;padding:6px;font-size:11px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>
+          Профиль
+        </button>
+      </div>`;
+    }).join("") : "";
+    const adminsSection = peopleTab==="admins" ? `<div style="margin:4px 0 8px;font-size:11px;font-weight:700;color:var(--hint);text-transform:uppercase;letter-spacing:.5px">Тимлиды</div>
+      ${(ADMINS.length ? ADMINS : []).map(a=>{
+        const usernameLine = a.username ? `@${a.username}` : "username не задан";
+        const notifyOn = a.notifications_enabled !== false;
+        const approveOn = a.can_approve !== false;
+        const manageAdminsOn = a.can_manage_admins !== false;
+        const managePayrollOn = a.can_manage_payroll !== false;
+        const viewOtherTeamsOn = a.can_view_other_teams !== false;
+        const viewAnalyticsOn = a.can_view_analytics !== false;
+        const accessLines = [
+          `Уведомления: ${notifyOn ? "включены" : "выключены"}`,
+          `Апрув оплат: ${approveOn ? "включен" : "выключен"}`,
+          `Управление тимлидами: ${manageAdminsOn ? "включено" : "выключено"}`,
+          `Зарплаты: ${managePayrollOn ? "включены" : "выключены"}`,
+          `Просмотр чужих команд: ${viewOtherTeamsOn ? "включен" : "выключен"}`,
+          `Аналитика: ${viewAnalyticsOn ? "включена" : "выключена"}`,
+        ].map(line=>`<div style="font-size:11px;color:var(--hint);line-height:1.4">${line}</div>`).join("");
+        return `<div style="background:var(--sec);border-radius:14px;padding:10px;margin-bottom:7px">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:7px;min-height:36px">
+            ${adminAva(a,34)}
+            <div style="flex:1;min-width:0">
+              <div style="font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${a.name || "Тимлид"}</div>
+              <div style="font-size:10px;color:var(--blue)">${usernameLine}</div>
+              <div style="font-size:10px;color:var(--hint);margin-top:1px">ID: ${a.tg || "?"}</div>
+            </div>
+            <button class="pbtn ${notifyOn?"green":"red"}" onclick="toggleAdminSetting('${a._uuid}','notifications_enabled',${notifyOn?0:1})" title="Уведомления">🔔</button>
+            <button class="pbtn ${approveOn?"green":"red"}" onclick="toggleAdminSetting('${a._uuid}','can_approve',${approveOn?0:1})" title="Апрув оплат">✓</button>
+            <button class="pbtn ${manageAdminsOn?"green":"red"}" onclick="toggleAdminSetting('${a._uuid}','can_manage_admins',${manageAdminsOn?0:1})" title="Управление тимлидами">TL</button>
+            <button class="pbtn ${managePayrollOn?"green":"red"}" onclick="toggleAdminSetting('${a._uuid}','can_manage_payroll',${managePayrollOn?0:1})" title="Доступ к зарплатам">₽</button>
+            <button class="pbtn ${viewOtherTeamsOn?"green":"red"}" onclick="toggleAdminSetting('${a._uuid}','can_view_other_teams',${viewOtherTeamsOn?0:1})" title="Просмотр чужих команд">👁</button>
+            <button class="pbtn ${viewAnalyticsOn?"green":"red"}" onclick="toggleAdminSetting('${a._uuid}','can_view_analytics',${viewAnalyticsOn?0:1})" title="Доступ к аналитике">📈</button>
+            <button class="pbtn red" onclick="showRemoveAdminSheet('${a._uuid}','${(a.name||'Тимлид').replace(/'/g,'&#39;')}')" title="Убрать тимлида">✕</button>
+          </div>
+          <div style="background:rgba(255,255,255,.05);border-radius:9px;padding:9px 10px;margin-bottom:7px">
+            <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px">Роль</div>
+            <div style="font-size:11px;font-weight:700;color:var(--text);margin-bottom:6px">teamlead</div>
+            ${accessLines}
+          </div>
+          <button onclick="showAdminProfileSheet('${a._uuid}')" style="width:100%;height:32px;background:rgba(37,99,235,.12);border:1.5px solid rgba(37,99,235,.3);color:var(--blue);border-radius:9px;padding:6px;font-size:11px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>
+            Профиль
+          </button>
+        </div>`;
+      }).join("") || `<div style="background:var(--sec);border-radius:var(--r);padding:12px;color:var(--hint);font-size:12px">Тимлидов пока нет.</div>`}
+      <button class="addbtn" onclick="showAddAdminSheet()">+ Добавить тимлида</button>` : "";
+    const opsGrid = cards ? `<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">${cards}</div><button class="addbtn" onclick="showAddOpToDBSheet()">+ Добавить оператора в базу</button><button class="addbtn" onclick="showDeletedOperatorsSheet()" style="margin-top:8px;background:rgba(248,113,113,.12);border-color:rgba(248,113,113,.28);color:#fca5a5">Удаленные</button>` : "";
+    el.innerHTML=tabs+peopleTabs+(peopleTab==="admins"?adminsSection:opsGrid);
+    schedulePersist();
+  }
+
+  else if(t==="mods"){
+    const cards=sortModelsByActiveThenName(MODELS).map(m=>{
+      const linkText = (m.tg_contact || "").trim();
+      const linkCopy = linkText.replace(/'/g, "\\'");
+      return `<div style="background:var(--sec);border-radius:12px;padding:10px 11px;margin-bottom:8px;border:1px solid rgba(255,255,255,.06)">
+        <div style="display:flex;align-items:center;gap:9px">
+          <div style="width:30px;height:30px;border-radius:50%;background:rgba(255,255,255,.08);border:1.5px solid rgba(255,255,255,.15);display:flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0">⭐</div>
+          <div style="flex:1;min-width:0">
+            <div style="font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${m.name}</div>
+            ${linkText ? `<div onclick="copyToClipboard('${linkCopy}')" style="font-size:10px;color:var(--blue);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer" title="Скопировать линк">🔗 ${linkText}</div>` : ""}
+            <div style="font-size:10px;margin-top:1px;color:${m.active?"var(--green)":"var(--red)"}">● ${m.active?"Активна":"Неактивна"}</div>
+          </div>
+          <button class="pbtn ${m.active?"red":"green"}" onclick="toggleModelActive('${String(m._uuid).replace(/'/g,'&#39;')}', ${m.active?0:1})">${m.active?"Откл.":"Вкл."}</button>
+          <button class="pbtn red" onclick="showDeleteModelSheet('${String(m._uuid).replace(/'/g,'&#39;')}')" title="Удалить модель">🗑</button>
+        </div>
+        <button onclick="showModelProfileSheet('${String(m._uuid).replace(/'/g,'&#39;')}')" style="width:100%;margin-top:8px;height:30px;background:rgba(96,165,250,.1);border:1.5px solid rgba(96,165,250,.3);color:var(--blue);border-radius:9px;padding:6px;font-size:11px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px">
+          Профиль
+        </button>
+      </div>`;
+    }).join("");
+    el.innerHTML=tabs+cards+`<button class="addbtn" onclick="showAddModelSheet()">+ Добавить модель</button>`;
+    schedulePersist();
+  }
+}
+const OPERATOR_COLOR_POOL=["#6366f1","#ec4899","#f59e0b","#10b981","#8b5cf6","#06b6d4","#f97316","#84cc16","#a855f7","#0ea5e9"];
+
+function mapDeletedOperatorApiToUi(o){
+  const joined = o.joined_at ? String(o.joined_at).slice(0,10).split("-").reverse().join(".") : "";
+  const removed = o.deactivated_at ? String(o.deactivated_at).slice(0,10).split("-").reverse().join(".") : "";
+  const usernameFromUser = (o.username || "").replace(/^@/,"").trim();
+  const usernameFromOp = (o.telegram_username || "").replace(/^@/,"").trim();
+  const uname = usernameFromUser || usernameFromOp || "";
+  const rawName = (o.display_name || o.user_display_name || "").trim().replace(/^@+/, "");
+  const displayName = rawName || (uname ? "@"+uname : "Оператор");
+  return {
+    tg: parseInt(o.telegram_id) || 0,
+    _uuid: o.id,
+    name: displayName,
+    username: uname,
+    tg_contact: uname ? "@"+uname : "",
+    color: o.avatar_color || "#6366f1",
+    photo_url: o.photo_url || "",
+    joined,
+    removed,
+    days_worked: Number(o.days_worked || 0),
+    alltime_earned: Number(o.total_earned || 0),
+    paid_total: Number(o.paid_total || 0),
+    pending_total: Number(o.pending_total || 0),
+    pending_count: Number(o.pending_count || 0),
+  };
+}
+
+async function loadDeletedOperators(){
+  let r = await TeamApi.listDeactivatedOperators();
+  if(r.status===401){
+    const ok = await initAuth();
+    if(!ok) return [];
+    r = await TeamApi.listDeactivatedOperators();
+  }
+  const d = await r.json().catch(()=>({}));
+  if(!r.ok || !d.ok) throw new Error(d.error || "deleted_operators_failed");
+  DELETED_OPS = (d.operators || []).map(mapDeletedOperatorApiToUi);
+  return DELETED_OPS;
+}
+
+function openDeletedOperatorJournal(operatorId){
+  S.adminJournalOperatorFilter = String(operatorId || "");
+  S.adminJournalKind = "all";
+  S.adminJournalMode = "day";
+  S.adminJournalAnchor = __TODAY_ISO;
+  S.adminJournalRangeFrom = "";
+  S.adminJournalRangeTo = "";
+  S.adminJournalModelFilter = "";
+  S.adminJournalCalMonth = (new Date()).getMonth();
+  S.adminJournalCalYear = (new Date()).getFullYear();
+  renderAdminJournal();
+}
+
+async function showDeletedOperatorsSheet(){
+  showSheet(`<div class="journal-shell">
+    <div class="journal-header">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+        <div style="font-size:14px;font-weight:900">Удаленные операторы</div>
+        <button onclick="closeSheet()" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--hint);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">Закрыть</button>
+      </div>
+      <div style="font-size:11px;color:var(--hint)">Деактивированные операторы остаются в доходах, командах и выплатах.</div>
+    </div>
+    <div class="journal-list" id="deleted-operators-list"><div style="font-size:12px;color:var(--hint);padding:12px 4px">Загрузка...</div></div>
+  </div>`, { fullscreen:true });
+  try{
+    const items = await loadDeletedOperators();
+    const html = items.length ? items.map(op=>{
+      const pending = Number(op.pending_total || 0);
+      const subLine = op.tg_contact
+        ? `<div style="font-size:10px;color:var(--blue);margin-top:1px">${escapeHtml(op.tg_contact)}</div>`
+        : (op.tg ? `<div style="font-size:10px;color:var(--hint);margin-top:1px">ID: ${op.tg}</div>` : "");
+      return `<div style="background:var(--sec);border-radius:14px;padding:11px 11px 12px;margin-bottom:9px;border:1px solid rgba(248,113,113,.14)">
+        <div style="display:flex;align-items:center;gap:9px;margin-bottom:8px">
+          ${opAva(op,34)}
+          <div style="flex:1;min-width:0">
+            <div style="font-weight:800;font-size:13px;display:flex;align-items:center;gap:7px;flex-wrap:wrap">${escapeHtml(op.name)}<span style="font-size:9px;font-weight:900;color:#fca5a5;background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.24);padding:2px 7px;border-radius:999px">УВОЛЕН</span></div>
+            ${subLine}
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:7px">
+          <div style="background:rgba(255,255,255,.05);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">Добавлен</div><div style="font-size:11px;font-weight:700;color:var(--text)">${op.joined || "—"}</div></div>
+          <div style="background:rgba(255,255,255,.05);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">Удален</div><div style="font-size:11px;font-weight:700;color:#fca5a5">${op.removed || "—"}</div></div>
+          <div style="background:rgba(255,255,255,.05);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">Проработал</div><div style="font-size:11px;font-weight:700;color:var(--text)">${op.days_worked || 0} дн.</div></div>
+          <div style="background:rgba(255,255,255,.05);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">Заработано</div><div style="font-size:12px;font-weight:800;color:var(--blue)">${fmtA(op.alltime_earned || 0)}</div></div>
+          <div style="background:rgba(255,255,255,.05);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">Выплачено</div><div style="font-size:12px;font-weight:800;color:var(--green)">${fmtA(op.paid_total || 0)}</div></div>
+          <div style="background:rgba(255,255,255,.05);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">Ожидает</div><div style="font-size:12px;font-weight:800;color:${pending>0?'var(--orange)':'var(--text)'}">${fmtA(pending)}</div></div>
+        </div>
+        <div style="display:grid;grid-template-columns:${pending>0?'1fr 1fr':'1fr'};gap:8px">
+          ${pending>0?`<button onclick="showDeletedOperatorPayHistory('${op._uuid}')" style="height:34px;background:rgba(245,158,11,.15);border:1px solid rgba(245,158,11,.28);color:var(--orange);border-radius:10px;padding:6px 10px;font-size:11px;font-weight:800;cursor:pointer">К выплатам${op.pending_count?` (${op.pending_count})`:""}</button>`:""}
+          <button onclick="openDeletedOperatorJournal('${op._uuid}')" style="height:34px;background:rgba(37,99,235,.12);border:1px solid rgba(37,99,235,.28);color:var(--blue);border-radius:10px;padding:6px 10px;font-size:11px;font-weight:800;cursor:pointer">Журнал</button>
+        </div>
+      </div>`;
+    }).join("") : `<div class="empty"><div class="empty-icon">×</div><div>Удаленных операторов пока нет</div></div>`;
+    const el = document.getElementById("deleted-operators-list");
+    if(el) el.innerHTML = html;
+  }catch(_e){
+    const el = document.getElementById("deleted-operators-list");
+    if(el) el.innerHTML = `<div style="font-size:12px;color:var(--red);padding:10px 0">Не удалось загрузить список удаленных операторов</div>`;
+  }
+}
+
+async function showDeletedOperatorPayHistory(operatorId){
+  const op = (DELETED_OPS || []).find(x=>String(x._uuid)===String(operatorId));
+  if(!op?._uuid) return;
+  let payouts=[];
+  try{
+    const r=await PayrollApi.operatorHistory(op._uuid);
+    const d=await r.json().catch(()=>({}));
+    if(r.ok && d.ok) payouts=d.payouts||[];
+  }catch(_e){}
+  const filter=S.payoutFilter||"pending";
+  const visible=payouts.filter(p=>filter==="all" || (p.status||"pending")===filter);
+  const rows = payouts.length
+    ? visible.map(p=>{
+      const paid=(p.status||"pending")==="paid";
+      const period=p.period_label || `${p.period_from?new Date(p.period_from).toLocaleDateString("ru-RU"):"—"} — ${p.period_to?new Date(p.period_to).toLocaleDateString("ru-RU"):"—"}`;
+      return `<div style="background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:10px 11px;margin-bottom:8px">
+        <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start">
+          <div>
+            <div style="color:var(--text);font-size:13px;font-weight:900">${period}</div>
+            <div style="color:var(--hint);font-size:10px;margin-top:3px">Внесено ${fmtA(p.revenue_amount||0)} · расчет по процентам моделей</div>
+          </div>
+          <div style="font-weight:900;color:${paid?"var(--green)":"var(--orange)"}">${fmtA(p.total_amount||0)}</div>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px">
+          <span style="font-size:10px;font-weight:800;color:${paid?"var(--green)":"var(--orange)"};background:${paid?"rgba(74,222,128,.12)":"rgba(245,158,11,.12)"};border:1px solid ${paid?"rgba(74,222,128,.24)":"rgba(245,158,11,.24)"};padding:4px 8px;border-radius:999px">${paid?"Выплачено":"Ожидает"}</span>
+          <button onclick="markDeletedOperatorPaid('${op._uuid}','${String(p.id||"").replace(/'/g,"\\'")}')" ${paid?"disabled":""} style="background:${paid?"rgba(74,222,128,.14)":"rgba(245,158,11,.18)"};border:1px solid ${paid?"rgba(74,222,128,.26)":"rgba(245,158,11,.34)"};color:${paid?"var(--green)":"var(--orange)"};font-size:11px;font-weight:900;padding:7px 10px;border-radius:10px;cursor:${paid?"default":"pointer"}">${paid?"Выплачено":"Выплатить"}</button>
+        </div>
+      </div>`;
+    }).join("")
+    : `<div class="empty"><div class="empty-icon">₽</div><div>Выплат еще не было</div></div>`;
+  const pendingTotal=payouts.filter(p=>(p.status||"pending")==="pending").reduce((s,p)=>s+Number(p.total_amount||0),0);
+  showSheet(`<div class="journal-shell">
+    <div class="journal-header">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+        <div style="font-size:14px;font-weight:900">К выплатам — ${escapeHtml(op.name)}</div>
+        <button onclick="closeSheet()" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--hint);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">Закрыть</button>
+      </div>
+      <div style="display:flex;gap:6px;margin-bottom:8px">
+        ${[["pending","Ожидает"],["paid","Выплачено"],["all","Все"]].map(([id,label])=>`<button onclick="S.payoutFilter='${id}';showDeletedOperatorPayHistory('${op._uuid}')" style="flex:1;background:${filter===id?"rgba(245,158,11,.18)":"rgba(255,255,255,.05)"};border:1px solid ${filter===id?"rgba(245,158,11,.38)":"rgba(255,255,255,.09)"};color:${filter===id?"var(--orange)":"var(--text)"};font-size:11px;font-weight:800;padding:8px;border-radius:10px;cursor:pointer">${label}</button>`).join("")}
+      </div>
+      <div style="padding-top:2px;display:flex;justify-content:space-between">
+        <span style="color:var(--hint);font-size:13px">Ожидает:</span>
+        <span style="font-weight:700;color:var(--orange)">${fmtA(pendingTotal)}</span>
+      </div>
+    </div>
+    <div class="journal-list">${visible.length?rows:`<div class="empty"><div class="empty-icon">₽</div><div>По фильтру записей нет</div></div>`}</div>
+  </div>`, { fullscreen:true });
+}
+
+function markDeletedOperatorPaid(operatorId, payoutId=""){
+  const op=(DELETED_OPS||[]).find(x=>String(x._uuid)===String(operatorId));
+  if(!op?._uuid) return;
+  const owedAmount=Number(op.pending_total||0);
+  if(owedAmount<=0){ toast("Уже выплачено"); return; }
+  showSheet(`<h3>Подтвердить выплату</h3>
+    <div style="text-align:center;padding:16px 0">
+      <div style="font-size:24px;font-weight:800;color:var(--green)">${fmtA(owedAmount)}</div>
+      <div style="color:var(--hint);font-size:13px;margin-top:4px">${escapeHtml(op.name)}</div>
+    </div>
+    <button class="sheetbtn" onclick="confirmDeletedOperatorPay('${op._uuid}','${String(payoutId).replace(/'/g,"\\'")}')">Подтвердить выплату</button>
+    <button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
+}
+
+async function confirmDeletedOperatorPay(operatorId, payoutId=""){
+  const op=(DELETED_OPS||[]).find(x=>String(x._uuid)===String(operatorId));
+  if(!op?._uuid) return;
+  try{
+    const r=await PayrollApi.operatorPay(op._uuid, payoutId);
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok){
+      toast("Ошибка: "+(d.error==="nothing_to_pay"?"нечего выплачивать":(d.error||"выплата не сохранена")));
+      return;
+    }
+    await loadDeletedOperators();
+    await loadOperatorPayroll();
+    closeSheet();
+    pushNotif(`Выплата ${op.name} подтверждена`, "success", "$");
+    showDeletedOperatorsSheet();
+  }catch(_e){
+    toast("Ошибка соединения при выплате");
+  }
+}
+
+function _getOperatorColorCounts(){
+  const counts = new Map();
+  const norm = (c)=>String(c||"").trim().toLowerCase();
+  const all = [...(OPS||[]), ...(DB_OPS||[])];
+  const seen = new Set();
+  for(const op of all){
+    const tg = op?.tg;
+    if(!tg || seen.has(String(tg))) continue;
+    seen.add(String(tg));
+    const c = norm(op?.color || "#6366f1");
+    if(c) counts.set(c, (counts.get(c)||0)+1);
+  }
+  return counts;
+}
+
+function showAddOpToDBSheet(){
+  const colors=OPERATOR_COLOR_POOL;
+  const counts = _getOperatorColorCounts();
+  const firstColor = colors[0];
+  const colorPickers=colors.map((c,i)=>{
+    const cnt = counts.get(c.toLowerCase()) || 0;
+    const badge = cnt>0
+      ? `<span style="position:absolute;right:-5px;top:-7px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:rgba(7,13,28,.94);border:1px solid rgba(255,255,255,.45);color:#fff;font-size:10px;font-weight:900;line-height:15px;text-align:center;box-shadow:0 4px 10px rgba(0,0,0,.35)">${cnt}</span>`
+      : "";
+    return `<button id="color-pick-${i}" onclick="selectOpColor('${c}',${i})" title="${cnt} операторов с этим цветом" style="position:relative;width:30px;height:30px;border-radius:50%;background:${c};border:2px solid ${i===0?'#fff':'transparent'};cursor:pointer;transition:border-color .15s;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)">${badge}</button>`;
+  }).join("");
+  showSheet(`<h3>Новый оператор</h3>
+    <div class="field">
+      <label>Telegram ID <span style="color:var(--red)">*</span></label>
+      <input type="number" id="new-op-tgid" placeholder="123456789" style="background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:#fff;border-radius:10px;padding:11px 12px;font-size:14px;outline:none;width:100%">
+      <div style="font-size:11px;color:var(--hint);margin-top:4px">Узнать ID можно через @userinfobot в Telegram</div>
+    </div>
+    <div class="field">
+      <label>Имя <span style="color:var(--hint);font-weight:400">— по желанию, подтянется из Telegram при входе</span></label>
+      <input type="text" id="new-op-name" placeholder="Имя оператора" style="background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:#fff;border-radius:10px;padding:11px 12px;font-size:14px;outline:none;width:100%">
+    </div>
+    <div class="field">
+      <label>Контакт <span style="color:var(--hint);font-weight:400">— телефон, ссылка...</span></label>
+      <input type="text" id="new-op-contact" placeholder="+7 999 123 45 67" style="background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:#fff;border-radius:10px;padding:11px 12px;font-size:14px;outline:none;width:100%">
+    </div>
+    <div class="field">
+      <label>Комментарий</label>
+      <input type="text" id="new-op-note" placeholder="Заметка об операторе" style="background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:#fff;border-radius:10px;padding:11px 12px;font-size:14px;outline:none;width:100%">
+    </div>
+    <div class="field">
+      <label>Цвет аватара <span style="color:var(--hint);font-weight:400">— цифра показывает сколько операторов уже с этим цветом</span></label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px" id="color-pickers">${colorPickers}</div>
+      <input type="hidden" id="new-op-color" value="${firstColor}">
+    </div>
+    <button class="sheetbtn" onclick="confirmAddOpToDB()">Добавить</button>
+    <button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
+}
+
+function selectOpColor(color, idx){
+  document.getElementById("new-op-color").value=color;
+  document.querySelectorAll("[id^='color-pick-']").forEach(b=>b.style.borderColor="transparent");
+  document.getElementById("color-pick-"+idx).style.borderColor="#fff";
+}
+
+async function confirmAddOpToDB(){
+  const tgid    = document.getElementById("new-op-tgid")?.value?.trim()||"";
+  const name    = document.getElementById("new-op-name")?.value?.trim()||"";
+  const contact = document.getElementById("new-op-contact")?.value?.trim()||"";
+  const note    = document.getElementById("new-op-note")?.value?.trim()||"";
+  const color   = document.getElementById("new-op-color")?.value||"#6366f1";
+  if(!tgid){ toast("Введите Telegram ID ❗"); return; }
+  try {
+    // 1. Создаём запись в app_users (создаёт аккаунт оператора)
+    const uRes = await TeamApi.createAdminUser({telegram_id:parseInt(tgid), role:"operator", display_name:name||null});
+    const uData = await uRes.json();
+    if(!uData.ok){ toast("Ошибка: "+humanizeApiError(uData.error, uData.message)); return; }
+    // 2. Создаём оператора (имя, цвет, контакт, заметка)
+    const oRes = await TeamApi.createOperator({telegram_id:parseInt(tgid), display_name:name||null, avatar_color:color, other_contact:contact, note:note});
+    const oData = await oRes.json();
+    if(!oData.ok){ toast("Ошибка: "+humanizeApiError(oData.error, oData.message)); return; }
+    closeSheet();
+    // Перезагружаем список с сервера — получаем актуальные данные включая фото
+    await loadRealData();
+    renderProject();
+    toast("Оператор добавлен ✓");
+  } catch(e){ toast("Ошибка соединения"); }
+}
+
+function showAddAdminSheet(){
+  if(!canManageAdmins()){ toast("No access"); return; }
+  showSheet(`<h3>Новый тимлид</h3>
+    <div class="field">
+      <label>Telegram ID <span style="color:var(--red)">*</span></label>
+      <input type="number" id="new-admin-tgid" placeholder="123456789" style="background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:#fff;border-radius:10px;padding:11px 12px;font-size:14px;outline:none;width:100%">
+    </div>
+    <div class="field">
+      <label>Имя (необязательно)</label>
+      <input type="text" id="new-admin-name" placeholder="Имя тимлида" style="background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:#fff;border-radius:10px;padding:11px 12px;font-size:14px;outline:none;width:100%">
+    </div>
+    <div style="font-size:11px;color:var(--hint);margin:-2px 0 10px">Username подтянется автоматически из Telegram.</div>
+    <button class="sheetbtn" onclick="confirmAddAdmin()">Добавить тимлида</button>
+    <button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
+}
+
+async function confirmAddAdmin(){
+  const tgid = document.getElementById("new-admin-tgid")?.value?.trim() || "";
+  const name = document.getElementById("new-admin-name")?.value?.trim() || "";
+  if(!tgid){ toast("Введите Telegram ID"); return; }
+  try{
+    const r = await TeamApi.createAdminUser({telegram_id:parseInt(tgid), role:"admin", display_name:name || null});
+    const d = await r.json();
+    if(!d.ok){ toast("Ошибка: "+humanizeApiError(d.error, d.message)); return; }
+    closeSheet();
+    await loadRealData();
+    renderProject();
+    toast("Тимлид добавлен ✓");
+  }catch(e){ toast("Ошибка соединения"); }
+}
+
+function showRemoveAdminSheet(adminId, adminName){
+  if(!canManageAdmins()){ toast("No access"); return; }
+  showSheet(`<h3>Убрать тимлида?</h3>
+    <div style="text-align:center;padding:14px 0 18px">
+      <div style="font-size:34px;margin-bottom:8px">⚠️</div>
+      <div style="font-size:16px;font-weight:700">${adminName || "Тимлид"}</div>
+      <div style="font-size:12px;color:var(--hint);margin-top:6px">Доступ тимлида будет отключен.</div>
+    </div>
+    <button class="sheetbtn" style="background:rgba(248,113,113,.2);border:1px solid rgba(248,113,113,.4);color:var(--red)" onclick="confirmRemoveAdmin('${adminId}')">Убрать тимлида</button>
+    <button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
+}
+
+async function confirmRemoveAdmin(adminId){
+  if(!adminId){ toast("Некорректный teamlead id"); return; }
+  try{
+    const r = await TeamApi.deleteAdminUser(adminId);
+    const d = await r.json();
+    if(!r.ok || !d.ok){ toast("Ошибка: "+humanizeApiError(d.error, d.message)); return; }
+    closeSheet();
+    await loadRealData();
+    renderProject();
+    toast("Тимлид убран ✓");
+  }catch(e){ toast("Ошибка соединения"); }
+}
+
+function showAdminProfileSheet(adminId){
+  const a = ADMINS.find(x => String(x._uuid) === String(adminId));
+  if(!a) return;
+  const dispName = (a.name || "").trim() || "Тимлид";
+  const uname = (a.username || "").replace(/^@/, "");
+  showSheet(`
+    <div style="text-align:center;padding:8px 0 18px">
+      <div style="margin:0 auto;width:80px">${adminAva(a,80)}</div>
+      <div style="font-size:20px;font-weight:800;margin-top:12px;line-height:1.2">${dispName}</div>
+    </div>
+    ${uname?`<button onclick="(window.Telegram&&window.Telegram.WebApp?window.Telegram.WebApp.openTelegramLink('https://t.me/${uname}'):window.open('https://t.me/${uname}','_blank'))" style="display:flex;align-items:center;justify-content:center;gap:8px;width:100%;background:rgba(37,99,235,.18);border:1.5px solid rgba(37,99,235,.4);color:var(--blue);border-radius:12px;padding:12px;font-size:14px;font-weight:700;cursor:pointer;margin-bottom:14px;box-sizing:border-box">
+      ✈️ Написать в Telegram
+    </button>`:""}
+    <div style="background:rgba(255,255,255,.04);border-radius:14px;overflow:hidden;margin-bottom:12px">
+      ${uname?`<div onclick="copyToClipboard('@${uname}')" style="display:flex;align-items:center;gap:12px;padding:13px 14px;cursor:pointer;border-bottom:1px solid rgba(255,255,255,.05)">
+        <span style="width:28px;text-align:center;font-size:16px;color:var(--blue);font-weight:700">@</span>
+        <div style="flex:1">
+          <div style="font-size:10px;color:var(--hint);font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Username</div>
+          <div style="font-size:14px;font-weight:600;color:var(--blue)">@${uname}</div>
+        </div>
+        <span style="color:var(--hint);font-size:12px">скопировать</span>
+      </div>`:""}
+      ${a.tg?`<div onclick="copyToClipboard('${a.tg}')" style="display:flex;align-items:center;gap:12px;padding:13px 14px;cursor:pointer">
+        <span style="width:28px;text-align:center;font-size:16px">🪪</span>
+        <div style="flex:1">
+          <div style="font-size:10px;color:var(--hint);font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Telegram ID</div>
+          <div style="font-size:14px;font-weight:600">${a.tg}</div>
+        </div>
+        <span style="color:var(--hint);font-size:12px">скопировать</span>
+      </div>`:""}
+      ${a.contact_other?`<div onclick="copyToClipboard('${a.contact_other}')" style="display:flex;align-items:center;gap:12px;padding:13px 14px;cursor:pointer">
+        <span style="width:28px;text-align:center;font-size:16px">📞</span>
+        <div style="flex:1">
+          <div style="font-size:10px;color:var(--hint);font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Телефон / контакт</div>
+          <div style="font-size:14px;font-weight:600">${a.contact_other}</div>
+        </div>
+        <span style="color:var(--hint);font-size:12px">скопировать</span>
+      </div>`:""}
+    </div>
+    ${a.profile_note?`<div style="background:rgba(255,255,255,.04);border-radius:12px;padding:13px 14px;margin-bottom:12px">
+      <div style="font-size:10px;color:var(--hint);font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">Комментарий</div>
+      <div style="font-size:13px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word">${a.profile_note}</div>
+    </div>`:""}
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px">
+      <div style="background:rgba(37,99,235,.08);border-radius:12px;padding:12px">
+        <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">РОЛЬ</div>
+        <div style="font-size:13px;font-weight:700">teamlead</div>
+      </div>
+      <div style="background:rgba(74,222,128,.06);border-radius:12px;padding:12px">
+        <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">СТАТУС</div>
+        <div style="font-size:13px;font-weight:700;color:${(a.status||'active')==='active'?'var(--green)':'var(--hint)'}">${a.status||'active'}</div>
+      </div>
+    </div>
+    <button class="sheetbtn" onclick="closeSheet();showEditAdminSheet('${a._uuid}')" style="background:rgba(37,99,235,.15);border:1px solid rgba(37,99,235,.3);color:var(--blue)">Редактировать</button>
+    <button class="sheetbtn" onclick="closeSheet();showRemoveAdminSheet('${a._uuid}','${(dispName||'Тимлид').replace(/'/g,'&#39;')}')" style="background:rgba(248,113,113,.1);border:1px solid rgba(248,113,113,.3);color:var(--red)">Убрать из тимлидов</button>
+    <button class="sheetbtn cancel" onclick="closeSheet()">Закрыть</button>
+  `);
+}
+
+function showEditAdminSheet(adminId){
+  if(!canManageAdmins()){ toast("No access"); return; }
+  const a = ADMINS.find(x => String(x._uuid) === String(adminId));
+  if(!a) return;
+  const colors=["#2563eb","#6366f1","#ec4899","#f59e0b","#10b981","#8b5cf6","#06b6d4","#f97316","#84cc16","#a855f7"];
+  const curColor=a.color||"#2563eb";
+  const colorPickers=colors.map((c,i)=>`<button id="eac-${i}" onclick="selectEditAdminColor('${c}',${i})" style="width:28px;height:28px;border-radius:50%;background:${c};border:2px solid ${curColor===c?'#fff':'transparent'};cursor:pointer"></button>`).join("");
+  showSheet(`<h3>✏️ Редактировать тимлида</h3>
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:18px;padding:12px;background:rgba(255,255,255,.04);border-radius:12px">
+      ${adminAva(a,44)}
+      <div style="min-width:0">
+        <div style="font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${a.name||"Тимлид"}</div>
+        ${a.username?`<div style="font-size:11px;color:var(--blue);margin-top:2px">@${a.username}</div>`:""}
+        <div style="font-size:11px;color:var(--hint);margin-top:1px">ID: ${a.tg||"—"}</div>
+      </div>
+    </div>
+    <div class="field">
+      <label>Имя</label>
+      <input type="text" id="edit-admin-name" value="${(a.name||'').replace(/"/g,'&quot;')}" placeholder="Имя тимлида" style="background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:#fff;border-radius:10px;padding:11px 12px;font-size:14px;outline:none;width:100%">
+    </div>
+    <div class="field">
+      <label>Контакт <span style="color:var(--hint);font-weight:400">(по желанию)</span></label>
+      <input type="text" id="edit-admin-contact" value="${(a.contact_other||'').replace(/"/g,'&quot;')}" placeholder="телефон, ссылка..." style="background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:#fff;border-radius:10px;padding:11px 12px;font-size:14px;outline:none;width:100%">
+    </div>
+    <div class="field">
+      <label>Комментарий <span style="color:var(--hint);font-weight:400">(по желанию)</span></label>
+      <input type="text" id="edit-admin-note" value="${(a.profile_note||'').replace(/"/g,'&quot;')}" placeholder="Заметка" style="background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:#fff;border-radius:10px;padding:11px 12px;font-size:14px;outline:none;width:100%">
+    </div>
+    <div class="field">
+      <label>Цвет аватара</label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">${colorPickers}</div>
+      <input type="hidden" id="edit-admin-color" value="${curColor}">
+    </div>
+    <button class="sheetbtn" onclick="confirmEditAdmin('${a._uuid}')">Сохранить</button>
+    <button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
+}
+
+function selectEditAdminColor(color,idx){
+  document.getElementById("edit-admin-color").value=color;
+  document.querySelectorAll("[id^='eac-']").forEach(b=>b.style.borderColor="transparent");
+  document.getElementById("eac-"+idx).style.borderColor="#fff";
+}
+
+async function confirmEditAdmin(adminId){
+  const name  = document.getElementById("edit-admin-name")?.value?.trim()||"";
+  const contact = document.getElementById("edit-admin-contact")?.value?.trim()||"";
+  const note = document.getElementById("edit-admin-note")?.value?.trim()||"";
+  const color = document.getElementById("edit-admin-color")?.value||"#2563eb";
+  if(!adminId){ toast("Некорректный teamlead id"); return; }
+  try{
+    const r = await TeamApi.updateAdminUser(adminId, {display_name:name||null, avatar_color:color, other_contact:contact||null, note:note||null});
+    const d = await r.json();
+    if(!r.ok || !d.ok){ toast("Ошибка: "+humanizeApiError(d.error, d.message)); return; }
+    await loadRealData();
+    closeSheet();
+    renderProject();
+    toast("Сохранено ✓");
+  }catch(e){ toast("Ошибка соединения"); }
+}
+
+async function toggleAdminSetting(adminId, field, value){
+  if(!canManageAdmins()){ toast("No access"); return; }
+  const a = ADMINS.find(x => String(x._uuid) === String(adminId));
+  if(!a) return;
+  const payload = {
+    admin_notifications_enabled: a.notifications_enabled !== false,
+    admin_can_approve: a.can_approve !== false,
+    admin_can_manage_admins: a.can_manage_admins !== false,
+    admin_can_manage_payroll: a.can_manage_payroll !== false,
+    admin_can_view_other_teams: a.can_view_other_teams !== false,
+    admin_can_view_analytics: a.can_view_analytics !== false,
+  };
+  if(field === "notifications_enabled") payload.admin_notifications_enabled = !!value;
+  if(field === "can_approve") payload.admin_can_approve = !!value;
+  if(field === "can_manage_admins") payload.admin_can_manage_admins = !!value;
+  if(field === "can_manage_payroll") payload.admin_can_manage_payroll = !!value;
+  if(field === "can_view_other_teams") payload.admin_can_view_other_teams = !!value;
+  if(field === "can_view_analytics") payload.admin_can_view_analytics = !!value;
+  try{
+    const r = await TeamApi.updateAdminUser(adminId, payload);
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok){ toast("Ошибка: "+humanizeApiError(d.error, d.message)); return; }
+    await loadRealData();
+    renderProject();
+    toast("Настройки тимлида сохранены ✓");
+  }catch(e){
+    toast("Ошибка соединения");
+  }
+}
+
+function removeOpFromTeam(tg){
+  const op=OPS.find(o=>o.tg===tg);
+  if(!op) return;
+  showSheet(`<h3>Удалить из команды?</h3>
+    <div style="text-align:center;padding:16px 0">
+      <div style="font-size:36px;margin-bottom:8px">⚠️</div>
+      <div style="font-size:16px;font-weight:700">${op.name}</div>
+      <div style="color:var(--hint);font-size:13px;margin-top:6px">Оператор останется в базе,<br>но будет убран из текущей команды</div>
+    </div>
+    <button class="sheetbtn" style="background:rgba(248,113,113,.2);border:1px solid rgba(248,113,113,.4);color:var(--red)" onclick="confirmRemoveOp(${tg})">Убрать из команды</button>
+    <button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
+}
+async function confirmRemoveOp(tg){
+  const op=OPS.find(o=>o.tg===tg);
+  if(!op) return;
+  closeSheet();
+  if(op._uuid){
+    try{
+      const r=await TeamApi.deleteOperator(op._uuid);
+      if(!r.ok){ toast("Ошибка удаления"); return; }
+    }catch(e){ toast("Ошибка соединения"); return; }
+  }
+  await loadRealData();
+  toast("Оператор убран из команды");
+  renderProject();
+}
+
+function copyToClipboard(text){
+  navigator.clipboard?.writeText(text).then(()=>toast("Скопировано ✓")).catch(()=>{
+    const t=document.createElement("textarea"); t.value=text;
+    document.body.appendChild(t); t.select(); document.execCommand("copy");
+    document.body.removeChild(t); toast("Скопировано ✓");
+  });
+}
+function escapeHtml(s){
+  return String(s??"").replace(/[&<>"']/g, ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+}
+function jsArg(s){
+  return JSON.stringify(String(s??""));
+}
+
+function opAva(op, size=52){
+  const label = op.name || op.tg_contact || "?";
+  // Цветная аватарка всегда — фото рендерится поверх если есть
+  const base = ava(label, op.color, size);
+  if(!op.photo_url) return base;
+  return `<div style="position:relative;width:${size}px;height:${size}px;flex-shrink:0">
+    ${base.replace('flex-shrink:0','position:absolute;top:0;left:0')}
+    <img src="${op.photo_url}" style="position:absolute;top:0;left:0;width:${size}px;height:${size}px;border-radius:50%;object-fit:cover" onerror="this.remove()">
+  </div>`;
+}
+
+function adminAva(a, size=34){
+  const base = ava(a.name || "A", a.color || "#2563eb", size);
+  if(!a.photo_url) return base;
+  return `<div style="position:relative;width:${size}px;height:${size}px;flex-shrink:0">
+    ${base.replace('flex-shrink:0','position:absolute;top:0;left:0')}
+    <img src="${a.photo_url}" style="position:absolute;top:0;left:0;width:${size}px;height:${size}px;border-radius:50%;object-fit:cover" onerror="this.remove()">
+  </div>`;
+}
+
+function showOpProfileSheet(tg){
+  const op=OPS.find(o=>o.tg===tg)||DB_OPS.find(o=>o.tg===tg);
+  if(!op) return;
+  const dur      = workDuration(op.joined);
+  const rawName = (op.name || "").trim().replace(/^@+/, "");
+  const uname    = op.username || (op.tg_contact||"").replace(/^@/,"");
+  const nameNormalized = rawName.replace(/^@/, "").toLowerCase();
+  const isUsernameName = !!(uname && nameNormalized === uname.toLowerCase());
+  const realName = (rawName && !rawName.startsWith("@") && !isUsernameName) ? rawName : "";
+  const dispName = realName || (uname ? "@"+uname : "Оператор");
+
+  // Открыть чат в Telegram: используем WebApp API если доступен
+  const openTgChat = uname
+    ? `(window.Telegram&&window.Telegram.WebApp?window.Telegram.WebApp.openTelegramLink('https://t.me/${uname}'):window.open('https://t.me/${uname}','_blank'))`
+    : "";
+
+  // Фото + цветная аватарка под ним (fallback)
+  const photoHtml = op.photo_url
+    ? `<div style="position:relative;width:80px;height:80px;margin:0 auto">
+        ${ava(dispName,op.color,80).replace('flex-shrink:0','position:absolute;top:0;left:0')}
+        <img src="${op.photo_url}" style="position:absolute;top:0;left:0;width:80px;height:80px;border-radius:50%;object-fit:cover;border:3px solid rgba(255,255,255,.15)" onerror="this.remove()">
+      </div>`
+    : `<div style="margin:0 auto;width:80px">${ava(dispName,op.color,80)}</div>`;
+
+  showSheet(`
+    <div style="text-align:center;padding:8px 0 18px">
+      ${photoHtml}
+      <div style="font-size:20px;font-weight:800;margin-top:12px;line-height:1.2">${dispName}</div>
+    </div>
+
+    ${uname?`<button onclick="${openTgChat}" style="display:flex;align-items:center;justify-content:center;gap:8px;width:100%;background:rgba(37,99,235,.18);border:1.5px solid rgba(37,99,235,.4);color:var(--blue);border-radius:12px;padding:12px;font-size:14px;font-weight:700;cursor:pointer;margin-bottom:14px;box-sizing:border-box">
+      ✈️ Написать в Telegram
+    </button>`:""}
+
+    <div style="background:rgba(255,255,255,.04);border-radius:14px;overflow:hidden;margin-bottom:12px">
+      ${uname?`<div onclick="copyToClipboard('@${uname}')" style="display:flex;align-items:center;gap:12px;padding:13px 14px;cursor:pointer;border-bottom:1px solid rgba(255,255,255,.05)">
+        <span style="width:28px;text-align:center;font-size:16px;color:var(--blue);font-weight:700">@</span>
+        <div style="flex:1">
+          <div style="font-size:10px;color:var(--hint);font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Username</div>
+          <div style="font-size:14px;font-weight:600;color:var(--blue)">@${uname}</div>
+        </div>
+        <span style="color:var(--hint);font-size:12px">скопировать</span>
+      </div>`:""}
+      ${op.tg?`<div onclick="copyToClipboard('${op.tg}')" style="display:flex;align-items:center;gap:12px;padding:13px 14px;cursor:pointer;${op.contact_other?'border-bottom:1px solid rgba(255,255,255,.05)':''}">
+        <span style="width:28px;text-align:center;font-size:16px">🪪</span>
+        <div style="flex:1">
+          <div style="font-size:10px;color:var(--hint);font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Telegram ID</div>
+          <div style="font-size:14px;font-weight:600">${op.tg}</div>
+        </div>
+        <span style="color:var(--hint);font-size:12px">скопировать</span>
+      </div>`:""}
+      ${op.contact_other?`<div onclick="copyToClipboard('${op.contact_other}')" style="display:flex;align-items:center;gap:12px;padding:13px 14px;cursor:pointer">
+        <span style="width:28px;text-align:center;font-size:16px">📞</span>
+        <div style="flex:1">
+          <div style="font-size:10px;color:var(--hint);font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-bottom:2px">Телефон / контакт</div>
+          <div style="font-size:14px;font-weight:600">${op.contact_other}</div>
+        </div>
+        <span style="color:var(--hint);font-size:12px">скопировать</span>
+      </div>`:""}
+    </div>
+
+    ${op.profile_note?`<div style="background:rgba(255,255,255,.04);border-radius:12px;padding:13px 14px;margin-bottom:12px">
+      <div style="font-size:10px;color:var(--hint);font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">Комментарий</div>
+      <div style="font-size:13px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word">${op.profile_note}</div>
+    </div>`:""}
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px">
+      <div style="background:rgba(37,99,235,.08);border-radius:12px;padding:12px">
+        <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">В КОМАНДЕ</div>
+        <div style="font-size:13px;font-weight:700">${dur||"—"}</div>
+        ${op.joined?`<div style="font-size:10px;color:var(--hint);margin-top:2px">с ${op.joined}</div>`:""}
+      </div>
+      <div style="background:rgba(74,222,128,.06);border-radius:12px;padding:12px">
+        <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">ДОХОД</div>
+        <div style="font-size:15px;font-weight:700;color:var(--green)">${fmtA(op.earned||0)}</div>
+        <div style="font-size:10px;color:var(--hint);margin-top:2px">в месяц</div>
+      </div>
+    </div>
+
+    <button class="sheetbtn" onclick="closeSheet();showEditOpSheet(${tg})" style="background:rgba(37,99,235,.15);border:1px solid rgba(37,99,235,.3);color:var(--blue)">Редактировать</button>
+    <button class="sheetbtn" onclick="closeSheet();removeOpFromTeam(${tg})" style="background:rgba(248,113,113,.1);border:1px solid rgba(248,113,113,.3);color:var(--red)">Убрать из команды</button>
+    <button class="sheetbtn cancel" onclick="closeSheet()">Закрыть</button>`);
+}
+
+async function showEditOpSheet(tg){
+  const op=OPS.find(o=>o.tg===tg)||DB_OPS.find(o=>o.tg===tg);
+  if(!op) return;
+  const colors=OPERATOR_COLOR_POOL;
+  const curColor=op.color||"#6366f1";
+  const counts = _getOperatorColorCounts();
+  const colorPickers=colors.map((c,i)=>{
+    const cnt = counts.get(String(c).toLowerCase()) || 0;
+    const badge = cnt>0
+      ? `<span style="position:absolute;right:-5px;top:-7px;min-width:17px;height:17px;padding:0 4px;border-radius:999px;background:rgba(7,13,28,.94);border:1px solid rgba(255,255,255,.45);color:#fff;font-size:10px;font-weight:900;line-height:15px;text-align:center;box-shadow:0 4px 10px rgba(0,0,0,.35)">${cnt}</span>`
+      : "";
+    return `<button id="ecp-${i}" onclick="selectEditOpColor('${c}',${i})" title="${cnt} операторов с этим цветом" style="position:relative;width:30px;height:30px;border-radius:50%;background:${c};border:2px solid ${curColor===c?'#fff':'transparent'};cursor:pointer;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)">${badge}</button>`;
+  }).join("");
+  const curUsername = op.username || (op.tg_contact||"").replace(/^@/,"");
+  const dispName    = op.name || op.tg_contact || "Новый оператор";
+  showSheet(`<h3>✏️ Редактировать оператора</h3>
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:18px;padding:12px;background:rgba(255,255,255,.04);border-radius:12px">
+      ${opAva(op,44)}
+      <div style="min-width:0">
+        <div style="font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${dispName}</div>
+        ${curUsername?`<div style="font-size:11px;color:var(--blue);margin-top:2px">@${curUsername}</div>`:""}
+        <div style="font-size:11px;color:var(--hint);margin-top:1px">ID: ${op.tg}</div>
+      </div>
+    </div>
+    <div class="field">
+      <label>Имя <span style="color:var(--hint);font-weight:400">(если не задать — из Telegram)</span></label>
+      <input type="text" id="edit-op-name" value="${(op.name||'').replace(/"/g,'&quot;')}" placeholder="Имя оператора" style="background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:#fff;border-radius:10px;padding:11px 12px;font-size:14px;outline:none;width:100%">
+    </div>
+    <div style="font-size:11px;color:var(--hint);margin:-2px 0 10px">@username берется автоматически из Telegram-аккаунта.</div>
+    <div class="field">
+      <label>Контакт <span style="color:var(--hint);font-weight:400">(по желанию)</span></label>
+      <input type="text" id="edit-op-contact" value="${(op.contact_other||'').replace(/"/g,'&quot;')}" placeholder="телефон, ссылка..." style="background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:#fff;border-radius:10px;padding:11px 12px;font-size:14px;outline:none;width:100%">
+    </div>
+    <div class="field">
+      <label>Комментарий <span style="color:var(--hint);font-weight:400">(по желанию)</span></label>
+      <input type="text" id="edit-op-note" value="${(op.profile_note||'').replace(/"/g,'&quot;')}" placeholder="Заметка" style="background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:#fff;border-radius:10px;padding:11px 12px;font-size:14px;outline:none;width:100%">
+    </div>
+    <div class="field">
+      <label>Цвет аватара <span style="color:var(--hint);font-weight:400">— цифра показывает сколько операторов уже с этим цветом</span></label>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">${colorPickers}</div>
+      <input type="hidden" id="edit-op-color" value="${curColor}">
+    </div>
+    <button class="sheetbtn" onclick="confirmEditOp('${op._uuid||''}',${tg})">Сохранить</button>
+    <button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
+}
+function selectEditOpColor(color,idx){
+  document.getElementById("edit-op-color").value=color;
+  document.querySelectorAll("[id^='ecp-']").forEach(b=>b.style.borderColor="transparent");
+  document.getElementById("ecp-"+idx).style.borderColor="#fff";
+}
+async function confirmEditOp(uuid,tg){
+  const name    = document.getElementById("edit-op-name")?.value?.trim()||"";
+  const contact = document.getElementById("edit-op-contact")?.value?.trim()||"";
+  const note    = document.getElementById("edit-op-note")?.value?.trim()||"";
+  const color   = document.getElementById("edit-op-color")?.value||"#6366f1";
+  const payload = {other_contact:contact, note, avatar_color:color};
+  if(name) payload.display_name = name;
+  try{
+    if(uuid){
+      const r=await TeamApi.updateOperator(uuid, payload);
+      const d=await r.json();
+      if(!d.ok){ toast("Ошибка: "+(d.error||"")); return; }
+    }
+    [OPS,DB_OPS].forEach(arr=>{
+      const o=arr.find(x=>x.tg===tg);
+      if(o){
+        if(name) o.name=name;
+        o.contact_other=contact;
+        o.profile_note=note;
+        o.color=color;
+      }
+    });
+    toast("Сохранено ✓");
+    closeSheet();
+    renderProject();
+    renderIncome && renderIncome();
+    renderSalary && renderSalary();
+  }catch(e){toast("Ошибка соединения");}
+}
+
+async function toggleModelActive(modelUuid, activeInt){
+  const m = MODELS.find(x=>String(x._uuid)===String(modelUuid));
+  if(!m) return;
+  const nextActive = !!activeInt;
+  try{
+    const r = await TeamApi.updateModel(modelUuid, {is_active: nextActive});
+    const d = await r.json();
+    if(!r.ok || !d.ok){ toast("Ошибка: "+humanizeApiError(d.error, d.message)); return; }
+    upsertModelFromApi(d.model);
+    if(!nextActive && !S.isAdmin && S.incMod && String(S.incMod._uuid)===String(modelUuid)){
+      resetIncomeFlow();
+    }
+    toast(`${m.name}: ${nextActive ? "включена" : "выключена"}`);
+    renderProject();
+    if(S.page==="income") renderIncome();
+  }catch(e){
+    toast("Ошибка соединения");
+  }
+}
+
+function showDeleteModelSheet(modelUuid){
+  const m = MODELS.find(x=>String(x._uuid)===String(modelUuid));
+  if(!m) return;
+  showSheet(`<h3>Удалить модель?</h3>
+    <div style="background:rgba(248,113,113,.08);border:1px solid rgba(248,113,113,.24);border-radius:12px;padding:12px;margin-bottom:12px">
+      <div style="font-size:15px;font-weight:900;color:var(--text)">${m.name}</div>
+      <div style="font-size:12px;color:var(--hint);margin-top:5px">Модель станет неактивной и больше не будет участвовать в новых вводах. Старые доходы и метрики сохранятся.</div>
+    </div>
+    <button class="sheetbtn" onclick="confirmDeleteModel('${String(modelUuid).replace(/'/g,'&#39;')}')" style="background:rgba(248,113,113,.18);border:1px solid rgba(248,113,113,.38);color:var(--red)">Удалить</button>
+    <button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
+}
+
+async function confirmDeleteModel(modelUuid){
+  try{
+    const r = await TeamApi.deleteModel(modelUuid);
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok){ toast("Ошибка: "+humanizeApiError(d.error, d.message)); return; }
+    upsertModelFromApi(d.model);
+    if(S.incMod && String(S.incMod._uuid)===String(modelUuid)) resetIncomeFlow();
+    closeSheet();
+    renderProject();
+    if(S.page==="income") renderIncome();
+    toast("Модель удалена из активных ✓");
+  }catch(e){
+    toast("Ошибка соединения");
+  }
+}
+
+function showModelProfileSheet(modelUuid){
+  const m=MODELS.find(x=>String(x._uuid)===String(modelUuid));
+  if(!m) return;
+  const dur=workDuration(m.joined);
+  showSheet(`
+    <div style="display:flex;align-items:center;gap:14px;margin-bottom:20px">
+      <div style="width:52px;height:52px;border-radius:50%;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;font-size:24px;flex-shrink:0">⭐</div>
+      <div>
+        <div style="font-size:20px;font-weight:800">${m.name}</div>
+        <div style="font-size:12px;margin-top:3px;color:${m.active?"var(--green)":"var(--hint)"}">● ${m.active?"Активна":"Неактивна"}</div>
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px">
+      <div style="background:rgba(37,99,235,.1);border:1px solid rgba(37,99,235,.2);border-radius:12px;padding:12px">
+        <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">⏱ С НАМИ</div>
+        <div style="font-size:13px;font-weight:600">${dur}</div>
+        <div style="font-size:10px;color:var(--hint);margin-top:2px">с ${m.joined||"—"}</div>
+      </div>
+      <div style="background:rgba(74,222,128,.08);border:1px solid rgba(74,222,128,.2);border-radius:12px;padding:12px">
+        <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">💰 Общая сумма</div>
+        <div style="font-size:15px;font-weight:700;color:var(--green)">${fmtA(m.alltime_earned||0)}</div>
+      </div>
+    </div>
+
+    <div style="font-size:12px;color:var(--hint);font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px">Контакты</div>
+    <div style="background:rgba(255,255,255,.04);border-radius:12px;padding:12px;margin-bottom:12px">
+      <div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.06)">
+        <span style="font-size:18px">🔗</span>
+        <div style="flex:1">
+          <div style="font-size:10px;color:var(--hint);margin-bottom:2px">Линк</div>
+          <div style="font-size:14px;font-weight:600">${m.tg_contact||"—"}</div>
+        </div>
+      </div>
+      ${m.contact_other?`<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.06)">
+        <span style="font-size:18px">📞</span>
+        <div style="flex:1">
+          <div style="font-size:10px;color:var(--hint);margin-bottom:2px">Другой контакт</div>
+          <div style="font-size:14px;font-weight:600">${m.contact_other}</div>
+        </div>
+      </div>`:""}
+      ${m.profile_note?`<div style="display:flex;align-items:flex-start;gap:10px;padding:8px 0">
+        <span style="font-size:18px">📝</span>
+        <div style="flex:1">
+          <div style="font-size:10px;color:var(--hint);margin-bottom:2px">Заметка</div>
+          <div style="font-size:13px;color:var(--text);line-height:1.4">${m.profile_note}</div>
+        </div>
+      </div>`:""}
+    </div>
+
+    <button class="sheetbtn" onclick="showEditModelSheet('${String(m._uuid).replace(/'/g,'&#39;')}')">Редактировать</button>
+    <button class="sheetbtn" onclick="showDeleteModelSheet('${String(m._uuid).replace(/'/g,'&#39;')}')" style="background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.3);color:var(--red)">Удалить модель</button>
+    <button class="sheetbtn cancel" onclick="toggleModelActive('${String(m._uuid).replace(/'/g,'&#39;')}', ${m.active?0:1})">${m.active?"Выключить модель":"Включить модель"}</button>
+    <button class="sheetbtn cancel" onclick="closeSheet()">Закрыть</button>`);
+}
+
+function showEditModelSheet(modelUuid){
+  const m=MODELS.find(x=>String(x._uuid)===String(modelUuid));
+  if(!m) return;
+  showSheet(`<h3>Редактировать модель</h3>
+    <div class="field"><label>Имя модели</label>
+      <input type="text" id="edit-mod-name" value="${(m.name||"").replace(/"/g,"&quot;")}"></div>
+    <div class="field"><label>Линк</label>
+      <input type="text" id="edit-mod-tg" placeholder="https://..." value="${(m.tg_contact||"").replace(/"/g,"&quot;")}"></div>
+    <div class="field"><label>Другой контакт</label>
+      <input type="text" id="edit-mod-contact" value="${(m.contact_other||"").replace(/"/g,"&quot;")}"></div>
+    <div class="field"><label>Комментарий</label>
+      <input type="text" id="edit-mod-note" value="${(m.profile_note||"").replace(/"/g,"&quot;")}"></div>
+    <div class="field"><label>Статус</label>
+      <select id="edit-mod-active">
+        <option value="1" ${m.active?"selected":""}>Активна</option>
+        <option value="0" ${!m.active?"selected":""}>Неактивна</option>
+      </select>
+    </div>
+    <button class="sheetbtn" onclick="confirmEditModel('${String(m._uuid).replace(/'/g,'&#39;')}')">Сохранить</button>
+    <button class="sheetbtn cancel" onclick="showModelProfileSheet('${String(m._uuid).replace(/'/g,'&#39;')}')">Назад</button>`);
+}
+
+async function confirmEditModel(modelUuid){
+  const name = document.getElementById("edit-mod-name")?.value?.trim() || "";
+  const tg = document.getElementById("edit-mod-tg")?.value?.trim() || "";
+  const contact = document.getElementById("edit-mod-contact")?.value?.trim() || "";
+  const note = document.getElementById("edit-mod-note")?.value?.trim() || "";
+  const active = (document.getElementById("edit-mod-active")?.value || "1") === "1";
+  if(!name){ toast("Введите имя модели"); return; }
+  try{
+    const r = await TeamApi.updateModel(modelUuid, {
+      name,
+      telegram_contact: tg,
+      other_contact: contact,
+      note,
+      is_active: active,
+    });
+    const d = await r.json();
+    if(!r.ok || !d.ok){ toast("Ошибка: "+humanizeApiError(d.error, d.message)); return; }
+    upsertModelFromApi(d.model);
+    toast("Модель обновлена ✓");
+    showModelProfileSheet(modelUuid);
+    renderProject();
+    if(S.page==="income") renderIncome();
+  }catch(e){
+    toast("Ошибка соединения");
+  }
+}
+
+function showAddModelSheet(){
+  showSheet(`<h3>➕ Новая модель</h3>
+    <div class="field"><label>Имя / псевдоним</label>
+      <input type="text" id="new-mod-name" placeholder="Имя модели" style="width:100%;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:#fff;border-radius:10px;padding:11px 12px;font-size:14px;outline:none"></div>
+    <div class="field"><label>Линк</label>
+      <input type="text" id="new-mod-tg" placeholder="https://..." style="width:100%;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:#fff;border-radius:10px;padding:11px 12px;font-size:14px;outline:none"></div>
+    <div class="field"><label>Другой контакт</label>
+      <input type="text" id="new-mod-contact" placeholder="Телефон или другое" style="width:100%;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:#fff;border-radius:10px;padding:11px 12px;font-size:14px;outline:none"></div>
+    <div class="field"><label>Заметка</label>
+      <input type="text" id="new-mod-note" placeholder="Описание, специализация..." style="width:100%;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:#fff;border-radius:10px;padding:11px 12px;font-size:14px;outline:none"></div>
+    <button class="sheetbtn" onclick="confirmAddModel()">Добавить модель</button>
+    <button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
+}
+
+async function confirmAddModel(){
+  const name    = document.getElementById("new-mod-name")?.value?.trim()||"";
+  if(!name){ toast("Введите имя модели"); return; }
+  const tg      = document.getElementById("new-mod-tg")?.value?.trim()||"";
+  const contact = document.getElementById("new-mod-contact")?.value?.trim()||"";
+  const note    = document.getElementById("new-mod-note")?.value?.trim()||"";
+  try{
+    const r = await TeamApi.createModel({name,telegram_contact:tg,other_contact:contact,note});
+    const d = await r.json();
+    if(!r.ok || !d.ok){ toast("Ошибка: "+humanizeApiError(d.error, d.message)); return; }
+    upsertModelFromApi(d.model);
+    toast(`${name} добавлена ✓`);
+    closeSheet();
+    renderProject();
+  }catch(e){ toast("Ошибка соединения"); }
+}
+
+async function approveShiftSubmission(id){
+  if(S.adminCanApprove===false){ toast("У этого тимлида апрув выключен"); return; }
+  if(!id) return;
+  try{
+    const r=await ShiftApi.approveSubmission(id);
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok){ toast("Ошибка: "+(d.error||"не удалось утвердить")); return; }
+    await loadShifts();
+    if(S.isAdmin) await loadAdminNotifications();
+    toast("Расписание утверждено ✓");
+    renderProject();
+  }catch(e){
+    toast("Ошибка соединения");
+  }
+}
+
+async function rejectShiftSubmission(id){
+  if(S.adminCanApprove===false){ toast("У этого тимлида апрув выключен"); return; }
+  if(!id) return;
+  try{
+    const r=await ShiftApi.rejectSubmission(id);
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok){ toast("Ошибка: "+(d.error||"не удалось вернуть")); return; }
+    await loadShifts();
+    if(S.isAdmin) await loadAdminNotifications();
+    toast("Расписание возвращено на правку");
+    renderProject();
+  }catch(e){
+    toast("Ошибка соединения");
+  }
+}
+
+function setProjTab(t){ S.projTab=t; renderProject(); }
+

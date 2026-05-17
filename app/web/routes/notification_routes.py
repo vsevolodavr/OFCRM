@@ -1,0 +1,354 @@
+import re
+from datetime import datetime, timezone
+
+from flask import g, request
+
+from app.db.pg import pg_fetch
+from app.services.notification_service import (
+    admin_notifications_payload,
+    approve_notification_payload,
+    dismiss_admin_notification_payload,
+    operator_notifications_payload,
+    read_all_operator_notifications_payload,
+    read_operator_notification_payload,
+    reject_notification_payload,
+)
+from app.web.api_miniapp_legacy import (
+    _admin_settings_for_user,
+    _cleanup_screen_token,
+    _insert_operator_notification,
+    _maybe_send_goal_milestone_bot,
+    _require_admin_can_approve,
+    _resolve_shift_submission,
+    _str,
+    require_admin,
+    require_auth,
+)
+from app.web.common.responses import jsonify_safe
+
+
+def _kind_sql(kind: str) -> str:
+    if kind == "standard":
+        return "AND COALESCE(n.payload_json->>'type','')='standard' AND COALESCE(n.payload_json->>'cancel','false') <> 'true'"
+    if kind == "alt":
+        return "AND COALESCE(n.payload_json->>'type','')='alt' AND COALESCE(n.payload_json->>'cancel','false') <> 'true'"
+    if kind == "kpi":
+        return "AND (COALESCE(n.payload_json->>'kind','')='kpi_info' OR COALESCE(n.payload_json->>'type','')='kpi')"
+    if kind == "late":
+        return "AND COALESCE(n.payload_json->>'late_income','false')='true'"
+    if kind == "cancel":
+        return "AND COALESCE(n.payload_json->>'kind','')='cancel_history'"
+    return ""
+
+
+def _income_kind_sql(kind: str) -> str:
+    if kind == "standard":
+        return "AND ie.entry_type='standard'"
+    if kind == "alt":
+        return "AND ie.entry_type='alt'"
+    if kind == "kpi":
+        return "AND ie.entry_type='kpi'"
+    if kind == "late":
+        return "AND COALESCE(ie.meta_json->>'late_income','false')='true'"
+    if kind == "cancel":
+        return "AND false"
+    return ""
+
+
+def _validate_history_args():
+    date_from = (request.args.get("date_from") or "").strip()
+    date_to = (request.args.get("date_to") or date_from).strip()
+    kind = (request.args.get("kind") or "all").strip()
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", date_from):
+        return None, jsonify_safe({"ok": False, "error": "invalid_date_from"}, 400)
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", date_to):
+        return None, jsonify_safe({"ok": False, "error": "invalid_date_to"}, 400)
+    if kind not in {"all", "standard", "alt", "kpi", "late", "cancel"}:
+        return None, jsonify_safe({"ok": False, "error": "invalid_kind"}, 400)
+    return (date_from, date_to, kind), None
+
+
+def register_notification_routes(bp):
+    @bp.route("/admin/notifications", methods=["GET"])
+    @require_admin
+    def admin_notifications_route():
+        status_filter = request.args.get("status", "new")
+        settings = _admin_settings_for_user()
+        payload, status = admin_notifications_payload(status_filter, settings)
+        return jsonify_safe(payload, status)
+
+    @bp.route("/admin/notifications/history", methods=["GET"])
+    @require_admin
+    def admin_notifications_history_route():
+        parsed, error = _validate_history_args()
+        if error:
+            return error
+        date_from, date_to, kind = parsed
+        notif_rows = pg_fetch(
+            f"""SELECT n.*, o.display_name AS operator_name
+                FROM admin_notifications n
+                LEFT JOIN operators o ON o.id = n.operator_id
+                WHERE n.type = 'payment_confirmation'
+                  AND COALESCE(n.payload_json->>'target','admin') = 'admin'
+                  AND n.related_entity_type <> 'shift_submission'
+                  AND COALESCE(n.payload_json->>'kind','') <> 'shift_request'
+                  AND (
+                    COALESCE(n.payload_json->>'cancel','false') <> 'true'
+                    OR COALESCE(n.payload_json->>'kind','')='cancel_history'
+                  )
+                  AND n.created_at::date BETWEEN %s::date AND %s::date
+                  {_kind_sql(kind)}
+                ORDER BY n.created_at DESC
+                LIMIT 500""",
+            (date_from, date_to),
+        )
+        income_rows = pg_fetch(
+            f"""SELECT ie.id,
+                      ie.operator_id,
+                      ie.status,
+                      ie.created_at,
+                      ie.updated_at,
+                      ie.occurred_at,
+                      ie.entry_type,
+                      ie.entry_subtype,
+                      ie.amount,
+                      ie.meta_json,
+                      COALESCE(o.display_name, u.display_name, 'Оператор') AS operator_name,
+                      u.telegram_id AS operator_tg_id,
+                      u.username AS operator_username,
+                      m.name AS model_name
+               FROM income_entries ie
+               JOIN operators o ON o.id=ie.operator_id
+               JOIN app_users u ON u.id=o.user_id
+               JOIN models m ON m.id=ie.model_id
+               WHERE ie.created_at::date BETWEEN %s::date AND %s::date
+                 {_income_kind_sql(kind)}
+               ORDER BY ie.created_at DESC
+               LIMIT 500""",
+            (date_from, date_to),
+        )
+        notif_income_ids = {
+            _str((r.get("payload_json") or {}).get("entry_id") or r.get("related_entity_id") or "")
+            for r in notif_rows
+            if r.get("related_entity_type") == "income_entry" or (r.get("payload_json") or {}).get("entry_id")
+        }
+        synthetic = []
+        for row in income_rows:
+            entry_id = _str(row.get("id"))
+            if entry_id in notif_income_ids:
+                continue
+            meta = row.get("meta_json") or {}
+            proof = meta.get("proof") or {}
+            payload = {
+                "entry_id": entry_id,
+                "amount": float(row.get("amount") or 0),
+                "model": row.get("model_name") or "—",
+                "type": row.get("entry_type") or "standard",
+                "subtype": row.get("entry_subtype") or "",
+                "operator_tg_id": row.get("operator_tg_id"),
+                "operator_username": row.get("operator_username"),
+                "target": "admin",
+                "require_action": False,
+                "kind": "income_record",
+            }
+            if meta.get("note"):
+                payload["note"] = meta.get("note")
+            if meta.get("requisite"):
+                payload["requisite"] = meta.get("requisite")
+            if meta.get("late_income"):
+                payload["late_income"] = True
+                payload["late_income_occurred_at"] = meta.get("late_income_occurred_at")
+            if proof.get("screen_token"):
+                payload["screen_token"] = proof.get("screen_token")
+            synthetic.append(
+                {
+                    "id": f"income:{entry_id}",
+                    "type": "payment_confirmation",
+                    "related_entity_type": "income_entry",
+                    "related_entity_id": entry_id,
+                    "operator_id": row.get("operator_id"),
+                    "status": row.get("status") or "approved",
+                    "title": "Доход",
+                    "body": "Запись дохода",
+                    "payload_json": payload,
+                    "created_at": row.get("created_at"),
+                    "resolved_at": row.get("updated_at"),
+                    "operator_name": row.get("operator_name"),
+                }
+            )
+        rows = sorted(
+            [*notif_rows, *synthetic],
+            key=lambda item: item.get("created_at") or datetime.min.replace(tzinfo=timezone.utc),
+            reverse=True,
+        )[:500]
+        return jsonify_safe({"ok": True, "notifications": rows}, 200)
+
+    @bp.route("/admin/notifications/<notif_id>/approve", methods=["POST"])
+    @require_admin
+    def approve_notification_route(notif_id):
+        denied = _require_admin_can_approve()
+        if denied:
+            return denied
+        payload, status = approve_notification_payload(
+            notif_id=notif_id,
+            user_id=g.user_id,
+            tg_id=g.tg_id,
+            resolve_shift_submission_fn=_resolve_shift_submission,
+            insert_operator_notification_fn=_insert_operator_notification,
+            maybe_send_goal_milestone_fn=_maybe_send_goal_milestone_bot,
+            cleanup_screen_token_fn=_cleanup_screen_token,
+            to_str_fn=_str,
+        )
+        return jsonify_safe(payload, status)
+
+    @bp.route("/admin/notifications/<notif_id>/reject", methods=["POST"])
+    @require_admin
+    def reject_notification_route(notif_id):
+        denied = _require_admin_can_approve()
+        if denied:
+            return denied
+        payload, status = reject_notification_payload(
+            notif_id=notif_id,
+            data=request.get_json(silent=True) or {},
+            user_id=g.user_id,
+            tg_id=g.tg_id,
+            resolve_shift_submission_fn=_resolve_shift_submission,
+            insert_operator_notification_fn=_insert_operator_notification,
+            to_str_fn=_str,
+        )
+        return jsonify_safe(payload, status)
+
+    @bp.route("/admin/notifications/<notif_id>/dismiss", methods=["POST"])
+    @require_admin
+    def dismiss_notification_route(notif_id):
+        payload, status = dismiss_admin_notification_payload(notif_id)
+        return jsonify_safe(payload, status)
+
+    @bp.route("/operator/notifications", methods=["GET"])
+    @require_auth
+    def operator_notifications_route():
+        status_filter = request.args.get("status", "all")
+        payload, status = operator_notifications_payload(bool(g.is_admin), g.operator_id, status_filter)
+        return jsonify_safe(payload, status)
+
+    @bp.route("/operator/notifications/history", methods=["GET"])
+    @require_auth
+    def operator_notifications_history_route():
+        if g.is_admin or not g.operator_id:
+            return jsonify_safe({"ok": False, "error": "forbidden"}, 403)
+        parsed, error = _validate_history_args()
+        if error:
+            return error
+        date_from, date_to, kind = parsed
+        notif_rows = pg_fetch(
+            f"""SELECT n.*, o.display_name AS operator_name
+                FROM admin_notifications n
+                LEFT JOIN operators o ON o.id = n.operator_id
+                WHERE n.type = 'payment_confirmation'
+                  AND n.operator_id = %s
+                  AND COALESCE(n.payload_json->>'target','admin') = 'admin'
+                  AND n.related_entity_type <> 'shift_submission'
+                  AND COALESCE(n.payload_json->>'kind','') <> 'shift_request'
+                  AND (
+                    COALESCE(n.payload_json->>'cancel','false') <> 'true'
+                    OR COALESCE(n.payload_json->>'kind','')='cancel_history'
+                  )
+                  AND n.created_at::date BETWEEN %s::date AND %s::date
+                  {_kind_sql(kind)}
+                ORDER BY n.created_at DESC
+                LIMIT 500""",
+            (g.operator_id, date_from, date_to),
+        )
+        income_rows = pg_fetch(
+            f"""SELECT ie.id,
+                      ie.operator_id,
+                      ie.status,
+                      ie.created_at,
+                      ie.updated_at,
+                      ie.occurred_at,
+                      ie.entry_type,
+                      ie.entry_subtype,
+                      ie.amount,
+                      ie.meta_json,
+                      COALESCE(o.display_name, u.display_name, 'Оператор') AS operator_name,
+                      u.telegram_id AS operator_tg_id,
+                      u.username AS operator_username,
+                      m.name AS model_name
+               FROM income_entries ie
+               JOIN operators o ON o.id=ie.operator_id
+               JOIN app_users u ON u.id=o.user_id
+               JOIN models m ON m.id=ie.model_id
+               WHERE ie.operator_id=%s
+                 AND ie.created_at::date BETWEEN %s::date AND %s::date
+                 {_income_kind_sql(kind)}
+               ORDER BY ie.created_at DESC
+               LIMIT 500""",
+            (g.operator_id, date_from, date_to),
+        )
+        notif_income_ids = {
+            _str((r.get("payload_json") or {}).get("entry_id") or r.get("related_entity_id") or "")
+            for r in notif_rows
+            if r.get("related_entity_type") == "income_entry" or (r.get("payload_json") or {}).get("entry_id")
+        }
+        synthetic = []
+        for row in income_rows:
+            entry_id = _str(row.get("id"))
+            if entry_id in notif_income_ids:
+                continue
+            meta = row.get("meta_json") or {}
+            proof = meta.get("proof") or {}
+            payload = {
+                "entry_id": entry_id,
+                "amount": float(row.get("amount") or 0),
+                "model": row.get("model_name") or "—",
+                "type": row.get("entry_type") or "standard",
+                "subtype": row.get("entry_subtype") or "",
+                "operator_tg_id": row.get("operator_tg_id"),
+                "operator_username": row.get("operator_username"),
+                "target": "admin",
+                "require_action": False,
+                "kind": "income_record",
+            }
+            if meta.get("note"):
+                payload["note"] = meta.get("note")
+            if meta.get("requisite"):
+                payload["requisite"] = meta.get("requisite")
+            if meta.get("late_income"):
+                payload["late_income"] = True
+                payload["late_income_occurred_at"] = meta.get("late_income_occurred_at")
+            if proof.get("screen_token"):
+                payload["screen_token"] = proof.get("screen_token")
+            synthetic.append(
+                {
+                    "id": f"income:{entry_id}",
+                    "type": "payment_confirmation",
+                    "related_entity_type": "income_entry",
+                    "related_entity_id": entry_id,
+                    "operator_id": row.get("operator_id"),
+                    "status": row.get("status") or "approved",
+                    "title": "Доход",
+                    "body": "Запись дохода",
+                    "payload_json": payload,
+                    "created_at": row.get("created_at"),
+                    "resolved_at": row.get("updated_at"),
+                    "operator_name": row.get("operator_name"),
+                }
+            )
+        rows = sorted(
+            [*notif_rows, *synthetic],
+            key=lambda item: item.get("created_at") or datetime.min.replace(tzinfo=timezone.utc),
+            reverse=True,
+        )[:500]
+        return jsonify_safe({"ok": True, "notifications": rows}, 200)
+
+    @bp.route("/operator/notifications/<notif_id>/read", methods=["POST"])
+    @require_auth
+    def operator_notification_read_route(notif_id):
+        payload, status = read_operator_notification_payload(bool(g.is_admin), g.operator_id, notif_id)
+        return jsonify_safe(payload, status)
+
+    @bp.route("/operator/notifications/read-all", methods=["POST"])
+    @require_auth
+    def operator_notifications_read_all_route():
+        payload, status = read_all_operator_notifications_payload(bool(g.is_admin), g.operator_id)
+        return jsonify_safe(payload, status)

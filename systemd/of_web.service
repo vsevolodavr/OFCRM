@@ -1,0 +1,16 @@
+[Unit]
+Description=OF Web Panel + Mini App
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/of_bot
+EnvironmentFile=/opt/of_bot/.env
+ExecStart=/opt/of_bot/venv/bin/python main_web.py
+Restart=always
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

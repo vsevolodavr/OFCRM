@@ -1,0 +1,79 @@
+"""Income/expense read-side service payloads."""
+
+import re
+
+from app.repositories import income_repo
+
+
+def list_income_payload(is_admin: bool, operator_id: str | None, date_from: str, date_to: str):
+    date_from = (date_from or "").strip()
+    date_to = (date_to or "").strip()
+    if date_from and not re.match(r"^\d{4}-\d{2}-\d{2}$", date_from):
+        return {"ok": False, "error": "invalid_from"}, 400
+    if date_to and not re.match(r"^\d{4}-\d{2}-\d{2}$", date_to):
+        return {"ok": False, "error": "invalid_to"}, 400
+
+    where_parts: list[str] = []
+    params: list[str] = []
+    if date_from:
+        where_parts.append("ie.occurred_at::date >= %s::date")
+        params.append(date_from)
+    if date_to:
+        where_parts.append("ie.occurred_at::date <= %s::date")
+        params.append(date_to)
+
+    if is_admin:
+        where_sql = f"WHERE {' AND '.join(where_parts)}" if where_parts else ""
+        rows = income_repo.list_income_admin(where_sql, tuple(params))
+        return {"ok": True, "entries": rows}, 200
+
+    if not operator_id:
+        return {"ok": False, "error": "not an operator"}, 403
+    where_parts.insert(0, "ie.operator_id = %s")
+    params.insert(0, operator_id)
+    where_sql = f"WHERE {' AND '.join(where_parts)}"
+    rows = income_repo.list_income_operator(where_sql, tuple(params))
+    return {"ok": True, "entries": rows}, 200
+
+
+def list_expenses_payload(month: str):
+    month = (month or "").strip()
+    where_parts: list[str] = []
+    params: list[str] = []
+    if month:
+        if not re.match(r"^\d{4}-\d{2}$", month):
+            return {"ok": False, "error": "invalid_month"}, 400
+        where_parts.append("to_char(occurred_at AT TIME ZONE 'UTC', 'YYYY-MM') = %s")
+        params.append(month)
+    where_sql = f"WHERE {' AND '.join(where_parts)}" if where_parts else ""
+    rows = income_repo.list_expenses(where_sql, tuple(params))
+    return {"ok": True, "expenses": rows}, 200
+
+
+def create_expense_payload(data: dict, expense_id: str, user_id: str):
+    try:
+        amount = float(data.get("amount") or 0)
+    except Exception:
+        return {"ok": False, "error": "invalid_amount"}, 400
+    if amount <= 0:
+        return {"ok": False, "error": "amount_must_be_positive"}, 400
+
+    expense_type = (data.get("type") or "Прочее").strip() or "Прочее"
+    social = (data.get("social") or "").strip()
+    model_name = (data.get("model") or "").strip()
+    comment = (data.get("comment") or "").strip()
+    occurred_at = (data.get("occurred_at") or "").strip()
+    if occurred_at and not re.match(r"^\d{4}-\d{2}-\d{2}$", occurred_at):
+        return {"ok": False, "error": "invalid_occurred_at"}, 400
+
+    row = income_repo.create_expense(
+        expense_id=expense_id,
+        amount=amount,
+        expense_type=expense_type,
+        social=social or None,
+        model_name=model_name or None,
+        comment=comment or None,
+        occurred_at=occurred_at or None,
+        created_by_user_id=user_id,
+    )
+    return {"ok": True, "expense": row}, 200

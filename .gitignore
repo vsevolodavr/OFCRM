@@ -1,0 +1,26 @@
+# Secrets
+.env
+
+# Python cache/bytecode
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+venv/
+ocr_venv/
+
+# Runtime data
+storage/
+
+# Historical backups and temp artifacts
+.codex_file_backups/
+.codex_db_backups/
+.codex_project_backups/
+*.bak
+*.bak_*
+*..bak
+
+# Legacy mirror static tree should stay removed
+static/miniapp/
+

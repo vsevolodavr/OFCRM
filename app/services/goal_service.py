@@ -1,0 +1,425 @@
+"""Goal service layer for Mini App."""
+
+import re
+from datetime import datetime, timezone, timedelta
+
+from app.repositories.goals_repo import (
+    clear_team_goal_operator_targets,
+    delete_kpi_goal,
+    get_active_operator_by_id,
+    get_active_operator_targets,
+    get_agency_goal_history_rows,
+    get_agency_goal_row,
+    get_agency_breakdown_between,
+    get_agency_total_between,
+    get_kpi_goals_rows,
+    get_operator_id_by_telegram,
+    get_team_goal_history_rows,
+    get_team_goal_settings_row,
+    get_team_total_for_period,
+    insert_agency_goal_history,
+    reset_agency_goal_amount,
+    clear_current_team_goal,
+    upsert_agency_goal_settings,
+    upsert_kpi_goal,
+    upsert_team_goal_operator_target,
+    upsert_team_goal_settings,
+)
+from app.repositories.income_repo import get_team_goal_daily_rows
+from app.repositories.shift_repo import get_team_goal_operator_rows
+
+
+def build_empty_team_goal_progress_payload():
+    return {
+        "ok": True,
+        "team_goal": None,
+        "progress": {
+            "team_total": 0,
+            "team_goal": 0,
+            "team_pct": 0,
+            "expected_by_now": 0,
+            "tempo_pct": 0,
+            "days_total": 0,
+            "days_elapsed": 0,
+            "days_left": 0,
+            "daily": [],
+            "best_day": None,
+            "worst_day": None,
+            "operators": [],
+        },
+    }
+
+
+def _build_agency_goal_progress(row: dict | None = None) -> dict:
+    row = row or get_agency_goal_row() or {}
+    goal_amount = float(row.get("goal_amount") or 0)
+    date_from = row.get("date_from")
+    date_to = row.get("date_to")
+    total_row = get_agency_total_between(str(date_from), str(date_to))
+    total = float((total_row or {}).get("total") or 0)
+    breakdown = get_agency_breakdown_between(str(date_from), str(date_to)) or {}
+    try:
+        dt_from = datetime.strptime(str(date_from), "%Y-%m-%d").date()
+    except Exception:
+        dt_from = datetime.now(timezone.utc).date()
+    try:
+        dt_to = datetime.strptime(str(date_to), "%Y-%m-%d").date()
+    except Exception:
+        dt_to = datetime.now(timezone.utc).date()
+    today = datetime.now(timezone.utc).date()
+    days_total = max(1, (dt_to - dt_from).days + 1)
+    if today < dt_from:
+        days_elapsed = 0
+    elif today > dt_to:
+        days_elapsed = days_total
+    else:
+        days_elapsed = (today - dt_from).days + 1
+    days_left = max(0, (dt_to - today).days + (1 if today <= dt_to else 0))
+    pct = int(round((total / goal_amount) * 100)) if goal_amount > 0 else 0
+    expected_by_now = goal_amount * (days_elapsed / max(days_total, 1)) if goal_amount > 0 else 0
+    reached = goal_amount > 0 and total >= goal_amount
+    expired = today > dt_to
+    active_goal = goal_amount > 0
+    if not active_goal:
+        total = 0
+        pct = 0
+        breakdown = {}
+    return {
+        "goal_amount": goal_amount,
+        "total": total,
+        "pct": pct,
+        "standard_amount": float((breakdown or {}).get("standard_amount") or 0),
+        "alt_amount": float((breakdown or {}).get("alt_amount") or 0),
+        "kpi_count": int((breakdown or {}).get("kpi_count") or 0),
+        "date_from": str(date_from),
+        "date_to": str(date_to),
+        "days_total": days_total,
+        "days_elapsed": days_elapsed,
+        "days_left": days_left,
+        "expected_by_now": round(expected_by_now, 2),
+        "reached": reached,
+        "expired": expired,
+        "can_fix": bool(goal_amount > 0 and (reached or expired)),
+    }
+
+
+def get_agency_goal_payload(can_edit: bool):
+    row = get_agency_goal_row() or {}
+    goal_amount = float(row.get("goal_amount") or 0)
+    if goal_amount <= 0 and not can_edit:
+        return {"ok": True, "agency_goal": None, "can_edit": False}, 200
+    return {
+        "ok": True,
+        "can_edit": bool(can_edit),
+        "agency_goal": _build_agency_goal_progress(row),
+    }, 200
+
+
+def get_agency_goal_history_payload(can_edit: bool):
+    if not can_edit:
+        return {"ok": False, "error": "forbidden"}, 403
+    rows = get_agency_goal_history_rows(limit=50)
+    return {"ok": True, "items": rows}, 200
+
+
+def get_team_goal_progress_payload(to_str_fn):
+    row = get_team_goal_settings_row()
+    if not row:
+        return build_empty_team_goal_progress_payload(), 200
+
+    try:
+        dt_from = datetime.strptime(str(row["date_from"]), "%Y-%m-%d").date()
+        dt_to = datetime.strptime(str(row["date_to"]), "%Y-%m-%d").date()
+    except Exception:
+        return {"ok": False, "error": "invalid_goal_dates"}, 500
+    if dt_to < dt_from:
+        return {"ok": False, "error": "invalid_goal_range"}, 500
+
+    now_d = datetime.now(timezone.utc).date()
+    days_total = (dt_to - dt_from).days + 1
+    if now_d < dt_from:
+        days_elapsed = 0
+    elif now_d > dt_to:
+        days_elapsed = days_total
+    else:
+        days_elapsed = (now_d - dt_from).days + 1
+    days_left = max(0, days_total - days_elapsed)
+
+    team_total_row = get_team_total_for_period(str(dt_from), str(dt_to))
+    team_total = float((team_total_row or {}).get("total") or 0)
+    goal_amount = float(row.get("goal_amount") or 0)
+    expected = goal_amount * (days_elapsed / max(days_total, 1))
+    team_pct = round((team_total / goal_amount) * 100) if goal_amount > 0 else 0
+    tempo_pct = round(((team_total / expected) - 1) * 100) if expected > 0 else 0
+
+    daily_rows = get_team_goal_daily_rows(str(dt_from), str(dt_to))
+    daily = []
+    best_day = None
+    worst_day = None
+    for r in daily_rows:
+        d = str(r.get("d"))
+        v = float(r.get("total") or 0)
+        if v <= 0:
+            continue
+        item = {"date": d, "amount": v}
+        daily.append(item)
+        if not best_day or v > float(best_day["amount"]):
+            best_day = item
+        if not worst_day or v < float(worst_day["amount"]):
+            worst_day = item
+
+    operator_rows = get_team_goal_operator_rows(str(dt_from), str(dt_to), str(now_d))
+    operators = [
+        {
+            "operator_id": to_str_fn(r.get("operator_id")),
+            "name": r.get("operator_name") or "Оператор",
+            "telegram_id": int(r.get("telegram_id") or 0),
+            "target_amount": float(r.get("target_amount") or 0),
+            "total": float(r.get("total") or 0),
+            "shift_days_total": int(r.get("shift_days_total") or 0),
+            "shift_days_left": int(r.get("shift_days_left") or 0),
+            "shift_days_worked": int(r.get("shift_days_worked") or 0),
+            "shift_days_missed": int(r.get("shift_days_missed") or 0),
+        }
+        for r in operator_rows
+    ]
+
+    return {
+        "ok": True,
+        "team_goal": row,
+        "progress": {
+            "team_total": team_total,
+            "team_goal": goal_amount,
+            "team_pct": team_pct,
+            "expected_by_now": expected,
+            "tempo_pct": tempo_pct,
+            "days_total": days_total,
+            "days_elapsed": days_elapsed,
+            "days_left": days_left,
+            "daily": daily,
+            "best_day": best_day,
+            "worst_day": worst_day,
+            "operators": operators,
+        },
+    }, 200
+
+
+def get_team_goal_payload():
+    row = get_team_goal_settings_row()
+    if not row:
+        now_dt = datetime.now(timezone.utc)
+        month_start = now_dt.strftime("%Y-%m-01")
+        if now_dt.month == 12:
+            next_month = datetime(now_dt.year + 1, 1, 1, tzinfo=timezone.utc)
+        else:
+            next_month = datetime(now_dt.year, now_dt.month + 1, 1, tzinfo=timezone.utc)
+        month_end = (next_month.date() - timedelta(days=1)).strftime("%Y-%m-%d")
+        row = {
+            "goal_amount": 0,
+            "date_from": month_start,
+            "date_to": month_end,
+            "updated_at": None,
+            "not_set": True,
+        }
+    targets = get_active_operator_targets()
+    return {"ok": True, "team_goal": row, "operator_targets": targets}, 200
+
+
+def upsert_team_goal_payload(data: dict, user_id: str):
+    date_from = (data.get("date_from") or "").strip()
+    date_to = (data.get("date_to") or "").strip()
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", date_from):
+        return {"ok": False, "error": "invalid_date_from"}, 400
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", date_to):
+        return {"ok": False, "error": "invalid_date_to"}, 400
+    try:
+        dt_from = datetime.strptime(date_from, "%Y-%m-%d").date()
+        dt_to = datetime.strptime(date_to, "%Y-%m-%d").date()
+    except Exception:
+        return {"ok": False, "error": "invalid_date"}, 400
+    if dt_to < dt_from:
+        return {"ok": False, "error": "date_range_invalid"}, 400
+
+    raw_targets = data.get("operator_targets")
+    parsed_targets: list[tuple[str, float]] = []
+    if isinstance(raw_targets, list):
+        seen_ops = set()
+        for item in raw_targets:
+            if not isinstance(item, dict):
+                return {"ok": False, "error": "invalid_operator_targets"}, 400
+            operator_id = (item.get("operator_id") or "").strip()
+            if not operator_id or operator_id in seen_ops:
+                continue
+            try:
+                target_amount = float(item.get("target_amount") or 0)
+            except Exception:
+                return {"ok": False, "error": "invalid_operator_target_amount"}, 400
+            if target_amount < 0:
+                return {"ok": False, "error": "invalid_operator_target_amount"}, 400
+            op_exists = get_active_operator_by_id(operator_id)
+            if not op_exists:
+                return {"ok": False, "error": "operator_not_found"}, 404
+            seen_ops.add(operator_id)
+            if target_amount > 0:
+                parsed_targets.append((operator_id, round(target_amount, 2)))
+        goal_amount = round(sum(v for _, v in parsed_targets), 2)
+    else:
+        try:
+            goal_amount = float(data.get("goal_amount") or 0)
+        except Exception:
+            return {"ok": False, "error": "invalid_goal_amount"}, 400
+    if goal_amount <= 0:
+        return {"ok": False, "error": "goal_amount_must_be_positive"}, 400
+
+    row = upsert_team_goal_settings(goal_amount, date_from, date_to, user_id)
+    if isinstance(raw_targets, list):
+        clear_team_goal_operator_targets()
+        for operator_id, target_amount in parsed_targets:
+            upsert_team_goal_operator_target(operator_id, target_amount, user_id)
+    targets = get_active_operator_targets()
+    return {"ok": True, "team_goal": row, "operator_targets": targets}, 200
+
+
+def get_team_goal_history_payload():
+    rows = get_team_goal_history_rows(limit=100)
+    return {"ok": True, "items": rows}, 200
+
+
+def get_kpi_goals_payload(is_admin: bool, operator_id: str | None):
+    goal = get_team_goal_settings_row()
+    if goal:
+        date_from = str(goal.get("date_from"))
+        date_to = str(goal.get("date_to"))
+    else:
+        now_dt = datetime.now(timezone.utc)
+        date_from = now_dt.strftime("%Y-%m-01")
+        next_month = datetime(
+            now_dt.year + (1 if now_dt.month == 12 else 0),
+            1 if now_dt.month == 12 else now_dt.month + 1,
+            1,
+            tzinfo=timezone.utc,
+        )
+        date_to = (next_month.date() - timedelta(days=1)).strftime("%Y-%m-%d")
+
+    if not is_admin and not operator_id:
+        return {"ok": False, "error": "not an operator"}, 403
+
+    rows = get_kpi_goals_rows(date_from, date_to, None if is_admin else operator_id)
+    return {"ok": True, "period": {"date_from": date_from, "date_to": date_to}, "goals": rows}, 200
+
+
+def save_kpi_goals_payload(data: dict, user_id: str, to_str_fn):
+    operator_id = (data.get("operator_id") or "").strip()
+    if not operator_id and data.get("telegram_id"):
+        resolved = get_operator_id_by_telegram(int(data.get("telegram_id")))
+        operator_id = to_str_fn(resolved) if resolved else ""
+    if not operator_id:
+        return {"ok": False, "error": "operator_id_required"}, 400
+
+    op_exists = get_active_operator_by_id(operator_id)
+    if not op_exists:
+        return {"ok": False, "error": "operator_not_found"}, 404
+
+    goals = data.get("goals") or {}
+    if not isinstance(goals, dict):
+        return {"ok": False, "error": "invalid_goals"}, 400
+
+    saved = []
+    for subtype, raw_target in goals.items():
+        subtype = (str(subtype or "")).strip()
+        if not subtype:
+            continue
+        try:
+            target = int(raw_target or 0)
+        except Exception:
+            return {"ok": False, "error": "invalid_target_count"}, 400
+        if target < 0:
+            return {"ok": False, "error": "invalid_target_count"}, 400
+        if target == 0:
+            delete_kpi_goal(operator_id, subtype)
+            continue
+        row = upsert_kpi_goal(operator_id, subtype, target, user_id)
+        if row:
+            saved.append(row)
+    return {"ok": True, "goals": saved}, 200
+
+
+def upsert_agency_goal_payload(data: dict, user_id: str, ensure_agency_goal_row_fn):
+    try:
+        goal_amount = round(float(data.get("goal_amount") or 0), 2)
+    except Exception:
+        return {"ok": False, "error": "invalid_goal_amount"}, 400
+    if goal_amount < 0:
+        return {"ok": False, "error": "invalid_goal_amount"}, 400
+    date_from = (data.get("date_from") or "").strip()
+    date_to = (data.get("date_to") or "").strip()
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", date_from):
+        return {"ok": False, "error": "invalid_date_from"}, 400
+    if not re.match(r"^\d{4}-\d{2}-\d{2}$", date_to):
+        return {"ok": False, "error": "invalid_date_to"}, 400
+    try:
+        dt_from = datetime.strptime(date_from, "%Y-%m-%d").date()
+        dt_to = datetime.strptime(date_to, "%Y-%m-%d").date()
+    except Exception:
+        return {"ok": False, "error": "invalid_date"}, 400
+    if dt_to < dt_from:
+        return {"ok": False, "error": "date_range_invalid"}, 400
+    ensure_agency_goal_row_fn()
+    row = upsert_agency_goal_settings(goal_amount, date_from, date_to, user_id)
+    return {"ok": True, "agency_goal": row, "can_edit": True}, 200
+
+
+def fix_agency_goal_payload(user_id: str):
+    row = get_agency_goal_row() or {}
+    snap = _build_agency_goal_progress(row)
+    if float(snap.get("goal_amount") or 0) <= 0:
+        return {"ok": False, "error": "no_goal_set"}, 400
+    reached = bool(snap.get("reached"))
+    expired = bool(snap.get("expired"))
+    if not (reached or expired):
+        return {"ok": False, "error": "goal_not_reached_and_not_expired", "snapshot": snap}, 400
+    hist = insert_agency_goal_history(
+        goal_amount=snap["goal_amount"],
+        date_from=snap["date_from"],
+        date_to=snap["date_to"],
+        total=snap["total"],
+        pct=snap["pct"],
+        standard_amount=snap.get("standard_amount") or 0,
+        alt_amount=snap.get("alt_amount") or 0,
+        kpi_count=snap.get("kpi_count") or 0,
+        user_id=user_id,
+    )
+    reset_agency_goal_amount(user_id)
+    return {
+        "ok": True,
+        "history": hist,
+        "snapshot": snap,
+        "reached": reached,
+        "expired": expired,
+        "cleared": True,
+    }, 200
+
+
+def fix_team_goal_payload(user_id: str, build_snapshot_fn, persist_snapshot_fn):
+    snap = build_snapshot_fn()
+    if not snap:
+        return {"ok": False, "error": "no_goal_set"}, 400
+    try:
+        dt_to = datetime.strptime(str(snap["date_to"]), "%Y-%m-%d").date()
+    except Exception:
+        return {"ok": False, "error": "invalid_goal_dates"}, 500
+    now_d = datetime.now(timezone.utc).date()
+    reached = snap["team_total"] >= snap["goal_amount"] and snap["goal_amount"] > 0
+    expired = now_d > dt_to
+    if not (reached or expired):
+        return {"ok": False, "error": "goal_not_reached_and_not_expired", "snapshot": snap}, 400
+    row = persist_snapshot_fn(snap, user_id)
+    clear_current_team_goal()
+    return {
+        "ok": True,
+        "history": row,
+        "snapshot": snap,
+        "reached": reached,
+        "expired": expired,
+        "cleared": True,
+    }, 200

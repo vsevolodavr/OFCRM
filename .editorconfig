@@ -1,0 +1,10 @@
+root = true
+
+[*.{md,py,html,js,css,json,yml,yaml,env}]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[SESSION.md]
+charset = utf-8

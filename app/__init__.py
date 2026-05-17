@@ -1,0 +1,1 @@
+"""OF Bot application package."""

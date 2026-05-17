@@ -1,0 +1,1081 @@
+// ═══════════════════════════════════════════════════════════════
+// UTILS
+// ═══════════════════════════════════════════════════════════════
+function fmtA(n){ return "$"+Math.round(n).toLocaleString("ru"); }
+function fmtPay(n){
+  const num = Number(n || 0);
+  const cents = Math.abs(Math.round(num * 100)) % 100;
+  return "$" + num.toLocaleString("ru-RU", {
+    minimumFractionDigits: cents ? 2 : 0,
+    maximumFractionDigits: 2,
+  });
+}
+function safeDiv(num, den, fallback=0){
+  const n=Number(num||0), d=Number(den||0);
+  if(!Number.isFinite(n) || !Number.isFinite(d) || d===0) return fallback;
+  const v=n/d;
+  return Number.isFinite(v) ? v : fallback;
+}
+function progressPct(value, target, cap=100){
+  const pct=Math.round(safeDiv(value, target, 0)*100);
+  return Math.max(0, Math.min(cap, pct));
+}
+function changePct(current, previous){
+  const prev=Number(previous||0);
+  if(!Number.isFinite(prev) || prev<=0) return null;
+  const pct=Math.round((safeDiv(current, prev, 1)-1)*100);
+  return Number.isFinite(pct) ? pct : null;
+}
+function changeBadgeText(pct, suffix=""){
+  if(pct===null || pct===undefined || !Number.isFinite(Number(pct))) return `нет данных${suffix?` ${suffix}`:""}`;
+  const n=Number(pct);
+  return `${n>=0?"↑ +":"↓ "}${n}%${suffix?` ${suffix}`:""}`;
+}
+function changeBadgeColor(pct){
+  if(pct===null || pct===undefined || !Number.isFinite(Number(pct))) return "var(--hint)";
+  return Number(pct)>=0 ? "var(--green)" : "var(--red)";
+}
+function fmtDT(v){
+  if(!v) return "—";
+  const d = new Date(v);
+  if(isNaN(d.getTime())) return String(v);
+  return d.toLocaleString("ru-RU", {
+    day:"2-digit", month:"2-digit", year:"numeric",
+    hour:"2-digit", minute:"2-digit"
+  });
+}
+function ava(name,color,size=28){
+  const c=color||"#2563eb";
+  const l=(name||"?").replace("@","")[0].toUpperCase();
+  return `<span class="ava" style="width:${size}px;height:${size}px;background:${c};font-size:${Math.round(size*0.38)}px">${l}</span>`;
+}
+function workDuration(joinedStr){
+  // joinedStr = "DD.MM.YY" or "DD.MM.YYYY"
+  if(!joinedStr) return "—";
+  const parts=joinedStr.split(".");
+  if(parts.length<3) return "—";
+  let [d,m,y]=parts;
+  if(y.length===2) y="20"+y;
+  const from=new Date(+y,+m-1,+d);
+  const to=NOW;
+  let years=to.getFullYear()-from.getFullYear();
+  let months=to.getMonth()-from.getMonth();
+  let ddays=to.getDate()-from.getDate();
+  if(ddays<0){ months--; ddays+=new Date(to.getFullYear(),to.getMonth(),0).getDate(); }
+  if(months<0){ years--; months+=12; }
+  const parts2=[];
+  if(years>0) parts2.push(years+" "+(years===1?"год":years<5?"года":"лет"));
+  if(months>0) parts2.push(months+" "+(months===1?"месяц":months<5?"месяца":"месяцев"));
+  if(ddays>0&&years===0) parts2.push(ddays+" "+(ddays===1?"день":ddays<5?"дня":"дней"));
+  return parts2.length?parts2.join(" "):"Меньше дня";
+}
+function getCurrentOperator(){
+  if(S.operatorId){
+    const byUuid = OPS.find(o=>String(o._uuid)===String(S.operatorId));
+    if(byUuid) return byUuid;
+  }
+  if(S.meTg){
+    const byTg = OPS.find(o=>o.tg===S.meTg);
+    if(byTg) return byTg;
+  }
+  return OPS[0] || null;
+}
+
+function getAdminPermissions(){
+  return S.adminPermissions || {};
+}
+
+function hasAdminCapability(name){
+  if(!S.isAdmin) return false;
+  return getAdminPermissions()[name] !== false;
+}
+
+function canManageAdmins(){
+  return hasAdminCapability("can_manage_admins");
+}
+
+function canManagePayroll(){
+  return hasAdminCapability("can_manage_payroll");
+}
+
+function canViewOtherTeams(){
+  return hasAdminCapability("can_view_other_teams");
+}
+
+function canViewAnalytics(){
+  return hasAdminCapability("can_view_analytics");
+}
+
+function clearStatsOperatorContext(){
+  S.statsOpContext = null;
+}
+
+function setStatsOperatorContext(ctx){
+  S.statsOpContext = ctx || null;
+}
+
+function pickTeamMetric(...values){
+  for(const value of values){
+    if(value === null || value === undefined || value === "") continue;
+    const num = Number(value);
+    if(Number.isFinite(num)) return num;
+  }
+  return 0;
+}
+
+function syncTeamOperatorTargets(rows){
+  TEAM_OPERATOR_TARGETS = {};
+  (rows||[]).forEach(r=>{
+    const id=String(r.operator_id||"");
+    if(!id) return;
+    TEAM_OPERATOR_TARGETS[id]={
+      targetAmount:pickTeamMetric(r.target_amount),
+      total:pickTeamMetric(r.total),
+      shiftDaysTotal:pickTeamMetric(r.shift_days_total),
+      shiftDaysLeft:pickTeamMetric(r.shift_days_left),
+      shiftDaysWorked:pickTeamMetric(r.shift_days_worked),
+      shiftDaysMissed:pickTeamMetric(r.shift_days_missed),
+    };
+  });
+}
+
+function getTeamOperatorTarget(op){
+  if(!op) return {targetAmount:0,total:0,shiftDaysTotal:0,shiftDaysLeft:0,shiftDaysWorked:0,shiftDaysMissed:0};
+  const byId=TEAM_OPERATOR_TARGETS[String(op._uuid||"")];
+  const byTg=(TEAM_OPERATOR_PERIOD_TOTALS||[]).find(x=>String(x.telegram_id||"")===String(op.tg||""));
+  let byDashboard = null;
+  const teams = (S.teamDashboard && Array.isArray(S.teamDashboard.teams)) ? S.teamDashboard.teams : [];
+  for(const team of teams){
+    const member = (team.members || []).find(m=>
+      String(m.operator_id || "") === String(op._uuid || "") ||
+      String(m.telegram_id || "") === String(op.tg || "")
+    );
+    if(member){
+      byDashboard = {
+        targetAmount: pickTeamMetric(member.target_amount),
+        total: pickTeamMetric(member.metrics?.standard_amount) + pickTeamMetric(member.metrics?.alt_amount),
+      };
+      break;
+    }
+  }
+  if(byId || byTg){
+    return {
+      targetAmount:pickTeamMetric(byId?.targetAmount, byTg?.target_amount, byTg?.targetAmount, byDashboard?.targetAmount, op.goal),
+      total:pickTeamMetric(byId?.total, byTg?.total, byDashboard?.total),
+      shiftDaysTotal:pickTeamMetric(byId?.shiftDaysTotal, byTg?.shift_days_total),
+      shiftDaysLeft:pickTeamMetric(byId?.shiftDaysLeft, byTg?.shift_days_left),
+      shiftDaysWorked:pickTeamMetric(byId?.shiftDaysWorked, byTg?.shift_days_worked),
+      shiftDaysMissed:pickTeamMetric(byId?.shiftDaysMissed, byTg?.shift_days_missed),
+    };
+  }
+  return {
+    targetAmount:pickTeamMetric(byDashboard?.targetAmount, op.goal),
+    total:pickTeamMetric(byDashboard?.total),
+    shiftDaysTotal:0,
+    shiftDaysLeft:0,
+    shiftDaysWorked:0,
+    shiftDaysMissed:0,
+  };
+}
+function humanizeApiError(err, msg){
+  if(err==="admin_conflict_operator_exists") return "Этот ID уже назначен оператором. Сначала удалите его из операторов.";
+  if(err==="operator_conflict_admin_exists") return "Этот ID уже назначен администратором. Сначала удалите его из админов.";
+  if(err==="cannot_delete_self") return "Нельзя удалить самого себя из админов.";
+  if(err==="cannot_delete_super_admin") return "Нельзя удалить супер-админа.";
+  if(msg) return msg;
+  return err || "неизвестная ошибка";
+}
+function toast(msg,dur=2200){
+  const t=document.getElementById("toast");
+  t.textContent=msg; t.classList.add("show");
+  setTimeout(()=>t.classList.remove("show"),dur);
+}
+function showSheet(html, opts={}){
+  const sh = document.getElementById("sheet");
+  sh.innerHTML = html;
+  sh.classList.toggle("fullscreen", !!opts.fullscreen);
+  document.getElementById("overlay").classList.add("open");
+}
+function closeSheet(){
+  const sh = document.getElementById("sheet");
+  sh.classList.remove("fullscreen");
+  document.getElementById("overlay").classList.remove("open");
+}
+
+const API_BASE = `${location.protocol}//${location.host}`;
+let __BOOTSTRAP_DONE = false;
+let __persistTimer = null;
+let __livePollTimer = null;
+
+function recalcOperator(op){
+  if(!op) return;
+  let spark=Array.isArray(op.spark)?op.spark:[];
+  if(Array.isArray(INCOME_HISTORY) && INCOME_HISTORY.length){
+    const daysInMon = new Date(NOW.getFullYear(), NOW.getMonth()+1, 0).getDate();
+    spark = Array(daysInMon).fill(0);
+    INCOME_HISTORY.forEach(h=>{
+      if((h.status||"") !== "approved") return;
+      if(String(h.tg||"") !== String(op.tg||"")) return;
+      const d = _entryDate(h);
+      if(!d || d.getFullYear()!==NOW.getFullYear() || d.getMonth()!==NOW.getMonth()) return;
+      spark[d.getDate()-1] += Math.max(0, Number(h.amt||0));
+    });
+    op.spark = spark;
+    const prevFrom = new Date(NOW.getFullYear(), NOW.getMonth()-1, 1);
+    const prevTo = new Date(NOW.getFullYear(), NOW.getMonth(), 0, 23, 59, 59, 999);
+    op.prev_earned = sumEntriesAmount(getApprovedEntriesByExplicitRange(prevFrom, prevTo, {opTg: op.tg}));
+  }
+  op.earned = spark.slice(0, DAY_OF_MONTH).reduce((a,b)=>a+b,0);
+  if(typeof op.prev_earned !== "number"){
+    op.prev_earned = spark.reduce((a,b)=>a+b,0) * 0.87;
+  }
+  op.paid_total = (op.paid_history||[]).reduce((s,p)=>s+(p.amt||0),0);
+  op.salary = Number(op.salary || 0);
+  op.bonus = 0;
+  op.owed = Math.max(Number(op.owed || op.salary || 0) - (op.paid_total||0), 0);
+}
+
+function recalcAllData(){
+  OPS.forEach(recalcOperator);
+  DB_OPS.forEach(recalcOperator);
+}
+
+function buildPersistableState(){
+  return {
+    ops: OPS,
+    dbOps: DB_OPS,
+    models: MODELS,
+    expenses: EXPENSES,
+    incomeHistory: INCOME_HISTORY,
+    shifts: SHIFTS,
+    ui: {
+      isAdmin: S.isAdmin,
+      analyticsTab: S.analyticsTab,
+      analyticsPeriod: S.analyticsPeriod,
+      analyticsOpId: S.analyticsOpId,
+      analyticsCustomFrom: S.analyticsCustomFrom,
+      analyticsCustomTo: S.analyticsCustomTo,
+      analyticsSelectedDay: S.analyticsSelectedDay,
+      salaryTab: S.salaryTab,
+      projTab: S.projTab,
+      shiftWeekOffset: S.shiftWeekOffset,
+      shiftStart: S.shiftStart,
+      shiftCalYear: S.shiftCalYear,
+      shiftCalMonth: S.shiftCalMonth,
+      myShifts: S.myShifts ? Array.from(S.myShifts) : null,
+      shiftCalDraftOffset: S.shiftCalDraftOffset,
+      shiftDraftDirty: S.shiftDraftDirty,
+      shiftDraftSourceId: S.shiftDraftSourceId,
+      shiftPickerOpen: S.shiftPickerOpen,
+      shiftEditApproved: S.shiftEditApproved,
+      showOtherShifts: S.showOtherShifts,
+      otherShiftsVisible: Array.from(S.otherShiftsVisible||[]),
+      shiftsSubmitted: S.shiftsSubmitted,
+      shiftsEditing: S.shiftsEditing,
+      shiftCalWeeksVisible: S.shiftCalWeeksVisible,
+      opPayDetailsOpen: S.opPayDetailsOpen,
+      opGoalTab: S.opGoalTab,
+      opStatsPeriod: S.opStatsPeriod,
+      opStatsPeriodCustomFrom: S.opStatsPeriodCustomFrom,
+      opStatsPeriodCustomTo: S.opStatsPeriodCustomTo,
+      opStatsCustomCalYear: S.opStatsCustomCalYear,
+      opStatsCustomCalMonth: S.opStatsCustomCalMonth,
+      opStatsCustomSurface: S.opStatsCustomSurface,
+      incomeHistoryOpen: S.incomeHistoryOpen,
+      lateIncomeMode: S.lateIncomeMode,
+      expensesMonthOffset: S.expensesMonthOffset,
+      analyticsDetailOpen: S.analyticsDetailOpen,
+      analyticsDetailMonthOffset: S.analyticsDetailMonthOffset,
+      adminJournalOperatorFilter: S.adminJournalOperatorFilter,
+      adminJournalModelFilter: S.adminJournalModelFilter
+    }
+  };
+}
+
+function replaceArray(target, source){
+  target.splice(0, target.length, ...(Array.isArray(source)?source:[]));
+}
+
+function replaceObject(target, source){
+  Object.keys(target).forEach(k=>delete target[k]);
+  Object.assign(target, source||{});
+}
+
+function applyLoadedState(data){
+  if(!data) return;
+  if(data.ops) replaceArray(OPS, data.ops);
+  if(data.dbOps) replaceArray(DB_OPS, data.dbOps);
+  if(data.models) replaceArray(MODELS, data.models);
+  if(data.expenses) EXPENSES = data.expenses;
+  if(data.incomeHistory){
+    INCOME_HISTORY.splice(0, INCOME_HISTORY.length, ...data.incomeHistory);
+  }
+  if(data.shifts) replaceObject(SHIFTS, data.shifts);
+
+  const ui=data.ui||{};
+  if(ui.analyticsTab) S.analyticsTab = ui.analyticsTab;
+  if(ui.analyticsPeriod) S.analyticsPeriod = ui.analyticsPeriod;
+  if(ui.analyticsOpId) S.analyticsOpId = ui.analyticsOpId;
+  if(typeof ui.analyticsCustomFrom==="string") S.analyticsCustomFrom = ui.analyticsCustomFrom;
+  if(typeof ui.analyticsCustomTo==="string") S.analyticsCustomTo = ui.analyticsCustomTo;
+  if(ui.analyticsSelectedDay) S.analyticsSelectedDay = ui.analyticsSelectedDay;
+  if(ui.salaryTab) S.salaryTab = ui.salaryTab;
+  if(ui.projTab) S.projTab = ui.projTab;
+  if(typeof ui.shiftWeekOffset==="number") S.shiftWeekOffset = ui.shiftWeekOffset;
+  if(typeof ui.shiftStart==="number" || ui.shiftStart===null) S.shiftStart = ui.shiftStart;
+  if(typeof ui.shiftCalYear==="number") S.shiftCalYear = ui.shiftCalYear;
+  if(typeof ui.shiftCalMonth==="number") S.shiftCalMonth = ui.shiftCalMonth;
+  S.myShifts = Array.isArray(ui.myShifts) ? new Set(ui.myShifts) : null;
+  if(typeof ui.shiftCalDraftOffset==="number") S.shiftCalDraftOffset = ui.shiftCalDraftOffset;
+  if(typeof ui.shiftDraftDirty==="boolean") S.shiftDraftDirty = ui.shiftDraftDirty;
+  if(typeof ui.shiftDraftSourceId==="string") S.shiftDraftSourceId = ui.shiftDraftSourceId;
+  if(typeof ui.shiftPickerOpen==="boolean") S.shiftPickerOpen = ui.shiftPickerOpen;
+  if(typeof ui.shiftEditApproved==="boolean") S.shiftEditApproved = ui.shiftEditApproved;
+  if(typeof ui.showOtherShifts==="boolean") S.showOtherShifts = ui.showOtherShifts;
+  S.otherShiftsVisible = new Set(Array.isArray(ui.otherShiftsVisible)?ui.otherShiftsVisible:[]);
+  if(typeof ui.shiftsSubmitted==="boolean") S.shiftsSubmitted = ui.shiftsSubmitted;
+  if(typeof ui.shiftsEditing==="boolean") S.shiftsEditing = ui.shiftsEditing;
+  if(typeof ui.shiftCalWeeksVisible==="number") S.shiftCalWeeksVisible = ui.shiftCalWeeksVisible;
+  if(typeof ui.opPayDetailsOpen==="boolean") S.opPayDetailsOpen = ui.opPayDetailsOpen;
+  if(ui.opGoalTab) S.opGoalTab = ui.opGoalTab;
+  if(ui.opStatsPeriod) S.opStatsPeriod = ui.opStatsPeriod;
+  if(typeof ui.opStatsPeriodCustomFrom==="string") S.opStatsPeriodCustomFrom = ui.opStatsPeriodCustomFrom;
+  if(typeof ui.opStatsPeriodCustomTo==="string") S.opStatsPeriodCustomTo = ui.opStatsPeriodCustomTo;
+  if(typeof ui.opStatsCustomCalYear==="number") S.opStatsCustomCalYear = ui.opStatsCustomCalYear;
+  if(typeof ui.opStatsCustomCalMonth==="number") S.opStatsCustomCalMonth = ui.opStatsCustomCalMonth;
+  if(typeof ui.opStatsCustomSurface==="string") S.opStatsCustomSurface = ui.opStatsCustomSurface;
+  if(typeof ui.incomeHistoryOpen==="boolean") S.incomeHistoryOpen = ui.incomeHistoryOpen;
+  if(typeof ui.lateIncomeMode==="boolean") S.lateIncomeMode = ui.lateIncomeMode;
+  if(typeof ui.expensesMonthOffset==="number") S.expensesMonthOffset = ui.expensesMonthOffset;
+  if(typeof ui.analyticsDetailOpen==="boolean") S.analyticsDetailOpen = ui.analyticsDetailOpen;
+  if(typeof ui.analyticsDetailMonthOffset==="number") S.analyticsDetailMonthOffset = ui.analyticsDetailMonthOffset;
+  if(typeof ui.adminJournalOperatorFilter==="string") S.adminJournalOperatorFilter = ui.adminJournalOperatorFilter;
+  if(typeof ui.adminJournalModelFilter==="string") S.adminJournalModelFilter = ui.adminJournalModelFilter;
+
+  recalcAllData();
+}
+
+async function loadStateFromBackend(){
+  await loadRealData();
+  await loadAgencyGoal();
+  await loadTeamGoal();
+  await loadTeamGoalProgress();
+  await loadTeamDashboard(true);
+  await loadKpiGoals();
+  await loadShifts();
+  await loadShiftSession();
+  await loadPaymentRequisites(S.isAdmin);
+  await loadIncomeHistory();
+  recalcTeamStats();
+  if(S.isAdmin) await loadExpenses();
+  if(S.isAdmin && canManagePayroll()) await loadPayroll();
+  else await loadMyPayroll();
+  if(S.isAdmin) await loadAdminNotifications();
+  else await loadOperatorNotifications();
+}
+
+function toIncomeTypeLabel(t){
+  if(t==="standard") return "Оплата";
+  if(t==="kpi") return "KPI";
+  if(t==="alt") return "На реквизиты";
+  return t || "Оплата";
+}
+function toIncomeStatusLabel(s){
+  if(s==="pending_admin") return "на подтверждении";
+  if(s==="approved") return "подтверждено";
+  if(s==="rejected") return "отклонено";
+  if(s==="cancel_requested") return "запрос на отмену";
+  if(s==="cancelled") return "отменено";
+  return s || "—";
+}
+
+const INCOME_TYPE_META = {
+  standard: { label:"Стандарт", color:"#2563eb", icon:"💵" },
+  kpi:      { label:"KPI",      color:"#8b5cf6", icon:"🏆" },
+  alt:      { label:"Реквизиты",color:"#f59e0b", icon:"💳" },
+};
+const MODEL_COLOR_POOL = ["#ec4899","#8b5cf6","#06b6d4","#f59e0b","#10b981","#2563eb","#fb7185","#22c55e","#0ea5e9","#a78bfa"];
+
+function modelColorByName(name){
+  const s = String(name || "");
+  let h = 0;
+  for(let i=0;i<s.length;i++) h = ((h<<5)-h) + s.charCodeAt(i);
+  return MODEL_COLOR_POOL[Math.abs(h) % MODEL_COLOR_POOL.length];
+}
+
+function _startOfDay(d){
+  const x = new Date(d);
+  x.setHours(0,0,0,0);
+  return x;
+}
+function _endOfDay(d){
+  const x = new Date(d);
+  x.setHours(23,59,59,999);
+  return x;
+}
+function _dateFromDM(v){
+  const iso = String(v || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if(iso){
+    const y=parseInt(iso[1],10), mon=parseInt(iso[2],10), day=parseInt(iso[3],10);
+    return new Date(y, mon - 1, day);
+  }
+  const m = String(v || "").match(/^(\d{1,2})\.(\d{1,2})$/);
+  if(!m) return null;
+  const day = parseInt(m[1], 10);
+  const mon = parseInt(m[2], 10);
+  if(day < 1 || day > 31 || mon < 1 || mon > 12) return null;
+  return new Date(NOW.getFullYear(), mon - 1, day);
+}
+function getAnalyticsRange(){
+  const p = S.analyticsPeriod;
+  const now = new Date();
+  if(p==="alltime") return { from: null, to: _endOfDay(now) };
+  if(p==="today") return { from: _startOfDay(now), to: _endOfDay(now) };
+  if(p==="yesterday"){
+    const y = new Date(now);
+    y.setDate(y.getDate() - 1);
+    return { from: _startOfDay(y), to: _endOfDay(y) };
+  }
+  if(p==="week"){
+    const from = new Date(now);
+    from.setDate(from.getDate() - 6);
+    return { from: _startOfDay(from), to: _endOfDay(now) };
+  }
+  if(p==="month"){
+    const from = new Date(now.getFullYear(), now.getMonth(), 1);
+    return { from: _startOfDay(from), to: _endOfDay(now) };
+  }
+  if(p==="prevmonth"){
+    const from = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const to = new Date(now.getFullYear(), now.getMonth(), 0);
+    return { from: _startOfDay(from), to: _endOfDay(to) };
+  }
+  if(p==="custom"){
+    const a = _dateFromDM(S.analyticsCustomFrom);
+    const b = _dateFromDM(S.analyticsCustomTo || S.analyticsCustomFrom);
+    if(!a || !b) return { from: null, to: _endOfDay(now) };
+    const from = a <= b ? a : b;
+    const to = a <= b ? b : a;
+    return { from: _startOfDay(from), to: _endOfDay(to) };
+  }
+  return { from: null, to: _endOfDay(now) };
+}
+function _entryDate(h){
+  const raw = h?.occurredAt || h?.createdAt || "";
+  const d = new Date(raw);
+  return isNaN(d.getTime()) ? null : d;
+}
+function getApprovedEntries(opts={}){
+  const { from, to } = getAnalyticsRange();
+  const onlyOpTg = opts.opTg != null ? String(opts.opTg) : null;
+  return (INCOME_HISTORY || []).filter(h=>{
+    if((h.status || "") !== "approved") return false;
+    if(onlyOpTg && String(h.tg || "") !== onlyOpTg) return false;
+    const d = _entryDate(h);
+    if(!d) return false;
+    if(from && d < from) return false;
+    if(to && d > to) return false;
+    return true;
+  });
+}
+
+function sumEntriesAmount(entries){
+  return (entries || []).reduce((s,e)=>s+Math.max(0, Number(e.amt || 0)),0);
+}
+
+function dateKey(d){
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+}
+
+function buildDailyRowsFromEntries(entries, from=null, to=null){
+  const map = new Map();
+  (entries || []).forEach(e=>{
+    const d = _entryDate(e);
+    if(!d) return;
+    const k = dateKey(d);
+    map.set(k, (map.get(k) || 0) + Math.max(0, Number(e.amt || 0)));
+  });
+  if(from && to){
+    const rows = [];
+    for(let d = _startOfDay(from); d <= to; d.setDate(d.getDate()+1)){
+      const k = dateKey(d);
+      rows.push({ key:k, date:new Date(d), value:map.get(k) || 0 });
+    }
+    return rows;
+  }
+  return Array.from(map.entries())
+    .map(([key,value])=>({ key, value, date:new Date(`${key}T00:00:00`) }))
+    .sort((a,b)=>a.date-b.date);
+}
+
+function getPreviousRange(from, to){
+  if(!from || !to) return { from:null, to:null };
+  const days = Math.max(1, Math.floor((_endOfDay(to).getTime() - _startOfDay(from).getTime()) / 86400000) + 1);
+  const prevTo = new Date(_startOfDay(from));
+  prevTo.setDate(prevTo.getDate() - 1);
+  const prevFrom = new Date(prevTo);
+  prevFrom.setDate(prevFrom.getDate() - days + 1);
+  return { from:_startOfDay(prevFrom), to:_endOfDay(prevTo) };
+}
+
+function getApprovedEntriesByExplicitRange(from, to, opts={}){
+  const onlyOpTg = opts.opTg != null ? String(opts.opTg) : null;
+  return (INCOME_HISTORY || []).filter(h=>{
+    if((h.status || "") !== "approved") return false;
+    if(onlyOpTg && String(h.tg || "") !== onlyOpTg) return false;
+    const d = _entryDate(h);
+    if(!d) return false;
+    if(from && d < from) return false;
+    if(to && d > to) return false;
+    return true;
+  });
+}
+
+function buildTypeBreakdown(entries, totalFallback=0){
+  const map = new Map();
+  (entries || []).forEach(e=>{
+    const id = (e.typeId || "").trim() || "standard";
+    const meta = INCOME_TYPE_META[id] || { label: (e.type || id), color:"#60a5fa", icon:"•" };
+    const prev = map.get(id) || { id, name: meta.label, color: meta.color, icon: meta.icon, amount:0, count:0 };
+    prev.amount += Math.max(0, Number(e.amt || 0));
+    prev.count += 1;
+    map.set(id, prev);
+  });
+  let out = Array.from(map.values()).sort((a,b)=>b.amount-a.amount);
+  const total = out.reduce((s,x)=>s+x.amount,0) || Math.max(0, Number(totalFallback || 0));
+  out = out.map(x=>({
+    ...x,
+    pct: total > 0 ? Math.round((x.amount / total) * 100) : 0,
+  }));
+  if(!out.length && totalFallback > 0){
+    out = [{ id:"standard", name:"Стандарт", color:"#2563eb", icon:"💵", amount:totalFallback, count:0, pct:100 }];
+  }
+  return out;
+}
+
+function buildModelBreakdown(entries, totalFallback=0){
+  const map = new Map();
+  (entries || []).forEach(e=>{
+    const name = (e.model || "—").trim() || "—";
+    const prev = map.get(name) || { name, color:modelColorByName(name), amount:0, count:0, byType:new Map() };
+    const amt = Math.max(0, Number(e.amt || 0));
+    prev.amount += amt;
+    prev.count += 1;
+    const typeLabel = (e.subtype ? `${e.type} · ${e.subtype}` : (e.type || "—"));
+    prev.byType.set(typeLabel, (prev.byType.get(typeLabel) || 0) + amt);
+    map.set(name, prev);
+  });
+  let out = Array.from(map.values()).sort((a,b)=>b.amount-a.amount);
+  const total = out.reduce((s,x)=>s+x.amount,0) || Math.max(0, Number(totalFallback || 0));
+  out = out.map(x=>{
+    const types = Array.from(x.byType.entries())
+      .sort((a,b)=>b[1]-a[1])
+      .slice(0,3)
+      .map(([label, val])=>[label, total>0?Math.round((val/x.amount)*100):0]);
+    return {
+      name: x.name,
+      color: x.color,
+      amount: x.amount,
+      count: x.count,
+      pct: total > 0 ? x.amount / total : 0,
+      types,
+    };
+  });
+  return out;
+}
+
+function rebuildAdminRealtimeFromIncome(){
+  if(!S.isAdmin) return;
+  const stream = (INCOME_HISTORY || [])
+    .filter(h=>{
+      const t = (h.typeId || "").trim();
+      const st = (h.status || "").trim();
+      if(st !== "approved") return false;
+      if(t === "standard" || t === "kpi" || t === "alt") return true;
+      return false;
+    })
+    .slice()
+    .sort((a,b)=>{
+      const da = _entryDate(a);
+      const db = _entryDate(b);
+      return (db ? db.getTime() : 0) - (da ? da.getTime() : 0);
+    })
+    .slice(0,10)
+    .map(h=>({
+      id: String(h._uuid || ""),
+      time: h.occurredAt || h.createdAt || "",
+      operator: h.operatorName || "Оператор",
+      subtype: h.subtype || h.type || "Событие",
+      amount: Number(h.amt || 0),
+      isNegative: false,
+      typeId: h.typeId || "",
+    }));
+  S.adminRealtimeStream = stream;
+}
+
+async function loadIncomeHistory(){
+  try{
+    const beforeSig = JSON.stringify((INCOME_HISTORY||[]).map(h=>[
+      h._uuid || "",
+      h.status || "",
+      Number(h.amt || 0),
+      h.createdAt || "",
+      h.operatorId || "",
+    ]));
+    const ts = Date.now();
+    let r = await IncomeApi.list(ts);
+    if(r.status===401){
+      const ok = await initAuth();
+      if(!ok) return;
+      r = await IncomeApi.list();
+    }
+    if(!r.ok) return;
+    const d = await r.json();
+    if(!d.ok) return;
+    INCOME_HISTORY.length = 0;
+    (d.entries || []).forEach(e=>{
+      const op = OPS.find(o=>String(o._uuid)===String(e.operator_id));
+      const created = e.created_at ? new Date(e.created_at) : null;
+      const time = created && !isNaN(created.getTime())
+        ? created.toLocaleTimeString("ru-RU", {hour:"2-digit", minute:"2-digit"})
+        : "сейчас";
+      const meta = e.meta_json || {};
+      const proof = meta.proof || {};
+      const metaLabel = meta.note || (meta.requisite?.title || meta.requisite?.network || "") || (proof.screen_token ? "есть скрин" : "");
+      INCOME_HISTORY.push({
+        _uuid: e.id,
+        operatorId: e.operator_id || "",
+        operatorName: op?.name || e.operator_name || "",
+        model: e.model_name || "—",
+        type: toIncomeTypeLabel(e.entry_type),
+        typeId: e.entry_type || "",
+        subtype: e.entry_subtype || "",
+        subtypeId: e.entry_subtype || "",
+        subtypeIcon: "",
+        amt: parseFloat(e.amount || 0),
+        metaLabel,
+        note: meta.note || "",
+        meta,
+        screenToken: proof.screen_token || "",
+        time,
+        createdAt: e.created_at || "",
+        occurredAt: e.occurred_at || e.created_at || "",
+        dayIndex: created && !isNaN(created.getTime()) ? created.getDate()-1 : (DAY_OF_MONTH-1),
+        tg: op?.tg || S.meTg || 0,
+        status: e.status || "new",
+      });
+    });
+    if(S.isAdmin){
+      rebuildAdminRealtimeFromIncome();
+    }
+    recalcAllData();
+    recalcTeamStats();
+    const afterSig = JSON.stringify((INCOME_HISTORY||[]).map(h=>[
+      h._uuid || "",
+      h.status || "",
+      Number(h.amt || 0),
+      h.createdAt || "",
+      h.operatorId || "",
+    ]));
+    return beforeSig !== afterSig;
+  }catch(e){
+    console.warn("loadIncomeHistory failed", e);
+  }
+  return false;
+}
+
+async function loadTeamGoal(){
+  try{
+    let r = await GoalApi.getTeamGoal();
+    if(r.status===401){
+      const ok = await initAuth();
+      if(!ok) return;
+      r = await GoalApi.getTeamGoal();
+    }
+    if(!r.ok) return;
+    const d = await r.json();
+    if(!d.ok || !d.team_goal) return;
+    const g = d.team_goal;
+    const from = parseIsoDate(String(g.date_from || ""));
+    const to = parseIsoDate(String(g.date_to || ""));
+    const amt = parseFloat(g.goal_amount || 0);
+    if(from) TEAM_GOAL_FROM = from;
+    if(to) TEAM_GOAL_TO = to;
+    // not_set означает что цель сброшена/не задана: показываем нули.
+    if(g.not_set){
+      TEAM_GOAL = 0;
+    } else if(amt > 0){
+      TEAM_GOAL = amt;
+    }
+    syncTeamOperatorTargets(d.operator_targets || []);
+  }catch(e){
+    console.warn("loadTeamGoal failed", e);
+  }
+}
+
+async function loadAgencyGoal(){
+  try{
+    let r = await GoalApi.getAgencyGoal();
+    if(r.status===401){
+      const ok = await initAuth();
+      if(!ok) return;
+      r = await GoalApi.getAgencyGoal();
+    }
+    if(!r.ok) return;
+    const d = await r.json();
+    if(!d.ok) return;
+    AGENCY_GOAL = d.agency_goal || null;
+    AGENCY_GOAL_CAN_EDIT = d.can_edit === true;
+  }catch(e){
+    console.warn("loadAgencyGoal failed", e);
+  }
+}
+
+async function loadTeamGoalProgress(){
+  try{
+    let r = await GoalApi.getTeamProgress();
+    if(r.status===401){
+      const ok = await initAuth();
+      if(!ok) return;
+      r = await GoalApi.getTeamProgress();
+    }
+    if(!r.ok) return;
+    const d = await r.json();
+    if(!d.ok || !d.progress) return;
+    const p = d.progress || {};
+    TEAM_TOTAL = Number(p.team_total || 0);
+    // Если backend вернул team_goal=0 — это явный пустой state (цель не задана / зафиксирована).
+    // Иначе используем backend-значение, fallback на ранее загруженный TEAM_GOAL.
+    if(d.team_goal === null || Number(p.team_goal) === 0){
+      TEAM_GOAL = Number(p.team_goal || 0);
+    } else {
+      TEAM_GOAL = Number(p.team_goal || TEAM_GOAL || 0);
+    }
+    TEAM_PCT = Number(p.team_pct || 0);
+    EXPECTED_BY_NOW = Number(p.expected_by_now || 0);
+    TEMPO_PCT = Number(p.tempo_pct || 0);
+    TEAM_DAILY = Array.isArray(p.daily) ? p.daily : [];
+    TEAM_BEST_DAY = p.best_day || null;
+    TEAM_WORST_DAY = p.worst_day || null;
+    TEAM_OPERATOR_PERIOD_TOTALS = Array.isArray(p.operators) ? p.operators : [];
+    syncTeamOperatorTargets(TEAM_OPERATOR_PERIOD_TOTALS);
+    if(d.team_goal){
+      const tg = d.team_goal;
+      const from = parseIsoDate(String(tg.date_from || ""));
+      const to = parseIsoDate(String(tg.date_to || ""));
+      if(from) TEAM_GOAL_FROM = from;
+      if(to) TEAM_GOAL_TO = to;
+    }
+  }catch(e){
+    console.warn("loadTeamGoalProgress failed", e);
+  }
+}
+
+async function loadKpiGoals(){
+  try{
+    let r = await GoalApi.getKpiGoals();
+    if(r.status===401){
+      const ok = await initAuth();
+      if(!ok) return;
+      r = await GoalApi.getKpiGoals();
+    }
+    if(!r.ok) return;
+    const d = await r.json();
+    if(!d.ok) return;
+    KPI_GOALS = {};
+    KPI_PROGRESS = {};
+    (d.goals || []).forEach(g=>{
+      const opId = String(g.operator_id || "");
+      const subtype = String(g.subtype || "").trim();
+      if(!opId || !subtype) return;
+      if(!KPI_GOALS[opId]) KPI_GOALS[opId] = {};
+      if(!KPI_PROGRESS[opId]) KPI_PROGRESS[opId] = {};
+      KPI_GOALS[opId][subtype] = parseInt(g.target_count || 0, 10) || 0;
+      KPI_PROGRESS[opId][subtype] = parseInt(g.done_count || 0, 10) || 0;
+    });
+  }catch(e){
+    console.warn("loadKpiGoals failed", e);
+  }
+}
+
+async function saveOperatorKpiGoals(operatorId, goals){
+  const r = await GoalApi.saveKpiGoals({ operator_id: operatorId, goals });
+  const d = await r.json().catch(()=>({}));
+  if(!r.ok || !d.ok) throw new Error(d.error || "kpi_goal_save_failed");
+  await loadKpiGoals();
+  return d;
+}
+
+async function loadShifts(){
+  try{
+    const range = getShiftRange();
+    let r = await ShiftApi.list(range);
+    if(r.status===401){
+      const ok = await initAuth();
+      if(!ok) return;
+      r = await ShiftApi.list(range);
+    }
+    if(!r.ok) return;
+    const d = await r.json();
+    if(!d.ok) return;
+    SHIFT_SUBMISSIONS = d.submissions || [];
+    SHIFT_ASSIGNMENTS = d.assignments || [];
+    SHIFT_ACTIVE_SESSIONS = d.active_sessions || [];
+    SHIFT_WORKED_DATES = d.worked_dates || [];
+    rebuildShiftIndex();
+    const activeTgs = new Set((SHIFT_ACTIVE_SESSIONS||[]).map(x=>parseInt(x.telegram_id||0)).filter(Boolean));
+    OPS.forEach(o=>{ o.online = activeTgs.has(o.tg); });
+    const meSession = SHIFT_ACTIVE_SESSIONS.find(x=>String(x.operator_id||"")===String(S.operatorId||""));
+    if(meSession?.started_at) S.shiftStart = new Date(meSession.started_at).getTime();
+    else if(!S.isAdmin) S.shiftStart = null;
+    if(!S.isAdmin && S.operatorId){
+      const mine = (SHIFT_SUBMISSIONS||[]).filter(s=>String(s.operator_id||"")===String(S.operatorId||""));
+      const last = mine[0];
+      const lastStatus = last?.status || "";
+      const lastDates = Array.isArray(last?.payload_json?.dates) ? last.payload_json.dates : [];
+      const wasSubmitted = !!S.shiftsSubmitted;
+      const lastId = String(last?.id || "");
+      S.shiftsSubmitted = lastStatus === "submitted";
+      S.shiftsEditing = false;
+      if(lastStatus === "submitted"){
+        const sourceChanged = lastId && lastId !== S.shiftDraftSourceId;
+        if(sourceChanged || !S.shiftDraftDirty || !S.myShifts){
+          S.myShifts = new Set(lastDates);
+          S.shiftDraftDirty = false;
+          S.shiftDraftSourceId = lastId;
+          S.shiftPickerOpen = true;
+          S.shiftEditApproved = false;
+          if(lastDates.length){
+            const minOffset = Math.min(...lastDates.map(getShiftWeekOffsetFromKey));
+            S.shiftCalDraftOffset = Number.isFinite(minOffset) ? minOffset : (S.shiftCalDraftOffset || 0);
+          }
+        }
+      }else if(lastStatus === "rework"){
+        S.shiftsSubmitted = false;
+        S.shiftsEditing = false;
+        S.shiftPickerOpen = false;
+        S.shiftEditApproved = false;
+        S.myShifts = new Set();
+        S.shiftDraftDirty = false;
+        S.shiftDraftSourceId = lastId;
+      }else if(lastStatus === "approved" && wasSubmitted){
+        S.myShifts = new Set();
+        S.shiftDraftDirty = false;
+        S.shiftDraftSourceId = lastId;
+        S.shiftPickerOpen = false;
+        S.shiftEditApproved = false;
+      }else if(lastStatus === "approved" && !S.shiftDraftDirty){
+        S.shiftPickerOpen = false;
+        S.shiftEditApproved = false;
+      }
+    }
+  }catch(e){
+    console.warn("loadShifts failed", e);
+  }
+}
+
+async function loadShiftSession(){
+  if(S.isAdmin) return loadShifts();
+  try{
+    let r = await ShiftApi.getSession();
+    if(r.status===401){
+      const ok = await initAuth();
+      if(!ok) return;
+      r = await ShiftApi.getSession();
+    }
+    if(!r.ok) return;
+    const d = await r.json();
+    if(!d.ok) return;
+    S.shiftClosePending = d.pending_close || null;
+    S.shiftStart = d.session?.started_at ? new Date(d.session.started_at).getTime() : null;
+  }catch(e){
+    console.warn("loadShiftSession failed", e);
+  }
+}
+
+function _mapApiExpense(e){
+  const dt = e.occurred_at ? new Date(e.occurred_at) : null;
+  const date = dt && !isNaN(dt.getTime())
+    ? dt.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit",year:"numeric"})
+    : "—";
+  return {
+    id: e.id,
+    amount: parseFloat(e.amount || 0) || 0,
+    type: e.expense_type || "Прочее",
+    social: e.social_source || "",
+    model: e.model_name || "",
+    comment: e.comment || "",
+    date,
+    occurredAt: e.occurred_at || "",
+    createdAt: e.created_at || "",
+  };
+}
+
+async function fetchExpenses(monthKey=""){
+  if(!S.isAdmin) return;
+  try{
+    const q = monthKey ? `?month=${encodeURIComponent(monthKey)}&_ts=${Date.now()}` : `?_ts=${Date.now()}`;
+    let r = await ExpenseApi.list(monthKey);
+    if(r.status===401){
+      const ok = await initAuth();
+      if(!ok) return;
+      r = await ExpenseApi.list(monthKey);
+    }
+    if(!r.ok) return;
+    const d = await r.json();
+    if(!d.ok) return;
+    return (d.expenses || []).map(_mapApiExpense);
+  }catch(e){
+    console.warn("fetchExpenses failed", e);
+  }
+  return [];
+}
+
+async function loadExpenses(){
+  EXPENSES = await fetchExpenses("");
+}
+
+function mapAdminNotificationRow(n){
+  const p = n.payload_json || {};
+  const isShift = p.kind === "shift_request" || n.related_entity_type === "shift_submission";
+  const isKpiInfo = p.kind === "kpi_info" || p.type === "kpi";
+  const isLateIncome = !!p.late_income || p.kind === "late_income_info";
+  let kind;
+  if(isShift) kind = "shift";
+  else if(isKpiInfo) kind = "kpi_info";
+  else if(p.cancel || p.kind === "cancel_history") kind = "cancel";
+  else if(isLateIncome) kind = "late_income";
+  else kind = "payment";
+  return {
+    _uuid: n.id,
+    kind,
+    operator: p.operator_display_name || n.operator_name || n.title || "Оператор",
+    color: "#2563eb",
+    model: p.model || "—",
+    type: toIncomeTypeLabel(p.type || "standard"),
+    typeId: p.type || "",
+    subtype: p.subtype || "",
+    amt: parseFloat(p.amount || 0),
+    hasScreen: !!p.screen_token,
+    screenToken: p.screen_token || "",
+    operatorTgId: p.operator_tg_id || 0,
+    operatorId: n.operator_id || p.operator_id || "",
+    tg: p.operator_tg_id || 0,
+    operatorUsername: p.operator_username || "",
+    createdAt: n.created_at || "",
+    resolvedAt: n.resolved_at || "",
+    comment: p.comment || "",
+    note: p.note || "",
+    requisite: p.requisite || null,
+    isLateIncome,
+    lateIncomeOccurredAt: p.late_income_occurred_at || "",
+    status: n.status || "new",
+    target: p.target || "admin",
+    shiftDates: Array.isArray(p.dates) ? p.dates : [],
+    shiftPeriodStart: p.period_start || "",
+    shiftPeriodEnd: p.period_end || "",
+    shiftSubmissionId: p.submission_id || n.related_entity_id || "",
+    shiftSessionId: p.session_id || n.related_entity_id || "",
+    reviewMatched: !!p.matched,
+    reviewOcrOk: !!p.ocr_ok,
+    reviewOcrError: p.ocr_error || "",
+    reviewEnteredAmounts: Array.isArray(p.entered_amounts) ? p.entered_amounts : [],
+    reviewDetectedAmounts: Array.isArray(p.detected_amounts) ? p.detected_amounts : [],
+    reviewMissingAmounts: Array.isArray(p.missing_amounts) ? p.missing_amounts : [],
+    reviewExtraAmounts: Array.isArray(p.extra_amounts) ? p.extra_amounts : [],
+    reviewRows: Array.isArray(p.comparison_rows) ? p.comparison_rows : [],
+    standardOcrReview: p.ocr_review || null,
+    body: n.body || "",
+    title: n.title || "",
+    isShift,
+  };
+}
+
+async function loadAdminNotifications(){
+  try{
+    let r = await NotificationApi.adminNew();
+    if(r.status===401){
+      const ok = await initAuth();
+      if(!ok) return;
+      r = await NotificationApi.adminNew();
+    }
+    if(!r.ok) return;
+    const d = await r.json();
+    if(!d.ok) return;
+    const notifRows = (d.notifications || []);
+    const adminCanApprove = d.can_approve !== false;
+    S.adminCanApprove = adminCanApprove;
+    S.adminPaymentApprovals = notifRows.map(n=>{
+      const row = mapAdminNotificationRow(n);
+      row.requireAction = (n.payload_json || {}).require_action !== false && adminCanApprove;
+      row.canApprove = adminCanApprove;
+      return row;
+    });
+  }catch(e){
+    console.warn("loadAdminNotifications failed", e);
+  }
+}
+
+async function loadOperatorNotifications(){
+  try{
+    const seenById = new Map((S.operatorNotifications||[]).map(n=>[String(n._uuid), !!n.seen]));
+    let r = await NotificationApi.operatorAll();
+    if(r.status===401){
+      const ok = await initAuth();
+      if(!ok) return;
+      r = await NotificationApi.operatorAll();
+    }
+    if(!r.ok) return;
+    const d = await r.json();
+    if(!d.ok) return;
+    S.operatorNotifications = (d.notifications || []).map(n=>{
+      const p = n.payload_json || {};
+      const kind = p.kind || "";
+      const isShift = kind.startsWith("shift_") || n.related_entity_type === "shift_submission";
+      return {
+        _uuid: n.id,
+        title: n.title || "Уведомление",
+        body: n.body || "",
+        status: n.status || "new",
+        seen: seenById.get(String(n.id)) || false,
+        createdAt: n.created_at || "",
+        resolvedAt: n.resolved_at || "",
+        kind,
+        isShift,
+        requireAction: !!p.require_action,
+        model: p.model || "",
+        amount: parseFloat(p.amount || 0),
+        type: toIncomeTypeLabel(p.type || ""),
+        subtype: p.subtype || "",
+        comment: p.comment || "",
+        note: p.note || "",
+        screenToken: p.screen_token || "",
+        requestedAt: p.requested_at || "",
+        decisionAt: p.decision_at || "",
+        operatorTgId: p.operator_tg_id || 0,
+        shiftDates: Array.isArray(p.dates) ? p.dates : [],
+        shiftPeriodStart: p.period_start || "",
+        shiftPeriodEnd: p.period_end || "",
+      };
+    });
+  }catch(e){
+    console.warn("loadOperatorNotifications failed", e);
+  }
+}
+
+function markOperatorNotificationsSeenOnOpen(){
+  S.operatorNotifications = (S.operatorNotifications||[]).map(n=>{
+    if(n.status==="new") return {...n, seen:true};
+    return n;
+  });
+}
+
+async function persistStateNow(){
+  return;
+}
+
+function schedulePersist(delay=250){
+  if(!__BOOTSTRAP_DONE) return;
+  clearTimeout(__persistTimer);
+  __persistTimer=setTimeout(()=>{ persistStateNow(); }, delay);
+}

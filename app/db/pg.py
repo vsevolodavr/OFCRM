@@ -1,0 +1,80 @@
+"""PostgreSQL connection layer for miniapp."""
+import os
+from contextlib import contextmanager
+from psycopg2.extras import RealDictCursor
+import psycopg2
+from psycopg2.pool import ThreadedConnectionPool
+
+DATABASE_URL = os.getenv("DATABASE_URL", "")
+PG_POOL_MIN = int(os.getenv("PG_POOL_MIN", "1") or 1)
+PG_POOL_MAX = int(os.getenv("PG_POOL_MAX", "10") or 10)
+_pool: ThreadedConnectionPool | None = None
+
+
+def _get_pool() -> ThreadedConnectionPool:
+    global _pool
+    if _pool is None:
+        _pool = ThreadedConnectionPool(PG_POOL_MIN, PG_POOL_MAX, DATABASE_URL)
+    return _pool
+
+
+def close_pool():
+    global _pool
+    if _pool is not None:
+        _pool.closeall()
+        _pool = None
+
+
+@contextmanager
+def pg_conn():
+    pool = _get_pool()
+    conn = pool.getconn()
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        pool.putconn(conn)
+
+
+def _rows(cur):
+    return [dict(r) for r in cur.fetchall()]
+
+
+def pg_fetch(sql: str, params=None, conn=None) -> list[dict]:
+    if conn is not None:
+        with conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(sql, params or ())
+            return _rows(cur)
+    with pg_conn() as own_conn:
+        with own_conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(sql, params or ())
+            return _rows(cur)
+
+
+def pg_one(sql: str, params=None, conn=None) -> dict | None:
+    rows = pg_fetch(sql, params, conn=conn)
+    return rows[0] if rows else None
+
+
+def pg_exec(sql: str, params=None, conn=None) -> dict | None:
+    """Execute DML and return first row (for RETURNING clauses)."""
+    active_conn = conn
+    if active_conn is not None:
+        with active_conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(sql, params or ())
+            try:
+                row = cur.fetchone()
+                return dict(row) if row else None
+            except Exception:
+                return None
+    with pg_conn() as own_conn:
+        with own_conn.cursor(cursor_factory=RealDictCursor) as cur:
+            cur.execute(sql, params or ())
+            try:
+                row = cur.fetchone()
+                return dict(row) if row else None
+            except Exception:
+                return None

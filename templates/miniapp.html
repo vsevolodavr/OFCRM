@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>OF Panel v2</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link rel="stylesheet" href="/static/miniapp/styles/app.css?v={{ mini_app_version }}">
+</head>
+<body>
+
+<div id="loader">
+  <div class="spin"></div>
+  <div style="color:var(--hint);font-size:13px">Загрузка...</div>
+</div>
+
+<div id="notif-banner"></div>
+<div id="ptr"><div class="spin" style="width:18px;height:18px;border-width:2px"></div> Обновление...</div>
+
+<!-- Pages -->
+<div class="page" id="page-stats"></div>
+<div class="page" id="page-income"></div>
+<div class="page" id="page-salary"></div>
+<div class="page" id="page-project"></div>
+<div class="page" id="page-profile"></div>
+<div class="page" id="page-wiki"></div>
+<div class="page" id="page-analytics"></div>
+
+<nav class="bnav" id="bnav" style="display:none"></nav>
+
+<div class="overlay" id="overlay" onclick="if(event.target===this)closeSheet()">
+  <div class="sheet" id="sheet"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script src="/static/miniapp/state/store.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/state/sessionStore.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/state/uiStore.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/state/domainStore.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/services/telegram.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/services/format.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/services/errors.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/api/client.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/api/authApi.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/api/teamApi.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/api/incomeApi.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/api/expenseApi.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/api/shiftApi.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/api/payrollApi.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/api/goalApi.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/api/notificationApi.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/api/requisiteApi.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/router.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/core/appData.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/state/legacyState.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/actions/dataActions.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/components/NotificationsRuntime.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/components/BottomNav.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/views/shared/StatsView.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/views/operator/OperatorIncomeView.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/views/admin/AdminPayrollView.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/views/admin/AdminProjectView.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/views/admin/AdminAnalyticsView.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/views/shared/ProfileView.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/views/operator/OperatorProfileView.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/views/shared/WikiView.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/bootstrap/init.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/main.js?v={{ mini_app_version }}"></script>
+
+</body>
+</html>
+
+

@@ -1,0 +1,1476 @@
+// ═══════════════════════════════════════════════════════════════
+// OPERATOR PROFILE  (только когда !S.isAdmin)
+// ═══════════════════════════════════════════════════════════════
+let _opProfChart=null, _opProfStatsChart=null, _opProfDonut=null;
+
+function renderOpProfile(){
+  const op=getCurrentOperator();
+  const el=document.getElementById("page-profile");
+  const currentPay = MY_PAYROLL || {};
+  const revenuePay = Number(currentPay.revenue_amount ?? op.earned ?? 0);
+  const totalPay = Number(currentPay.total_amount ?? op.salary ?? 0);
+  const lastPaidAt = currentPay.last_payout?.created_at || "";
+  const payRows=(MY_PAYOUTS.length ? MY_PAYOUTS : (op.paid_history||[])).slice(0,10).map(p=>{
+    const total = Number(p.total_amount ?? p.amt ?? 0);
+    const revenue = Number(p.revenue_amount ?? p.revenue ?? 0);
+    const paid=(p.status||"pending")==="paid";
+    const period=p.period_label || p.periodLabel || "";
+    const dateLabel=p.created_at
+      ? new Date(p.created_at).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",year:"2-digit",hour:"2-digit",minute:"2-digit"})
+      : (p.date || "");
+    return `<div style="display:grid;grid-template-columns:1.1fr .9fr .8fr;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.06)">
+      <div>
+        <div style="font-size:12px;font-weight:700;color:var(--text)">${fmtA(total)}</div>
+        <div style="font-size:10px;color:var(--hint)">${period?period+" · ":""}Доход ${fmtA(revenue)} · по процентам моделей</div>
+      </div>
+      <div style="font-size:11px;color:var(--hint)">${dateLabel}</div>
+      <div style="justify-self:end;font-size:10px;font-weight:700;color:${paid?"var(--green)":"var(--orange)"};background:${paid?"rgba(74,222,128,.12)":"rgba(245,158,11,.12)"};border:1px solid ${paid?"rgba(74,222,128,.24)":"rgba(245,158,11,.24)"};padding:4px 8px;border-radius:999px">${paid?"Выплачено":"Не выплачено"}</div>
+    </div>`;
+  }).join("");
+
+  // ── Шапка ──
+  const opChange=changePct(op.earned, op.prev_earned);
+  const changeBadge=`<span style="background:${opChange===null?"rgba(255,255,255,.06)":opChange>=0?"rgba(74,222,128,.15)":"rgba(248,113,113,.15)"};color:${changeBadgeColor(opChange)};font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px">${changeBadgeText(opChange)}</span>`;
+
+  const header=`<div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
+    ${opAva(op,48)}
+    <div>
+      <div style="font-size:18px;font-weight:700">${op.name}</div>
+      <div style="display:flex;align-items:center;gap:6px;margin-top:3px">
+        <span style="font-size:11px;color:var(--hint)">🔧 Оператор</span>
+        ${changeBadge}
+      </div>
+    </div>
+    ${op.online?`<span style="margin-left:auto;display:flex;align-items:center;gap:5px;font-size:12px;color:var(--green)"><span class="online-dot"></span>онлайн</span>`:""}
+  </div>`;
+
+  // ── Текущая выплата ──
+  const payCard=`<div style="background:rgba(74,222,128,.08);border:1.5px solid rgba(74,222,128,.22);border-radius:14px;padding:14px;margin-bottom:12px">
+    <div style="font-size:11px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;font-weight:700;margin-bottom:8px">Текущая выплата</div>
+    <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin-bottom:12px">
+      <div>
+        <div style="font-size:31px;font-weight:800;color:var(--green)">${fmtA(totalPay)}</div>
+        <div style="font-size:11px;color:var(--hint);margin-top:3px">${currentPay.period_label||"Текущий период"} ? расчет по процентам моделей</div>
+      </div>
+      ${lastPaidAt?`<div style="font-size:11px;color:var(--hint);text-align:right">Последняя выплата<br><b style="color:var(--text)">${new Date(lastPaidAt).toLocaleDateString("ru-RU")}</b></div>`:`<div style="font-size:11px;color:var(--hint);text-align:right">Выплат ещё не было</div>`}
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
+      <div style="background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.06);border-radius:12px;padding:10px 12px">
+        <div style="font-size:10px;color:var(--hint);margin-bottom:4px">Доход</div>
+        <div style="font-size:15px;font-weight:700;color:var(--blue)">${fmtA(revenuePay)}</div>
+      </div>
+      <div style="background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.06);border-radius:12px;padding:10px 12px">
+        <div style="font-size:10px;color:var(--hint);margin-bottom:4px">К выплате</div>
+        <div style="font-size:15px;font-weight:700;color:var(--green)">${fmtA(totalPay)}</div>
+      </div>
+    </div>
+    <button onclick="toggleOpPayDetails()" style="width:100%;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08);color:var(--text);border-radius:12px;padding:10px 12px;font-size:12px;font-weight:700;cursor:pointer">
+      ${S.opPayDetailsOpen?"Скрыть детализацию":"Детализация"}
+    </button>
+    ${S.opPayDetailsOpen?`<div style="margin-top:10px;background:rgba(7,13,25,.22);border:1px solid rgba(255,255,255,.06);border-radius:14px;padding:10px 12px">
+      <div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;font-weight:700;margin-bottom:6px">Последние 10 выплат</div>
+      ${payRows||`<div style="font-size:12px;color:var(--hint);padding:8px 0">Выплат ещё не было</div>`}
+    </div>`:""}
+  </div>`;
+
+  const opNotifs = (S.operatorNotifications||[]);
+  const opNewCount = opNotifs.filter(n=>n.status==="new").length;
+  const opRecent = opNotifs.filter(n=>n.status==="new").slice(0,10);
+  const notifCard = `<div class="card" style="margin-bottom:12px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px">
+      <div class="ct" style="margin-bottom:0">Уведомления</div>
+      <div style="display:flex;align-items:center;gap:8px">
+        <span style="font-size:11px;color:${opNewCount?'var(--blue)':'var(--hint)'}">${opNewCount} новых</span>
+        <button onclick="markOperatorNotificationsReadAll()" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:var(--hint);font-size:10px;font-weight:800;padding:4px 8px;border-radius:999px;cursor:pointer">${opNewCount?"Прочитать все":"Прочитано"}</button>
+      </div>
+    </div>
+    ${opRecent.length?opRecent.map(n=>{
+      const detailsLine = n.isShift
+        ? `Период ${n.shiftPeriodStart||"—"} — ${n.shiftPeriodEnd||"—"}${(n.shiftDates||[]).length?` · ${n.shiftDates.length} дн.`:""}`
+        : `${n.model||"—"} · ${n.type||"—"}${n.subtype?` · ${n.subtype}`:""}${n.amount?` · ${fmtPay(n.amount)}`:""}`;
+      const extraDetailsHtml = renderIncomeNoteDetails(n.note || "", {margin:"6px 0 0", size:"10px"});
+      const shiftChips = n.isShift && (n.shiftDates||[]).length
+        ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px">${n.shiftDates.map(ds=>`<span style="font-size:10px;font-weight:700;color:var(--blue);background:rgba(37,99,235,.14);border:1px solid rgba(37,99,235,.24);padding:2px 7px;border-radius:999px">${ds}</span>`).join("")}</div>`
+        : "";
+      return `<div style="background:${n.kind.includes('rejected')?'rgba(248,113,113,.06)':n.kind.includes('approved')?'rgba(74,222,128,.06)':'rgba(255,255,255,.03)'};border:1px solid ${n.kind.includes('rejected')?'rgba(248,113,113,.2)':n.kind.includes('approved')?'rgba(74,222,128,.2)':'rgba(255,255,255,.07)'};border-radius:11px;padding:8px 9px;margin-bottom:6px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <div style="font-size:12px;font-weight:700">${n.title||"Уведомление"}</div>
+        <span style="font-size:10px;color:${n.status==='new'?'var(--blue)':'var(--hint)'}">${n.status==='new'?'новое':'прочитано'}</span>
+      </div>
+      <div style="font-size:11px;color:var(--hint);margin-top:2px">${n.body||""}</div>
+      <div style="font-size:11px;color:var(--text);margin-top:2px">${detailsLine}</div>
+      ${extraDetailsHtml}
+      ${shiftChips}
+      <div style="font-size:10px;color:var(--hint);margin-top:2px">Отправка: ${fmtDT(n.requestedAt||n.createdAt)}${n.decisionAt?` · Решение: ${fmtDT(n.decisionAt)}`:""}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+        ${n.screenToken?`<button onclick="openIncomeScreen('${n.screenToken}')" style="background:rgba(37,99,235,.16);border:1px solid rgba(37,99,235,.28);color:var(--blue);font-size:10px;font-weight:700;padding:6px 9px;border-radius:9px;cursor:pointer">Скрин</button>`:""}
+        ${n.operatorTgId?`<button onclick="openTelegramChat(${n.operatorTgId||0},'')" style="background:rgba(14,165,233,.16);border:1px solid rgba(14,165,233,.3);color:#38bdf8;font-size:10px;font-weight:700;padding:6px 9px;border-radius:9px;cursor:pointer">✈ Telegram</button>`:""}
+      </div>
+    </div>`;}).join(""):`<div style="font-size:12px;color:var(--hint);padding:8px 0">Пока нет уведомлений</div>`}
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <button onclick="openOperatorJournal('all')" style="width:100%;background:rgba(245,158,11,.16);border:1px solid rgba(245,158,11,.36);color:#fbbf24;font-size:12px;font-weight:900;padding:9px 10px;border-radius:11px;cursor:pointer">📒 Журнал</button>
+      <button onclick="showOperatorNotificationsHistory()" style="width:100%;background:rgba(37,99,235,.12);border:1px solid rgba(37,99,235,.28);color:var(--blue);font-size:12px;font-weight:700;padding:9px 10px;border-radius:11px;cursor:pointer">История уведомлений</button>
+    </div>
+  </div>`;
+
+  el.innerHTML=header+payCard+notifCard+renderOperatorKpiExecutionCard(op)+`<div id="shift-cal-container" style="margin-bottom:12px;max-width:100%;overflow:hidden">${buildShiftCalHTML()}</div>`;
+  schedulePersist();
+}
+
+// ── TAB: МОИ УСПЕХИ ──────────────────────────────────────────
+function getOperatorTeamContext(op){
+  const teams = (S.teamDashboard && Array.isArray(S.teamDashboard.teams)) ? S.teamDashboard.teams : [];
+  const ownTeam = teams.find(team => (team.members || []).some(member =>
+    String(member.operator_id || "") === String(op?._uuid || "") ||
+    String(member.telegram_id || "") === String(op?.tg || "")
+  )) || null;
+  const goalInfo = ownTeam
+    ? getGoalPeriodInfoFromDates(ownTeam.goal?.date_from, ownTeam.goal?.date_to)
+    : getTeamGoalPeriodInfo();
+  return { ownTeam, goalInfo };
+}
+
+function buildOperatorGoalPeriodDailySeries(op, goalInfo){
+  const entries = getApprovedEntriesByRange(goalInfo.from, goalInfo.to, { opTg: op.tg });
+  const rows = buildDailyRowsFromEntries(entries, goalInfo.from, goalInfo.to);
+  return {
+    entries,
+    rows,
+    labels: rows.map(row => row.date.getDate()),
+    totals: rows.map(row => Math.round(Number(row.value || 0))),
+  };
+}
+
+function _renderOpTeamTab(op){
+  const targetInfo=getTeamOperatorTarget(op);
+  const { ownTeam, goalInfo } = getOperatorTeamContext(op);
+  const dailySeries = buildOperatorGoalPeriodDailySeries(op, goalInfo);
+  const teamTotal = ownTeam ? Number(ownTeam.metrics?.total_amount || 0) : Number(TEAM_TOTAL || 0);
+  const teamGoal = ownTeam ? Number(ownTeam.goal?.goal_amount || 0) : Number(TEAM_GOAL || 0);
+  const teamPct = ownTeam ? Number(ownTeam.metrics?.goal_percent || 0) : Number(TEAM_PCT || 0);
+  const teamRemaining = Math.max(0, teamGoal - teamTotal);
+  const opPeriodEarned=Number(targetInfo.total || dailySeries.totals.reduce((sum, value)=>sum + value, 0) || op.earned || 0);
+  const opPersonalGoal=Number(targetInfo.targetAmount||op.goal||0);
+  const opRemaining=Math.max(0,opPersonalGoal-opPeriodEarned);
+  const opShiftDaysLeft=Number(targetInfo.shiftDaysLeft||0);
+  const opDailyNeed=opShiftDaysLeft>0 ? opRemaining/opShiftDaysLeft : 0;
+  const pct=opPersonalGoal>0?Math.min(Math.round(opPeriodEarned/opPersonalGoal*100),100):0;
+  const opGoalReached=opPersonalGoal>0 && opPeriodEarned>=opPersonalGoal;
+  const opGoalTargetColor=opGoalReached?"var(--green)":"var(--orange)";
+  const totalsByTg = new Map((TEAM_OPERATOR_PERIOD_TOTALS||[]).map(x=>[String(x.telegram_id||""), Number(x.total||0)]));
+  const sorted=[...OPS]
+    .map(o=>({...o, earned: totalsByTg.has(String(o.tg)) ? totalsByTg.get(String(o.tg)) : o.earned}))
+    .sort((a,b)=>b.earned-a.earned);
+  const rank=sorted.findIndex(o=>o.tg===op.tg)+1;
+
+  // Командная цель (без темп-бэджа)
+  const teamCard=`<div style="background:rgba(37,99,235,.1);border:1px solid rgba(37,99,235,.22);border-radius:14px;padding:12px 14px;margin-bottom:10px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+      <span style="font-size:12px;font-weight:700">🏆 Цель команды</span>
+      <span style="font-size:11px;color:var(--hint)">${goalInfo.daysLeft} дн. осталось</span>
+    </div>
+    <div style="font-size:22px;font-weight:800;color:var(--blue);margin-bottom:6px">${fmtA(teamTotal)} <span style="font-size:13px;color:var(--hint);font-weight:400">/ ${fmtA(teamGoal)}</span></div>
+    <div style="height:6px;background:rgba(255,255,255,.08);border-radius:3px;overflow:hidden;margin-bottom:6px">
+      <div style="height:100%;width:${teamPct}%;background:linear-gradient(90deg,#2563eb,#60a5fa);border-radius:3px"></div>
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <span style="font-size:11px;color:var(--hint)">Осталось ${fmtA(teamRemaining)}</span>
+      <div style="display:flex;gap:8px;align-items:center">
+        <span style="font-size:11px;color:var(--hint)">Моё место:</span>
+        <span style="background:rgba(37,99,235,.25);color:var(--blue);font-size:12px;font-weight:700;padding:2px 10px;border-radius:8px">${rank} из ${OPS.length}</span>
+      </div>
+    </div>
+  </div>`;
+
+  // Моя цель — донат
+  const donutId="op-prof-donut";
+  const goalCard=`<div class="card">
+    <div class="ct">Моя цель</div>
+    <div class="gwrap">
+      <div class="dwrap" style="overflow:hidden">
+        <canvas id="${donutId}"></canvas>
+        <div class="dpct" style="color:${pct>=100?"var(--green)":"var(--text)"}">${pct}%</div>
+      </div>
+      <div style="flex:1">
+        <div class="goal-metric-grid">
+          <div class="goal-metric-card ${opGoalReached?"":"warn"}">
+            <div class="goal-metric-label" style="color:${opGoalTargetColor}">Цель</div>
+            <div class="goal-metric-value ${opGoalReached?"green":"orange"}">${fmtA(opPersonalGoal)}</div>
+          </div>
+          <div class="goal-metric-card">
+            <div class="goal-metric-label" style="color:var(--green)">Заработано</div>
+            <div class="goal-metric-value green">${fmtA(opPeriodEarned)}</div>
+          </div>
+        </div>
+        <div class="grow"><span>Осталось</span><span style="color:${opRemaining<=0?"var(--green)":"var(--red)"}">${fmtA(opRemaining)}</span></div>
+        <div class="grow"><span>В смену нужно</span><span style="color:var(--orange)">${opShiftDaysLeft?fmtA(opDailyNeed):"нет смен"}</span></div>
+        <div class="grow"><span>Смен осталось</span><span>${opShiftDaysLeft}</span></div>
+      </div>
+    </div>
+  </div>`;
+
+  // Одна длинная плашка — ср/лучший/худший
+  const dData=dailySeries.totals;
+  const avgDay=Math.round(opPeriodEarned/Math.max(dData.length,1));
+  const bestVal=Math.max(...dData);
+  const worstFiltered=dData.filter(v=>v>0);
+  const worstVal=worstFiltered.length?Math.min(...worstFiltered):0;
+  const bestDay=dData.indexOf(bestVal)+1;
+  const worstDay=dData.indexOf(worstVal)+1;
+  const mn=NOW.toLocaleString("ru",{month:"long"});
+
+  const statStrip=`<div class="card" style="margin-bottom:10px">
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0;text-align:center">
+      <div style="padding:8px 4px;border-right:1px solid rgba(255,255,255,.07)">
+        <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:5px">📊 СР. В ДЕНЬ</div>
+        <div style="font-size:17px;font-weight:700;color:var(--blue)">${fmtA(avgDay)}</div>
+      </div>
+      <div style="padding:8px 4px;border-right:1px solid rgba(255,255,255,.07)">
+        <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:5px">🔥 ЛУЧШИЙ</div>
+        <div style="font-size:17px;font-weight:700;color:var(--green)">${fmtA(bestVal)}</div>
+        <div style="font-size:9px;color:var(--hint);margin-top:2px">${bestDay} ${mn}</div>
+      </div>
+      <div style="padding:8px 4px">
+        <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:5px">📉 ХУДШИЙ</div>
+        <div style="font-size:17px;font-weight:700;color:var(--red)">${fmtA(worstVal)}</div>
+        <div style="font-size:9px;color:var(--hint);margin-top:2px">${worstDay} ${mn}</div>
+      </div>
+    </div>
+  </div>`;
+
+  // График по дням + кнопка Детали
+  const chartCard=`<div class="card" style="margin-bottom:10px">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+      <div class="ct" style="margin-bottom:0">По дням</div>
+      <button onclick="showOpAllDaysSheet()" style="background:rgba(37,99,235,.2);border:1px solid rgba(37,99,235,.4);color:var(--blue);font-size:11px;font-weight:700;padding:4px 12px;border-radius:8px;cursor:pointer">Детали</button>
+    </div>
+    <div style="position:relative;height:120px;width:100%;overflow:hidden"><canvas id="op-prof-chart"></canvas></div>
+  </div>`;
+
+  const opMonthEntries = getApprovedEntriesByRange(goalInfo.from, goalInfo.to, { opTg: op.tg });
+
+  const kpiCounts = new Map();
+  opMonthEntries.filter(e=>(e.typeId||"")==="kpi").forEach(e=>{
+    const key = (e.subtype || "Без подтипа").trim();
+    kpiCounts.set(key, (kpiCounts.get(key) || 0) + 1);
+  });
+  const opKpiGoals = KPI_GOALS[String(op._uuid)] || {};
+  Object.keys(opKpiGoals).forEach(name=>{
+    if(!kpiCounts.has(name)) kpiCounts.set(name, 0);
+  });
+  const kpiRows = Array.from(kpiCounts.entries())
+    .map(([name,count])=>({name,count,target:parseInt(opKpiGoals[name]||0,10)||0}))
+    .sort((a,b)=>b.target-a.target || b.count-a.count || a.name.localeCompare(b.name));
+  const kpiTotalDone = kpiRows.reduce((s,x)=>s+x.count,0);
+  const kpiTotalTarget = kpiRows.reduce((s,x)=>s+x.target,0);
+  const hasKpiGoal = kpiTotalTarget > 0;
+  const kpiCard=`<div class="card" style="margin-bottom:10px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+      <span style="font-size:13px;font-weight:700">🎯 KPI периода цели</span>
+      <span style="font-size:13px;font-weight:800;color:${hasKpiGoal?"var(--green)":"var(--hint)"}">${hasKpiGoal?`${kpiTotalDone}/${kpiTotalTarget}`:"цель не задана"}</span>
+    </div>
+    ${kpiRows.length ? kpiRows.map(row=>{
+      const reached=row.target>0 && row.count>=row.target;
+      return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.05)">
+      <span style="font-size:12px;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${row.name}</span>
+      <span style="flex-shrink:0;background:${row.target>0?(reached?"rgba(34,197,94,.18)":"rgba(34,197,94,.1)"):"rgba(255,255,255,.06)"};border:1px solid ${row.target>0?"rgba(34,197,94,.35)":"rgba(255,255,255,.1)"};color:${row.target>0?"var(--green)":"var(--hint)"};font-size:12px;font-weight:900;padding:5px 10px;border-radius:9px">${row.target>0?`${row.count}/${row.target}`:"цель не задана"}</span>
+    </div>`;
+    }).join("") : `<div style="font-size:12px;color:var(--hint)">KPI за период цели нет</div>`}
+  </div>`;
+
+  const altMap = new Map();
+  opMonthEntries.filter(e=>(e.typeId||"")==="alt").forEach(e=>{
+    const key = (e.subtype || "Реквизиты").trim() || "Реквизиты";
+    altMap.set(key, (altMap.get(key) || 0) + Math.max(0, Number(e.amt || 0)));
+  });
+  const altPay = Array.from(altMap.entries())
+    .map(([name, amt])=>({ name, amt }))
+    .sort((a,b)=>b.amt-a.amt);
+  const altTotal=altPay.reduce((s,p)=>s+p.amt,0);
+  const altCard=`<div class="card">
+    <div class="ct">Альтернативные платежи</div>
+    <div style="font-size:22px;font-weight:800;color:var(--blue);margin-bottom:10px">${fmtA(altTotal)}</div>
+    ${altPay.length ? altPay.map(p=>{
+      const pctA=altTotal>0?Math.round(p.amt/altTotal*100):0;
+      return `<div style="margin-bottom:9px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px">
+          <span style="font-size:12px;font-weight:600">${p.name}</span>
+          <span style="font-size:12px;font-weight:700;color:var(--blue)">${fmtA(p.amt)} <span style="color:var(--hint);font-weight:400">(${pctA}%)</span></span>
+        </div>
+        <div style="height:4px;background:rgba(255,255,255,.07);border-radius:2px;overflow:hidden">
+          <div style="height:100%;width:${Math.max(4,pctA)}%;background:#f59e0b;border-radius:2px"></div>
+        </div>
+      </div>`;
+    }).join("") : `<div style="font-size:12px;color:var(--hint)">Альтернативных платежей нет</div>`}
+  </div>`;
+
+  return `${renderAgencyGoalCard()}${teamCard}${goalCard}${statStrip}${chartCard}${kpiCard}${altCard}`;
+}
+
+function _drawOpTeamChart(op){
+  if(_opProfDonut){_opProfDonut.destroy();_opProfDonut=null;}
+  const dc=document.getElementById("op-prof-donut");
+  const targetInfo=getTeamOperatorTarget(op);
+  const { goalInfo } = getOperatorTeamContext(op);
+  const dailySeries = buildOperatorGoalPeriodDailySeries(op, goalInfo);
+  const goal=Number(targetInfo.targetAmount||op.goal||0);
+  const earned=Number(targetInfo.total || dailySeries.totals.reduce((sum, value)=>sum + value, 0) || op.earned || 0);
+  const pct=goal>0?Math.min(Math.round(earned/goal*100),100):0;
+  if(dc) _opProfDonut=new Chart(dc,{type:"doughnut",data:{datasets:[{data:[pct,100-pct],backgroundColor:[pct>=100?"#4ade80":op.color,"rgba(255,255,255,.06)"],borderWidth:0}]},options:{cutout:"72%",plugins:{legend:{display:false},tooltip:{enabled:false}},animation:{duration:400}}});
+
+  if(_opProfChart){_opProfChart.destroy();_opProfChart=null;}
+  const cc=document.getElementById("op-prof-chart");
+  if(!cc) return;
+  const dLabels=dailySeries.labels;
+  const dData=dailySeries.totals;
+  const avgVal=Math.round(earned/Math.max(dLabels.length,1));
+  _opProfChart=new Chart(cc,{type:"bar",data:{labels:dLabels,datasets:[
+    {label:"Факт",data:dData,backgroundColor:"rgba(251,146,60,.55)",borderColor:"#fb923c",borderWidth:1,borderRadius:3},
+    {label:"Среднее",data:dLabels.map(()=>avgVal),type:"line",borderColor:"rgba(255,255,255,.25)",borderDash:[4,3],borderWidth:1.5,fill:false,pointRadius:0},
+  ]},options:{responsive:true,maintainAspectRatio:false,animation:{duration:300},plugins:{legend:{display:false}},scales:{
+    x:{grid:{display:false},ticks:{color:"rgba(255,255,255,.25)",font:{size:9},maxTicksLimit:10}},
+    y:{grid:{color:"rgba(255,255,255,.04)"},ticks:{color:"rgba(255,255,255,.25)",font:{size:9},callback:v=>"$"+v}}
+  }}});
+}
+
+// ── Детали дней (оператор видит только свою стату) ──
+function showOpAllDaysSheet(){
+  const op=getCurrentOperator();
+  const { goalInfo } = getOperatorTeamContext(op);
+  const dailySeries = buildOperatorGoalPeriodDailySeries(op, goalInfo);
+  const mn=goalInfo.from.toLocaleString("ru",{month:"long"});
+  const dData=dailySeries.totals;
+  const bestVal=Math.max(...dData);
+  const filtPos=dData.filter(v=>v>0); const worstVal=filtPos.length?Math.min(...filtPos):0;
+  const rows=dData.map((total,i)=>{
+    const d=i+1;
+    const isBest=total===bestVal&&total>0;
+    const isWorst=total===worstVal&&total>0;
+    return `<div onclick="closeSheet();setTimeout(()=>showOpDayDetailSheet(${d}),200)"
+      style="display:flex;justify-content:space-between;align-items:center;padding:10px 8px;border-radius:10px;cursor:pointer;border-bottom:1px solid rgba(255,255,255,.04)"
+      ontouchstart="this.style.background='rgba(255,255,255,.06)'" ontouchend="this.style.background='transparent'">
+      <div style="font-size:13px;color:var(--hint)">${d<10?"0"+d:d} ${mn}${isBest?" 🔥":isWorst?" 📉":""}</div>
+      <div style="display:flex;align-items:center;gap:8px">
+        <div style="font-size:14px;font-weight:700;color:${total>0?"var(--blue)":"rgba(255,255,255,.2)"}">${total>0?fmtA(total):"—"}</div>
+        ${total>0?`<span style="color:var(--hint)">›</span>`:""}
+      </div>
+    </div>`;
+  }).join("");
+  const myTotal=dData.reduce((a,b)=>a+b,0);
+  showSheet(`<div class="journal-shell">
+    <div class="journal-header">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+        <div style="font-size:14px;font-weight:900">📅 Мои дни — ${mn}</div>
+        <button onclick="closeSheet()" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--hint);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">Закрыть</button>
+      </div>
+      <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--hint)">
+        <span>${DAY_OF_MONTH} дней данных</span>
+        <span>Итого: <b style="color:var(--blue)">${fmtA(myTotal)}</b></span>
+      </div>
+    </div>
+    <div class="journal-list">${rows}</div>
+  </div>`, { fullscreen:true });
+}
+
+function showOpDayDetailSheet(dayNum){
+  const op=getCurrentOperator();
+  const mn=NOW.toLocaleString("ru",{month:"long"});
+  const dayIdx = dayNum-1;
+  const entries = (INCOME_HISTORY||[]).filter(h=>String(h.tg)===String(op.tg) && (h.status||"")==="approved" && h.dayIndex===dayIdx);
+  const dayAmt = entries.length ? entries.reduce((s,e)=>s+Math.max(0,Number(e.amt||0)),0) : (op.spark[dayIdx]||0);
+  const models = buildModelBreakdown(entries, dayAmt).slice(0,4);
+  const types = buildTypeBreakdown(entries, dayAmt).slice(0,4);
+  const listRows = `
+    <div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">Модели</div>
+    ${models.length ? models.map(m=>`<div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.05)">
+      <span style="font-size:13px">${m.name}</span>
+      <span style="font-size:13px;font-weight:600;color:var(--blue)">${fmtA(m.amount)}</span>
+    </div>`).join("") : `<div style="font-size:12px;color:var(--hint);padding:6px 0">Нет подтвержденных записей</div>`}
+    <div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;margin:10px 0 6px">Типы дохода</div>
+    ${types.map(e=>`<div style="display:flex;justify-content:space-between;padding:5px 0">
+      <span style="font-size:12px;color:var(--hint)">${e.name}</span>
+      <span style="font-size:12px;font-weight:600;color:${e.color}">${fmtA(e.amount)}</span>
+    </div>`).join("")}
+    <div style="display:flex;justify-content:space-between;padding:10px 0 0;border-top:1px solid rgba(255,255,255,.08);margin-top:6px">
+      <span style="font-size:12px;font-weight:700;color:var(--hint)">ИТОГО</span>
+      <span style="font-size:16px;font-weight:800;color:var(--blue)">${fmtA(dayAmt)}</span>
+    </div>`;
+  showSheet(`<div class="journal-shell">
+    <div class="journal-header">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+        <div style="font-size:14px;font-weight:900">📅 ${dayNum} ${mn} — мои данные</div>
+        <button onclick="closeSheet()" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--hint);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">Закрыть</button>
+      </div>
+      <div style="background:rgba(37,99,235,.1);border:1px solid rgba(37,99,235,.22);border-radius:12px;padding:12px 14px">
+        <div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Мой доход за день</div>
+        <div style="font-size:28px;font-weight:800;color:var(--blue)">${fmtA(dayAmt)}</div>
+      </div>
+    </div>
+    <div class="journal-list">${listRows}</div>
+  </div>`, { fullscreen:true });
+}
+
+function _opStatsDateToKey(d){
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+}
+function _opStatsDateFromKey(v){
+  const s=String(v||"").trim();
+  let m=s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if(m) return new Date(Number(m[1]), Number(m[2])-1, Number(m[3]));
+  m=s.match(/^(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?$/);
+  if(m) return new Date(Number(m[3]||NOW.getFullYear()), Number(m[2])-1, Number(m[1]));
+  return null;
+}
+function _opStatsFormatDate(d){
+  if(!d || isNaN(d.getTime())) return "";
+  return d.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit"});
+}
+function _opStatsPeriodLabel(){
+  const p=S.opStatsPeriod;
+  if(p==="yesterday") return "Вчера";
+  if(p==="week") return "Неделя";
+  if(p==="month") return "Месяц";
+  if(p==="custom"){
+    const a=_opStatsDateFromKey(S.opStatsPeriodCustomFrom);
+    const b=_opStatsDateFromKey(S.opStatsPeriodCustomTo||S.opStatsPeriodCustomFrom);
+    if(a && b) return `${_opStatsFormatDate(a)} — ${_opStatsFormatDate(b)}`;
+    return "Период";
+  }
+  return "Месяц";
+}
+function _opStatsRange(){
+  const p=S.opStatsPeriod;
+  const now=new Date();
+  if(p==="yesterday"){
+    const y=new Date(now.getFullYear(),now.getMonth(),now.getDate()-1);
+    return {from:_startOfDay(y),to:_endOfDay(y)};
+  }
+  if(p==="week"){
+    const from=new Date(now.getFullYear(),now.getMonth(),now.getDate()-6);
+    return {from:_startOfDay(from),to:_endOfDay(now)};
+  }
+  if(p==="custom"){
+    const a=_opStatsDateFromKey(S.opStatsPeriodCustomFrom);
+    const b=_opStatsDateFromKey(S.opStatsPeriodCustomTo||S.opStatsPeriodCustomFrom);
+    if(a && b) return {
+      from:_startOfDay(a<=b?a:b),
+      to:_endOfDay(a<=b?b:a),
+    };
+  }
+  const from=new Date(now.getFullYear(),now.getMonth(),1);
+  return {from:_startOfDay(from),to:_endOfDay(now)};
+}
+function setOpStatsPeriod(period, surface){
+  S.opStatsPeriod=period;
+  if(period!=="custom"){
+    S.opStatsPeriodCustomFrom="";
+    S.opStatsPeriodCustomTo="";
+  }
+  if(surface==="profile") renderProfile();
+  else renderStats();
+}
+function renderOpStatsPeriodChips(surface){
+  const items=[
+    {id:"yesterday",l:"Вчера"},
+    {id:"week",l:"Неделя"},
+    {id:"month",l:"Месяц"},
+    {id:"custom",l:"Период"},
+  ];
+  return `<div style="display:flex;gap:6px;margin-bottom:10px;overflow-x:auto;padding-bottom:2px">
+    ${items.map(pp=>{
+      const action = pp.id==="custom" ? `showOpCustomPeriodSheet('${surface}')` : `setOpStatsPeriod('${pp.id}','${surface}')`;
+      return `<button onclick="${action}"
+      style="flex-shrink:0;padding:7px 14px;border-radius:20px;border:1.5px solid ${S.opStatsPeriod===pp.id?"var(--btn)":"rgba(255,255,255,.1)"};background:${S.opStatsPeriod===pp.id?"rgba(37,99,235,.2)":"transparent"};color:${S.opStatsPeriod===pp.id?"var(--blue)":"var(--hint)"};font-size:12px;font-weight:700;cursor:pointer">${pp.l}</button>`;
+    }).join("")}
+  </div>`;
+}
+function buildOpStatsSummary(op){
+  const range=_opStatsRange();
+  const entries=getApprovedEntriesByExplicitRange(range.from, range.to, {opTg: op.tg});
+  const total=sumEntriesAmount(entries);
+  const dayRows=buildDailyRowsFromEntries(entries, range.from, range.to);
+  const days=Math.max(1, dayRows.length||1);
+  const avgDay=Math.round(total/days);
+  const positiveRows=dayRows.filter(r=>r.value>0);
+  const bestRow=positiveRows.length?positiveRows.reduce((a,b)=>b.value>a.value?b:a,positiveRows[0]):null;
+  const worstRow=positiveRows.length?positiveRows.reduce((a,b)=>b.value<a.value?b:a,positiveRows[0]):null;
+  const prev=getPreviousRange(range.from, range.to);
+  const prevTotal=sumEntriesAmount(getApprovedEntriesByExplicitRange(prev.from, prev.to, {opTg: op.tg}));
+  const periodChange=changePct(total, prevTotal);
+  const monthStart=new Date(NOW.getFullYear(),NOW.getMonth(),1);
+  const monthEntries=getApprovedEntriesByExplicitRange(monthStart,_endOfDay(NOW),{opTg:op.tg});
+  const monthTotal=sumEntriesAmount(monthEntries);
+  const prevMonthStart=new Date(NOW.getFullYear(),NOW.getMonth()-1,1);
+  const prevMonthEnd=new Date(NOW.getFullYear(),NOW.getMonth(),0,23,59,59,999);
+  const prevMonthTotal=sumEntriesAmount(getApprovedEntriesByExplicitRange(prevMonthStart,prevMonthEnd,{opTg:op.tg}));
+  const monthChange=changePct(monthTotal, prevMonthTotal);
+  return {range,entries,total,dayRows,days,avgDay,bestRow,worstRow,periodChange,monthChange,monthTotal};
+}
+function renderOperatorKpiExecutionCard(op){
+  if(!op) return "";
+  const goalInfo=getTeamGoalPeriodInfo();
+  const entries=getApprovedEntriesByRange(goalInfo.from, goalInfo.to, {opTg:op.tg});
+  const counts=new Map();
+  entries.filter(e=>(e.typeId||"")==="kpi").forEach(e=>{
+    const key=(e.subtype||"Без подтипа").trim();
+    counts.set(key,(counts.get(key)||0)+1);
+  });
+  const goals=KPI_GOALS[String(op._uuid)] || {};
+  Object.keys(goals).forEach(k=>{ if(!counts.has(k)) counts.set(k,0); });
+  const rows=Array.from(counts.entries())
+    .map(([name,done],idx)=>({
+      name,
+      done,
+      target:parseInt(goals[name]||0,10)||0,
+      color:MODEL_COLOR_POOL[idx % MODEL_COLOR_POOL.length],
+    }))
+    .sort((a,b)=>b.target-a.target || b.done-a.done || a.name.localeCompare(b.name));
+  const totalDone=rows.reduce((s,r)=>s+r.done,0);
+  const totalTarget=rows.reduce((s,r)=>s+r.target,0);
+  const hasGoal=totalTarget>0;
+  return `<div class="card" style="margin-bottom:10px">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+      <div class="ct" style="margin-bottom:0">KPI выполнение</div>
+      <span style="background:${hasGoal?"rgba(34,197,94,.14)":"rgba(255,255,255,.06)"};border:1px solid ${hasGoal?"rgba(34,197,94,.3)":"rgba(255,255,255,.1)"};color:${hasGoal?"var(--green)":"var(--hint)"};font-size:12px;font-weight:900;padding:5px 10px;border-radius:9px">${hasGoal?`${totalDone}/${totalTarget}`:"цель не задана"}</span>
+    </div>
+    ${rows.length?rows.map(row=>{
+      const reached=row.target>0 && row.done>=row.target;
+      const maxDots=Math.max(row.target,row.done,1);
+      const dots=Array.from({length:maxDots},(_,i)=>`<span style="width:12px;height:12px;border-radius:50%;display:inline-block;flex-shrink:0;background:${i<row.done?row.color:"rgba(255,255,255,.1)"}"></span>`).join("");
+      return `<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.05)">
+        <span style="background:${row.color}22;color:${row.color};font-size:11px;padding:3px 8px;border-radius:7px;min-width:74px;text-align:center;font-weight:700;flex-shrink:0">${row.name}</span>
+        <div style="flex:1;display:flex;gap:3px;flex-wrap:wrap">${dots}</div>
+        <span style="font-size:12px;font-weight:900;color:${row.target>0?(reached?"var(--green)":"var(--hint)"):"var(--hint)"};min-width:36px;text-align:right">${row.target>0?`${row.done}/${row.target}`:"—"}</span>
+      </div>`;
+    }).join(""):`<div style="font-size:12px;color:var(--hint)">KPI за период цели нет</div>`}
+  </div>`;
+}
+
+function _renderOpGoalsTab(op){
+  const monthFrom = new Date(NOW.getFullYear(), NOW.getMonth(), 1);
+  const monthTo = new Date(NOW.getFullYear(), NOW.getMonth()+1, 0);
+  const opMonthEntries = getApprovedEntriesByRange(monthFrom, monthTo, { opTg: op.tg });
+  const kpiMap = new Map();
+  opMonthEntries.filter(e=>(e.typeId||"")==="kpi").forEach(e=>{
+    const key = (e.subtype || "Без подтипа").trim();
+    kpiMap.set(key, (kpiMap.get(key) || 0) + 1);
+  });
+  const opKpiGoals = KPI_GOALS[String(op._uuid)] || {};
+  Object.keys(opKpiGoals).forEach(type=>{
+    if(!kpiMap.has(type)) kpiMap.set(type, 0);
+  });
+  const kpi = Array.from(kpiMap.entries()).sort((a,b)=>(opKpiGoals[b[0]]||0)-(opKpiGoals[a[0]]||0) || b[1]-a[1]).map(([type, done], idx)=>({
+    type,
+    done,
+    target: parseInt(opKpiGoals[type] || 0, 10) || 0,
+    color: MODEL_COLOR_POOL[idx % MODEL_COLOR_POOL.length],
+  }));
+  const totalDone=kpi.reduce((s,k)=>s+k.done,0);
+  const totalTarget=Math.max(kpi.reduce((s,k)=>s+(k.target||0),0),1);
+  const overallPct=Math.min(Math.round(totalDone/totalTarget*100),100);
+
+  const overallCard=`<div style="background:rgba(37,99,235,.1);border:1px solid rgba(37,99,235,.22);border-radius:14px;padding:12px 14px;margin-bottom:10px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+      <span style="font-size:13px;font-weight:700">🎯 KPI месяца</span>
+      <span style="font-size:14px;font-weight:700;color:${overallPct>=100?"var(--green)":"var(--blue)"}">${overallPct}%</span>
+    </div>
+    <div style="height:7px;background:rgba(255,255,255,.08);border-radius:4px;overflow:hidden;margin-bottom:6px">
+      <div style="height:100%;width:${Math.min(overallPct,100)}%;background:${overallPct>=100?"var(--green)":"var(--btn)"};border-radius:4px;transition:width .5s"></div>
+    </div>
+    <div style="font-size:11px;color:var(--hint)">Выполнено ${totalDone} из ${totalTarget} KPI-событий</div>
+  </div>`;
+
+  const kpiRows=(kpi.length?kpi:[{type:"Нет KPI за месяц",done:0,target:0,color:"#64748b"}]).map(k=>{
+    const maxDots=Math.max(k.target,k.done,1);
+    const dots=Array.from({length:maxDots},(_,i)=>
+      `<span style="width:14px;height:14px;border-radius:50%;display:inline-block;flex-shrink:0;background:${i<k.done?k.color:"rgba(255,255,255,.1)"}"></span>`
+    ).join("");
+    const done=k.target>0 && k.done>=k.target;
+    return `<div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.05)">
+      <span style="background:${k.color}22;color:${k.color};font-size:11px;padding:4px 10px;border-radius:7px;min-width:74px;text-align:center;font-weight:700;flex-shrink:0">${k.type}</span>
+      <div style="flex:1;display:flex;gap:3px;flex-wrap:wrap">${dots}</div>
+      <span style="font-size:13px;font-weight:700;color:${done?"var(--green)":"var(--hint)"};min-width:32px;text-align:right">${k.done}/${k.target||"—"}</span>
+      ${done?`<span style="font-size:13px">✅</span>`:`<span style="font-size:11px;color:var(--hint)">⏳</span>`}
+    </div>`;
+  }).join("");
+
+  const legend=`<div style="margin-top:12px;font-size:12px;color:var(--hint);display:flex;gap:14px;flex-wrap:wrap">
+    <span style="display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:50%;background:var(--green);display:inline-block"></span>Выполнено</span>
+    <span style="display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:50%;background:rgba(255,255,255,.1);display:inline-block"></span>Осталось</span>
+  </div>`;
+
+  // ── Статистика ──
+  const stat=buildOpStatsSummary(op);
+  const total=stat.total;
+  const avgDay=stat.avgDay;
+  const bestVal=stat.bestRow?stat.bestRow.value:0;
+  const worstVal=stat.worstRow?stat.worstRow.value:0;
+  const bestDayNum=stat.bestRow?stat.bestRow.date.getDate():0;
+  const worstDayNum=stat.worstRow?stat.worstRow.date.getDate():0;
+  const bestDayLabel=stat.bestRow?stat.bestRow.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"—";
+  const worstDayLabel=stat.worstRow?stat.worstRow.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"—";
+  const periodLabel=_opStatsPeriodLabel();
+  const chips=renderOpStatsPeriodChips("stats");
+
+  const totalCard=`<div style="background:rgba(37,99,235,.1);border:1px solid rgba(37,99,235,.22);border-radius:14px;padding:12px 14px;margin-bottom:10px">
+    <div style="font-size:11px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">📊 Статистика · ${periodLabel}</div>
+    <div style="font-size:28px;font-weight:800;color:var(--blue)">${fmtA(total)}</div>
+    <div style="display:flex;gap:10px;margin-top:6px">
+      <span style="font-size:11px;color:${changeBadgeColor(stat.periodChange)}">${changeBadgeText(stat.periodChange,"период")}</span>
+      <span style="font-size:11px;color:${changeBadgeColor(stat.monthChange)}">${changeBadgeText(stat.monthChange,"мес.")}</span>
+    </div>
+  </div>`;
+
+  const statStrip=`<div class="card" style="margin-bottom:10px">
+    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0;text-align:center">
+      <div style="padding:8px 4px;border-right:1px solid rgba(255,255,255,.07)">
+        <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:5px">📊 СР. В ДЕНЬ</div>
+        <div style="font-size:16px;font-weight:700;color:var(--blue)">${fmtA(avgDay)}</div>
+      </div>
+      <div style="padding:8px 4px;border-right:1px solid rgba(255,255,255,.07)">
+        <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:5px">🔥 ЛУЧШИЙ</div>
+        <div style="font-size:16px;font-weight:700;color:var(--green)">${fmtA(bestVal)}</div>
+        <div style="font-size:9px;color:var(--hint);margin-top:2px">${bestDayLabel}</div>
+      </div>
+      <div style="padding:8px 4px">
+        <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:5px">📉 ХУДШИЙ</div>
+        <div style="font-size:16px;font-weight:700;color:var(--red)">${fmtA(worstVal)}</div>
+        <div style="font-size:9px;color:var(--hint);margin-top:2px">${worstDayLabel}</div>
+      </div>
+    </div>
+  </div>`;
+
+  const _entriesByPeriod = stat.entries;
+  const incomeTypes=buildTypeBreakdown(_entriesByPeriod, total);
+  const incomeCard=`<div class="card">
+    <div class="ct">Структура дохода</div>
+    ${incomeTypes.map(it=>{
+      const amt=Math.round(it.amount||0);
+      return `<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.04)">
+        <span style="font-size:14px;flex-shrink:0">${it.icon}</span>
+        <div style="flex:1">
+          <div style="display:flex;justify-content:space-between;margin-bottom:3px">
+            <span style="font-size:12px">${it.name}</span>
+            <span style="font-size:12px;font-weight:700;color:${it.color}">${fmtA(amt)} <span style="color:var(--hint);font-weight:400">(${it.pct}%)</span></span>
+          </div>
+          <div style="height:3px;background:rgba(255,255,255,.07);border-radius:2px;overflow:hidden">
+            <div style="height:100%;width:${Math.max(4,it.pct)}%;background:${it.color};border-radius:2px"></div>
+          </div>
+        </div>
+      </div>`;
+    }).join("")}
+  </div>`;
+
+  const modelShare=buildModelBreakdown(_entriesByPeriod, total);
+  const modCard=`<div class="card">
+    <div class="ct">По моделям</div>
+    ${modelShare.map(m=>{
+      const amt=Math.round(m.amount||0);
+      const pctm=Math.round((m.pct||0)*100);
+      return `<div style="margin-bottom:10px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+          <div style="display:flex;align-items:center;gap:6px">
+            <span style="width:8px;height:8px;border-radius:50%;background:${m.color};display:inline-block"></span>
+            <span style="font-size:13px;font-weight:600">${m.name}</span>
+          </div>
+          <span style="font-size:13px;font-weight:700;color:var(--blue)">${fmtA(amt)} <span style="color:var(--hint);font-weight:400;font-size:11px">(${pctm}%)</span></span>
+        </div>
+        <div style="height:5px;background:rgba(255,255,255,.08);border-radius:3px;overflow:hidden">
+          <div style="height:100%;width:${Math.max(4,pctm)}%;background:${m.color};border-radius:3px"></div>
+        </div>
+      </div>`;
+    }).join("")}
+  </div>`;
+
+  return `<div style="font-size:13px;font-weight:700;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;margin:0 0 10px">📊 Статистика</div>
+    ${chips}${totalCard}${statStrip}${incomeCard}${modCard}`;
+}
+
+// ── Статистика (в профиле оператора) ─────────────────────────
+function _renderOpStatsContent(op){
+  const stat=buildOpStatsSummary(op);
+  const total=stat.total;
+  const avgDay=stat.avgDay;
+  const bestVal=stat.bestRow?stat.bestRow.value:0;
+  const worstVal=stat.worstRow?stat.worstRow.value:0;
+  const bestDayNum=stat.bestRow?stat.bestRow.date.getDate():0;
+  const worstDayNum=stat.worstRow?stat.worstRow.date.getDate():0;
+  const bestDayLabel=stat.bestRow?stat.bestRow.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"—";
+  const worstDayLabel=stat.worstRow?stat.worstRow.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"—";
+
+  const opEntries=stat.entries;
+  const opEntriesAll=(INCOME_HISTORY||[]).filter(h=>{
+    if(String(h.tg)!==String(op.tg)) return false;
+    const d=_entryDate(h);
+    if(!d) return false;
+    return d>=stat.range.from && d<=stat.range.to;
+  });
+  const opApproved=opEntries.length;
+  const convRate=(opEntriesAll.length ? (opApproved/opEntriesAll.length*100) : 0).toFixed(1);
+  let streak=0;
+  for(let i=op.spark.length-1;i>=0;i--){
+    if((op.spark[i]||0)>0) streak++;
+    else break;
+  }
+  const activeChats=Math.round((op.earned||0)/50);
+  const periodLabel = _opStatsPeriodLabel();
+  const chips=renderOpStatsPeriodChips("profile");
+
+  const totalCard=`<div style="background:rgba(37,99,235,.1);border:1px solid rgba(37,99,235,.22);border-radius:14px;padding:13px 14px;margin-bottom:10px">
+    <div style="font-size:11px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">📊 Статистика · ${periodLabel}</div>
+    <div style="font-size:32px;font-weight:800;color:var(--blue)">${fmtA(total)}</div>
+    <div style="display:flex;gap:10px;margin-top:6px">
+      <span style="font-size:11px;color:${changeBadgeColor(stat.periodChange)}">${changeBadgeText(stat.periodChange,"период")}</span>
+      <span style="font-size:11px;color:${changeBadgeColor(stat.monthChange)}">${changeBadgeText(stat.monthChange,"мес.")}</span>
+    </div>
+  </div>`;
+
+  const grid=`<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
+    <div class="card" style="margin-bottom:0">
+      <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">📊 СР. В ДЕНЬ</div>
+      <div style="font-size:18px;font-weight:700;color:var(--blue)">${fmtA(avgDay)}</div>
+    </div>
+    <div class="card" style="margin-bottom:0">
+      <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">🔁 КОНВЕРСИЯ</div>
+      <div style="font-size:18px;font-weight:700;color:var(--orange)">${convRate}%</div>
+      <div style="font-size:9px;color:var(--hint);margin-top:2px">фанов → покупка</div>
+    </div>
+    <div class="card" style="margin-bottom:0;cursor:pointer" onclick="showDayStatsSheet(${bestDayNum})">
+      <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">🔥 ЛУЧШИЙ ДЕНЬ</div>
+      <div style="font-size:18px;font-weight:700;color:var(--green)">${fmtA(bestVal)}</div>
+      <div style="font-size:10px;color:var(--hint);margin-top:2px">${bestDayLabel}${bestDayNum?" →":""}</div>
+    </div>
+    <div class="card" style="margin-bottom:0;cursor:pointer" onclick="showDayStatsSheet(${worstDayNum})">
+      <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">📉 ХУДШИЙ ДЕНЬ</div>
+      <div style="font-size:18px;font-weight:700;color:var(--red)">${fmtA(worstVal)}</div>
+      <div style="font-size:10px;color:var(--hint);margin-top:2px">${worstDayLabel}${worstDayNum?" →":""}</div>
+    </div>
+    <div class="card" style="margin-bottom:0">
+      <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">🔥 СТРИК</div>
+      <div style="font-size:18px;font-weight:700;color:var(--green)">${streak} дн.</div>
+      <div style="font-size:9px;color:var(--hint);margin-top:2px">выполнение плана</div>
+    </div>
+    <div class="card" style="margin-bottom:0">
+      <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">💬 ЧАТОВ</div>
+      <div style="font-size:18px;font-weight:700;color:var(--blue)">${activeChats}</div>
+      <div style="font-size:9px;color:var(--hint);margin-top:2px">активных за период</div>
+    </div>
+  </div>`;
+
+  const incomeTypes=buildTypeBreakdown(opEntries, total);
+  const incomeCard=`<div class="card">
+    <div class="ct">Структура дохода</div>
+    ${incomeTypes.map(it=>{
+      const amt=Math.round(it.amount||0);
+      return `<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.04)">
+        <span style="font-size:14px;flex-shrink:0">${it.icon}</span>
+        <div style="flex:1">
+          <div style="display:flex;justify-content:space-between;margin-bottom:3px">
+            <span style="font-size:12px">${it.name}</span>
+            <span style="font-size:12px;font-weight:700;color:${it.color}">${fmtA(amt)} <span style="color:var(--hint);font-weight:400">(${it.pct}%)</span></span>
+          </div>
+          <div style="height:3px;background:rgba(255,255,255,.07);border-radius:2px;overflow:hidden">
+            <div style="height:100%;width:${Math.max(4,it.pct)}%;background:${it.color};border-radius:2px"></div>
+          </div>
+        </div>
+      </div>`;
+    }).join("")}
+  </div>`;
+
+  const modelShare=buildModelBreakdown(opEntries, total);
+  const modCard=`<div class="card">
+    <div class="ct">По моделям</div>
+    ${modelShare.map(m=>{
+      const amt=Math.round(m.amount||0);
+      const pctm=Math.round((m.pct||0)*100);
+      return `<div style="margin-bottom:10px">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+          <div style="display:flex;align-items:center;gap:6px">
+            <span style="width:8px;height:8px;border-radius:50%;background:${m.color};display:inline-block"></span>
+            <span style="font-size:13px;font-weight:600">${m.name}</span>
+          </div>
+          <span style="font-size:13px;font-weight:700;color:var(--blue)">${fmtA(amt)} <span style="color:var(--hint);font-weight:400;font-size:11px">(${pctm}%)</span></span>
+        </div>
+        <div style="height:5px;background:rgba(255,255,255,.08);border-radius:3px;overflow:hidden">
+          <div style="height:100%;width:${Math.max(4,pctm)}%;background:${m.color};border-radius:3px"></div>
+        </div>
+      </div>`;
+    }).join("")}
+  </div>`;
+
+  const alltimeCard=`<div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <div>
+        <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">🏅 ЗА ВСЁ ВРЕМЯ</div>
+        <div style="font-size:22px;font-weight:800;color:var(--green)">${fmtA(op.alltime_earned||0)}</div>
+      </div>
+      <div style="text-align:right">
+        <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">📅 В КОМАНДЕ</div>
+        <div style="font-size:13px;font-weight:600">${workDuration(op.joined)}</div>
+        <div style="font-size:10px;color:var(--hint);margin-top:1px">с ${op.joined||"—"}</div>
+      </div>
+    </div>
+  </div>`;
+
+  // Переход к календарю смен — в KPI вкладке
+  const calBtn=`<button onclick="S.opGoalTab='kpi';renderStats();setTimeout(()=>{const el=document.getElementById('shift-cal-container');if(el)el.scrollIntoView({behavior:'smooth'});},100)" style="width:100%;display:flex;align-items:center;justify-content:center;gap:8px;background:rgba(37,99,235,.1);border:1.5px solid rgba(37,99,235,.25);color:var(--blue);border-radius:12px;padding:12px;font-size:13px;font-weight:600;cursor:pointer;margin-bottom:10px">
+    📅 График смен →
+  </button>`;
+
+  return `<div style="font-size:13px;font-weight:700;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px">📊 Статистика</div>
+    ${chips}${totalCard}${grid}
+    <div class="card" style="margin-bottom:10px">
+      <div class="ct">По дням</div>
+      <div style="position:relative;height:120px;width:100%;overflow:hidden"><canvas id="op-stats-chart"></canvas></div>
+    </div>
+    ${incomeCard}${modCard}${calBtn}${alltimeCard}`;
+}
+
+function _getCustomDays(){
+  // Legacy fallback for month-only charts.
+  const from=S.opStatsPeriodCustomFrom, to=S.opStatsPeriodCustomTo;
+  if(!from) return Array.from({length:DAY_OF_MONTH},(_,i)=>i);
+  const parseDay=str=>{
+    const d = _opStatsDateFromKey(str);
+    if(!d) return 0;
+    return d.getDate()-1;
+  };
+  const f=Math.max(0,parseDay(from)), t=Math.min(DAY_OF_MONTH-1,parseDay(to||from));
+  const res=[];for(let i=f;i<=t;i++)res.push(i);
+  return res.length?res:Array.from({length:DAY_OF_MONTH},(_,i)=>i);
+}
+
+function _opCustomDayFromStr(v){
+  const d = _opStatsDateFromKey(v);
+  return d ? d.getDate() : null;
+}
+function _opCustomStrFromDay(d, year=S.opStatsCustomCalYear, month=S.opStatsCustomCalMonth){
+  return _opStatsDateToKey(new Date(year, month, d));
+}
+function _opCustomIncomeDaySet(){
+  const op = getCurrentOperator();
+  const set = new Set();
+  if(!op) return set;
+  const y = S.opStatsCustomCalYear, m = S.opStatsCustomCalMonth;
+  (INCOME_HISTORY||[]).forEach(h=>{
+    if((h.status||"")!=="approved") return;
+    if(String(h.tg)!==String(op.tg)) return;
+    const d = _entryDate(h);
+    if(!d) return;
+    if(d.getFullYear()!==y || d.getMonth()!==m) return;
+    set.add(d.getDate());
+  });
+  return set;
+}
+function pickOpCustomPeriodDay(day){
+  const picked = _opCustomStrFromDay(day);
+  const pickedDate = _opStatsDateFromKey(picked);
+  const curFromDate = _opStatsDateFromKey(S.opStatsPeriodCustomFrom);
+  const curToDate = _opStatsDateFromKey(S.opStatsPeriodCustomTo);
+  const curFrom = curFromDate ? curFromDate.getTime() : null;
+  const curTo = curToDate ? curToDate.getTime() : null;
+  if(!curFrom || (curFrom && curTo)){
+    S.opStatsPeriodCustomFrom = picked;
+    S.opStatsPeriodCustomTo = "";
+  }else{
+    if(pickedDate < curFromDate){
+      S.opStatsPeriodCustomTo = S.opStatsPeriodCustomFrom;
+      S.opStatsPeriodCustomFrom = picked;
+    }else{
+      S.opStatsPeriodCustomTo = picked;
+    }
+  }
+  showOpCustomPeriodSheet(S.opStatsCustomSurface);
+}
+function applyOpCustomPeriod(){
+  if(!S.opStatsPeriodCustomFrom){
+    toast("Выберите хотя бы одну дату");
+    return;
+  }
+  if(!S.opStatsPeriodCustomTo){
+    S.opStatsPeriodCustomTo = S.opStatsPeriodCustomFrom;
+  }
+  S.opStatsPeriod = "custom";
+  closeSheet();
+  if(S.opStatsCustomSurface==="profile") renderProfile();
+  else renderStats();
+}
+function shiftOpCustomMonth(delta){
+  const d=new Date(S.opStatsCustomCalYear, S.opStatsCustomCalMonth + delta, 1);
+  S.opStatsCustomCalYear=d.getFullYear();
+  S.opStatsCustomCalMonth=d.getMonth();
+  showOpCustomPeriodSheet(S.opStatsCustomSurface);
+}
+function showOpCustomPeriodSheet(surface="stats"){
+  S.opStatsCustomSurface=surface;
+  const year=S.opStatsCustomCalYear, month=S.opStatsCustomCalMonth;
+  const firstDow=(new Date(year,month,1).getDay()+6)%7;
+  const daysInMon=new Date(year,month+1,0).getDate();
+  const wk=["Пн","Вт","Ср","Чт","Пт","Сб","Вс"];
+  const fromDate=_opStatsDateFromKey(S.opStatsPeriodCustomFrom);
+  const toDate=_opStatsDateFromKey(S.opStatsPeriodCustomTo||S.opStatsPeriodCustomFrom);
+  const hasData=_opCustomIncomeDaySet();
+  let cells="";
+  for(let i=0;i<firstDow;i++) cells+=`<div style="aspect-ratio:1"></div>`;
+  for(let d=1;d<=daysInMon;d++){
+    const cellDate=new Date(year,month,d);
+    const inRange = fromDate && toDate && cellDate>=new Date(Math.min(fromDate,toDate)) && cellDate<=new Date(Math.max(fromDate,toDate));
+    const marked = hasData.has(d);
+    cells+=`<button onclick="pickOpCustomPeriodDay(${d})" style="position:relative;aspect-ratio:1;border-radius:10px;border:1px solid ${inRange?"rgba(96,165,250,.45)":"rgba(255,255,255,.08)"};background:${inRange?"rgba(37,99,235,.18)":"rgba(255,255,255,.04)"};color:${inRange?"var(--blue)":"var(--text)"};font-size:12px;font-weight:${inRange?"800":"600"};cursor:pointer">
+      ${d}
+      ${marked?`<span style="position:absolute;left:50%;bottom:5px;transform:translateX(-50%);width:6px;height:6px;border-radius:50%;background:#22c55e;box-shadow:0 0 6px rgba(34,197,94,.55)"></span>`:""}
+    </button>`;
+  }
+  const rangeTxt = S.opStatsPeriodCustomFrom
+    ? `${_opStatsFormatDate(_opStatsDateFromKey(S.opStatsPeriodCustomFrom))}${S.opStatsPeriodCustomTo?` — ${_opStatsFormatDate(_opStatsDateFromKey(S.opStatsPeriodCustomTo))}`:""}`
+    : "Не выбран";
+  showSheet(`<h3>📅 Период — моя статистика</h3>
+    <div style="font-size:12px;color:var(--hint);margin-bottom:8px">Выберите диапазон дат</div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;padding:8px 10px;background:rgba(37,99,235,.08);border:1px solid rgba(37,99,235,.2);border-radius:10px">
+      <span style="font-size:11px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px">Период</span>
+      <span style="font-size:12px;font-weight:800;color:var(--blue)">${rangeTxt}</span>
+    </div>
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+      <button onclick="shiftOpCustomMonth(-1)" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:var(--text);border-radius:9px;padding:7px 10px;font-size:13px;font-weight:800;cursor:pointer">‹</button>
+      <div style="font-size:12px;font-weight:800;text-transform:capitalize">${new Date(year,month,1).toLocaleDateString("ru-RU",{month:"long",year:"numeric"})}</div>
+      <button onclick="shiftOpCustomMonth(1)" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:var(--text);border-radius:9px;padding:7px 10px;font-size:13px;font-weight:800;cursor:pointer">›</button>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:6px">${wk.map(w=>`<div style="text-align:center;font-size:10px;color:var(--hint);font-weight:700">${w}</div>`).join("")}</div>
+    <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px">${cells}</div>
+    <div style="font-size:11px;color:var(--hint);margin-top:10px">Зелёная точка — в этот день есть подтверждённые записи.</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">
+      <button class="sheetbtn" onclick="applyOpCustomPeriod()">Применить</button>
+      <button class="sheetbtn cancel" onclick="S.opStatsPeriodCustomFrom='';S.opStatsPeriodCustomTo='';showOpCustomPeriodSheet(S.opStatsCustomSurface)">Сбросить</button>
+    </div>
+    <button class="sheetbtn cancel" onclick="closeSheet()">Закрыть</button>`);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// SHIFT CALENDAR (inline, operator profile KPI tab)
+// ═══════════════════════════════════════════════════════════════
+
+// Template: generate from existing SHIFTS data (day-of-week → approximate days)
+function initMyShifts(){
+  if(S.myShifts) return;
+  const mine = (SHIFT_SUBMISSIONS||[])
+    .filter(s=>String(s.operator_id||"")===String(S.operatorId||""))
+    .sort((a,b)=>String(b.created_at||"").localeCompare(String(a.created_at||"")));
+  const last = mine[0];
+  const st = last?.status || "";
+  const dates = Array.isArray(last?.payload_json?.dates) ? last.payload_json.dates : [];
+  S.myShifts = (st==="submitted" || st==="rework") ? new Set(dates) : new Set();
+  S.shiftDraftSourceId = String(last?.id || "");
+  if(dates.length){
+    const minOffset = Math.min(...dates.map(getShiftWeekOffsetFromKey));
+    S.shiftCalDraftOffset = Number.isFinite(minOffset) ? minOffset : 0;
+  }
+}
+
+function getShiftKey(dt){
+  return `${dt.getFullYear()}-${String(dt.getMonth()+1).padStart(2,"0")}-${String(dt.getDate()).padStart(2,"0")}`;
+}
+
+function getWeekStart(offset=0){
+  const now=new Date();
+  const base=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+  const dow=(base.getDay()+6)%7;
+  base.setDate(base.getDate()-dow+(offset*7));
+  base.setHours(0,0,0,0);
+  return base;
+}
+
+function getShiftWeekOffsetFromKey(key){
+  const dt = new Date(String(key).slice(0,10)+"T00:00:00");
+  if(Number.isNaN(dt.getTime())) return 0;
+  const base = getWeekStart(0).getTime();
+  return Math.floor((dt.getTime() - base) / (7*24*60*60*1000));
+}
+
+function getApprovedShiftKeysForMe(){
+  const latestByDate = new Map();
+  (SHIFT_SUBMISSIONS||[])
+    .filter(s=>String(s.operator_id||"")===String(S.operatorId||""))
+    .slice()
+    .sort((a,b)=>String(b.created_at||"").localeCompare(String(a.created_at||"")))
+    .forEach(s=>{
+      const status = s.status || "";
+      const dates = Array.isArray(s.payload_json?.dates) ? s.payload_json.dates : [];
+      dates.forEach(ds=>{
+        const key=String(ds).slice(0,10);
+        if(key && !latestByDate.has(key)) latestByDate.set(key, status);
+      });
+    });
+  return Array.from(latestByDate.entries())
+    .filter(([,status])=>status==="approved")
+    .map(([key])=>key)
+    .sort();
+}
+
+function groupShiftKeysByWeek(keys){
+  const groups = new Map();
+  (keys||[]).forEach(k=>{
+    const off = getShiftWeekOffsetFromKey(k);
+    if(!groups.has(off)) groups.set(off, []);
+    groups.get(off).push(k);
+  });
+  return Array.from(groups.entries())
+    .sort((a,b)=>a[0]-b[0])
+    .map(([offset, dates])=>({offset, dates: dates.sort(), set: new Set(dates)}));
+}
+
+function getNextShiftDraftOffset(){
+  const groups = groupShiftKeysByWeek(getApprovedShiftKeysForMe());
+  const last = groups.length ? groups[groups.length-1].offset : -1;
+  return Math.max(0, last + 1);
+}
+
+function buildShiftCalHTML(){
+  return buildShiftWeekCalHTML();
+}
+
+function buildShiftCalHTMLLegacy(){
+  initMyShifts();
+  const year=S.shiftCalYear, month=S.shiftCalMonth;
+  const daysInMon=new Date(year,month+1,0).getDate();
+  const firstDow=(new Date(year,month,1).getDay()+6)%7;
+  const wk=["Пн","Вт","Ср","Чт","Пт","Сб","Вс"];
+  const monthName=new Date(year,month,1).toLocaleString("ru",{month:"long",year:"numeric"});
+  const isCurrentMonth=(year===NOW.getFullYear()&&month===NOW.getMonth());
+
+  // Other shifts (for coloring)
+  const otherColors={};
+  if(S.showOtherShifts && S.otherShiftsVisible.size>0){
+    S.otherShiftsVisible.forEach(tg=>{
+      const op=OPS.find(o=>o.tg===tg);
+      if(!op) return;
+      const opShifts=SHIFTS[tg]||{};
+      for(let d=1;d<=daysInMon;d++){
+        const dow=(new Date(year,month,d).getDay()+6)%7;
+        if(opShifts[getShiftKey(dt)]){
+          if(!otherColors[d]) otherColors[d]=[];
+          otherColors[d].push(op.color);
+        }
+      }
+    });
+  }
+
+  let cells="";
+  for(let i=0;i<firstDow;i++) cells+=`<div style="aspect-ratio:1"></div>`;
+  for(let d=1;d<=daysInMon;d++){
+    const isShift=S.myShifts.has(d);
+    const isToday=isCurrentMonth&&d===NOW.getDate();
+    const isPast=isCurrentMonth&&d<NOW.getDate();
+    const others=otherColors[d]||[];
+    const canEdit=!S.shiftsSubmitted||S.shiftsEditing;
+
+    // Build color segments: my shift (blue) + others
+    const allColors=(isShift?["#2563eb"]:[] ).concat(others);
+    let cellBg;
+    if(allColors.length===0){
+      cellBg=isPast?"rgba(255,255,255,.03)":"rgba(255,255,255,.05)";
+    } else if(allColors.length===1){
+      cellBg=allColors[0]+"99";
+    } else {
+      const stops=[];
+      allColors.forEach((c,i)=>{
+        const f=Math.round(i/allColors.length*100);
+        const t=Math.round((i+1)/allColors.length*100);
+        stops.push(`${c}bb ${f}%`,`${c}bb ${t}%`);
+      });
+      cellBg=`linear-gradient(90deg,${stops.join(",")})`;
+    }
+    const numColor=allColors.length>0?"#fff":isToday?"var(--blue)":isPast?"rgba(255,255,255,.25)":"rgba(255,255,255,.55)";
+
+    cells+=`<div onclick="${canEdit?`toggleShiftDay(${d})`:"void 0"}"
+      style="aspect-ratio:1;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;position:relative;cursor:${canEdit?"pointer":"default"};
+      background:${cellBg};
+      border:2px solid ${isToday?"var(--blue)":isShift?"rgba(96,165,250,.5)":"transparent"};
+      transition:transform .1s"
+      ${canEdit?`ontouchstart="this.style.transform='scale(.92)'" ontouchend="this.style.transform='scale(1)'"`:""}>
+      <span style="font-size:10px;font-weight:${isToday?"700":"400"};color:${numColor};text-shadow:${allColors.length>0?"0 1px 2px rgba(0,0,0,.6)":""}">${d}</span>
+      ${isShift?`<span style="font-size:7px;color:rgba(255,255,255,.85);text-shadow:0 1px 2px rgba(0,0,0,.5)">✓</span>`:""}
+    </div>`;
+  }
+
+  const statusBg=S.shiftsSubmitted&&!S.shiftsEditing?"rgba(74,222,128,.1)":"rgba(37,99,235,.08)";
+  const statusBorder=S.shiftsSubmitted&&!S.shiftsEditing?"rgba(74,222,128,.3)":"rgba(37,99,235,.2)";
+  const statusText=S.shiftsSubmitted&&!S.shiftsEditing
+    ?`<span style="color:var(--green);font-size:12px;font-weight:700">✓ График утверждён</span>`
+    :S.shiftsEditing
+    ?`<span style="color:var(--orange);font-size:12px;font-weight:700">✏️ Редактирование...</span>`
+    :`<span style="color:var(--hint);font-size:12px">Отметьте рабочие дни</span>`;
+
+  return `<div style="background:var(--sec);border-radius:16px;padding:14px;margin-bottom:10px">
+
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+      <button onclick="navShiftCal(-1)" style="background:rgba(255,255,255,.06);border:none;color:#fff;width:34px;height:34px;border-radius:10px;cursor:pointer;font-size:16px;display:flex;align-items:center;justify-content:center">‹</button>
+      <span style="font-size:14px;font-weight:700;text-transform:capitalize">${monthName}</span>
+      <button onclick="navShiftCal(1)" style="background:rgba(255,255,255,.06);border:none;color:#fff;width:34px;height:34px;border-radius:10px;cursor:pointer;font-size:16px;display:flex;align-items:center;justify-content:center">›</button>
+    </div>
+
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+      <div style="display:flex;align-items:center;gap:6px">
+        <span style="width:12px;height:12px;border-radius:3px;background:rgba(37,99,235,.5);display:inline-block"></span>
+        <span style="font-size:11px;color:var(--hint)">Мои смены: <b style="color:var(--text)">${S.myShifts.size}</b></span>
+      </div>
+      <button id="other-shifts-btn" onclick="showOtherShiftsSelector(this)" style="display:flex;align-items:center;gap:5px;background:${S.showOtherShifts?"rgba(37,99,235,.2)":"rgba(255,255,255,.05)"};border:1.5px solid ${S.showOtherShifts?"var(--btn)":"rgba(255,255,255,.1)"};color:${S.showOtherShifts?"var(--blue)":"var(--hint)"};font-size:11px;font-weight:600;padding:5px 10px;border-radius:8px;cursor:pointer">
+        👥 Коллеги ${S.showOtherShifts&&S.otherShiftsVisible.size>0?`<span style="background:var(--btn);color:#fff;border-radius:4px;padding:0 4px;font-size:10px">${S.otherShiftsVisible.size}</span>`:""}
+      </button>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:3px;margin-bottom:3px">
+      ${wk.map(w=>`<div style="text-align:center;font-size:9px;color:var(--hint);font-weight:600;padding:3px 0">${w}</div>`).join("")}
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:3px;margin-bottom:12px">${cells}</div>
+
+    <div style="background:${statusBg};border:1px solid ${statusBorder};border-radius:10px;padding:8px 12px;margin-bottom:10px;display:flex;align-items:center;justify-content:space-between">
+      ${statusText}
+      <span style="font-size:11px;color:var(--hint)">${S.myShifts.size} дн.</span>
+    </div>
+
+    <div style="display:flex;gap:8px">
+      ${(!S.shiftsSubmitted||S.shiftsEditing)?`
+        <button onclick="submitShifts()" style="flex:2;background:var(--btn);color:#fff;border:none;border-radius:12px;padding:12px;font-size:14px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px">
+          ✅ Утвердить
+        </button>
+        <button onclick="resetShifts()" style="flex:1;background:rgba(255,255,255,.06);border:1.5px solid rgba(255,255,255,.1);color:var(--hint);border-radius:12px;padding:12px;font-size:13px;font-weight:600;cursor:pointer">
+          🔄 Сбросить
+        </button>
+      `:`
+        <button onclick="editShifts()" style="flex:1;background:rgba(37,99,235,.15);border:1.5px solid rgba(37,99,235,.3);color:var(--blue);border-radius:12px;padding:12px;font-size:13px;font-weight:600;cursor:pointer">
+          ✏️ Изменить
+        </button>
+      `}
+    </div>
+  </div>`;
+}
+
+function buildShiftWeekCalHTML(){
+  initMyShifts();
+  const wk=["Пн","Вт","Ср","Чт","Пт","Сб","Вс"];
+  const now=new Date();
+  const todayKey=getShiftKey(now);
+  const todayDate=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+  const approvedGroups=groupShiftKeysByWeek(getApprovedShiftKeysForMe());
+  const pending=(SHIFT_SUBMISSIONS||[])
+    .filter(s=>String(s.operator_id||"")===String(S.operatorId||"") && (s.status||"")==="submitted")
+    .sort((a,b)=>String(b.created_at||"").localeCompare(String(a.created_at||"")))[0] || null;
+  const pendingDates=Array.isArray(pending?.payload_json?.dates) ? pending.payload_json.dates : [];
+  const hasApproved=approvedGroups.length>0;
+  const isEditingApproved=!!S.shiftEditApproved;
+  const pickerOpen=!!S.shiftPickerOpen || !!pending || isEditingApproved;
+
+  function weekDays(offset){
+    const start=getWeekStart(offset);
+    return Array.from({length:7},(_,i)=>{ const d=new Date(start); d.setDate(start.getDate()+i); return d; });
+  }
+  function weekTitle(offset){
+    const days=weekDays(offset);
+    const fmt=d=>`${d.getDate()} ${d.toLocaleString("ru",{month:"short"})}`;
+    return `${fmt(days[0])} - ${fmt(days[6])}`;
+  }
+  function renderWeekCard({offset, selectedSet, mode, title}){
+    const editable=mode==="edit";
+    const pendingMode=mode==="pending";
+    const approvedMode=mode==="approved";
+    const days=weekDays(offset);
+    const bg=approvedMode?"rgba(74,222,128,.07)":pendingMode?"rgba(245,158,11,.08)":"rgba(255,255,255,.035)";
+    const border=approvedMode?"rgba(74,222,128,.24)":pendingMode?"rgba(245,158,11,.25)":"rgba(255,255,255,.08)";
+    const activeBg=approvedMode?"rgba(74,222,128,.22)":pendingMode?"rgba(245,158,11,.22)":"rgba(116,196,160,.18)";
+    const activeBorder=approvedMode?"rgba(74,222,128,.55)":pendingMode?"rgba(245,158,11,.48)":"rgba(116,196,160,.48)";
+    const activeColor=approvedMode?"#a8edc5":pendingMode?"#ffd28a":"#a8edc5";
+    const cells=days.map(dt=>{
+      const key=getShiftKey(dt);
+      const selected=selectedSet.has(key);
+      const isPast=dt<todayDate;
+      const disabled=editable && !isEditingApproved && isPast;
+      const clickable=editable && !disabled;
+      const cellBg=selected?activeBg:(disabled?"rgba(255,255,255,.025)":"rgba(255,255,255,.045)");
+      const cellBorder=selected?activeBorder:(key===todayKey?"rgba(157,189,255,.55)":"rgba(255,255,255,.06)");
+      const color=selected?activeColor:(disabled?"rgba(255,255,255,.24)":key===todayKey?"var(--blue)":"rgba(255,255,255,.72)");
+      return `<button type="button" ${clickable?`onclick="toggleShiftDay('${key}',event)"`:"disabled"}
+        style="appearance:none;-webkit-appearance:none;width:100%;min-width:0;aspect-ratio:1;border-radius:10px;display:flex;align-items:center;justify-content:center;background:${cellBg};border:1px solid ${cellBorder};padding:0;min-height:34px;cursor:${clickable?"pointer":"default"};touch-action:manipulation;-webkit-tap-highlight-color:transparent;user-select:none">
+        <span style="font-size:13px;font-weight:${selected?"900":"700"};color:${color}">${selected?"✓":dt.getDate()}</span>
+      </button>`;
+    }).join("");
+    return `<div style="background:${bg};border:1px solid ${border};border-radius:14px;padding:9px;margin-bottom:9px;max-width:100%;overflow:hidden;box-sizing:border-box">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+        <div style="font-size:12px;font-weight:800;color:var(--text)">${title}</div>
+        <div style="font-size:10px;color:var(--hint);white-space:nowrap">${weekTitle(offset)}</div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin-bottom:5px">${wk.map(w=>`<div style="text-align:center;font-size:10px;color:var(--hint);font-weight:700">${w}</div>`).join("")}</div>
+      <div style="display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px">${cells}</div>
+    </div>`;
+  }
+
+  const approvedHtml=approvedGroups.map((g,i)=>renderWeekCard({
+    offset:g.offset,
+    selectedSet:isEditingApproved?S.myShifts:g.set,
+    mode:isEditingApproved?"edit":"approved",
+    title:i===0?"Утвержденная неделя":`Утвержденная неделя ${i+1}`
+  })).join("");
+
+  let editOffsets=[];
+  if(isEditingApproved && approvedGroups.length){
+    editOffsets=approvedGroups.map(g=>g.offset);
+  }else if(pending){
+    const offs=pendingDates.map(getShiftWeekOffsetFromKey);
+    const unique=[...new Set(offs.filter(Number.isFinite))].sort((a,b)=>a-b);
+    editOffsets=unique.length?unique:[0];
+  }else if(pickerOpen){
+    const first=S.shiftCalDraftOffset||0;
+    const count=Math.max(1,S.shiftCalWeeksVisible||1);
+    editOffsets=Array.from({length:count},(_,i)=>first+i);
+  }
+  const editHtml=editOffsets.map((off,i)=>renderWeekCard({
+    offset:off,
+    selectedSet:pending?new Set(pendingDates):S.myShifts,
+    mode:pending?"pending":"edit",
+    title:pending?"На утверждении":(isEditingApproved?`Редактирование ${i+1}`:"Выбор смен")
+  })).join("");
+
+  const selectedCount=[...(S.myShifts||new Set())].length;
+  const currentWeekApproved=approvedGroups.some(g=>g.offset===0);
+  const canChooseCurrent=!pickerOpen && !pending && !currentWeekApproved;
+  const chooseBtn=canChooseCurrent
+    ? `<button type="button" onclick="startShiftPickCurrentWeek()" style="width:100%;background:var(--btn);border:none;color:#fff;border-radius:12px;padding:12px;font-size:13px;font-weight:800;cursor:pointer;touch-action:manipulation">Выбрать смены</button>`
+    : "";
+  const actionBtns=(!pending && pickerOpen)
+    ? `<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px">
+        <button type="button" onclick="addNextShiftWeek()" style="background:rgba(74,222,128,.12);border:1px solid rgba(74,222,128,.28);color:var(--green);border-radius:12px;padding:11px 8px;font-size:12px;font-weight:900;cursor:pointer">+ неделя</button>
+        <button type="button" onclick="removeNextShiftWeek()" ${(S.shiftCalWeeksVisible||1)<=1?'disabled style="background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);color:rgba(255,255,255,.28);border-radius:12px;padding:11px 8px;font-size:12px;font-weight:800;cursor:default"':'style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:var(--hint);border-radius:12px;padding:11px 8px;font-size:12px;font-weight:800;cursor:pointer"'}>- неделя</button>
+        <button type="button" onclick="submitShifts()" ${selectedCount===0?'disabled style="grid-column:1/-1;background:rgba(74,222,128,.16);color:rgba(255,255,255,.45);border:none;border-radius:12px;padding:12px;font-size:13px;font-weight:800;cursor:default"':'style="grid-column:1/-1;background:var(--green);color:#0b1a14;border:none;border-radius:12px;padding:12px;font-size:13px;font-weight:900;cursor:pointer;touch-action:manipulation"'}>Отправить на утверждение</button>
+      </div>`
+    : "";
+  const approvedBtns=hasApproved && !pending && !pickerOpen
+    ? `<div style="display:grid;grid-template-columns:minmax(0,1fr);gap:8px;margin-top:8px">
+        <button type="button" onclick="startShiftPickNextWeek()" style="background:rgba(37,99,235,.15);border:1px solid rgba(37,99,235,.28);color:var(--blue);border-radius:12px;padding:12px;font-size:13px;font-weight:800;cursor:pointer">Добавить смены</button>
+      </div>`
+    : "";
+  const pendingHint=pending?`<div style="background:rgba(245,158,11,.08);border:1px solid rgba(245,158,11,.22);color:#ffd28a;border-radius:12px;padding:9px 10px;font-size:12px;font-weight:800;margin-top:8px">Ожидает подтверждения админа</div>`:"";
+
+  return `<div style="background:var(--sec);border-radius:16px;padding:10px;margin-bottom:10px;max-width:100%;overflow:hidden;box-sizing:border-box">
+    ${approvedHtml}
+    ${editHtml}
+    ${chooseBtn}
+    ${actionBtns}
+    ${approvedBtns}
+    ${pendingHint}
+  </div>`;
+}
+
+function renderShiftCal(){
+  const c=document.getElementById("shift-cal-container");
+  if(c) c.innerHTML=buildShiftCalHTML();
+}
+
+function addNextShiftWeek(){
+  if(S.shiftsSubmitted && !S.shiftsEditing){
+    toast("Текущая заявка уже отправлена. Дождитесь решения админа или нажмите Изменить расписание.");
+    return;
+  }
+  S.shiftCalWeeksVisible=Math.max(1,(S.shiftCalWeeksVisible||1)+1);
+  renderShiftCal();
+}
+
+function startShiftPickCurrentWeek(){
+  S.shiftPickerOpen=true;
+  S.shiftEditApproved=false;
+  S.shiftsSubmitted=false;
+  S.shiftsEditing=false;
+  S.shiftCalDraftOffset=0;
+  S.shiftCalWeeksVisible=1;
+  S.myShifts=new Set();
+  S.shiftDraftDirty=true;
+  S.shiftDraftSourceId="";
+  renderShiftCal();
+}
+
+function startShiftPickNextWeek(){
+  S.shiftPickerOpen=true;
+  S.shiftEditApproved=false;
+  S.shiftsSubmitted=false;
+  S.shiftsEditing=false;
+  S.shiftCalDraftOffset=getNextShiftDraftOffset();
+  S.shiftCalWeeksVisible=1;
+  S.myShifts=new Set();
+  S.shiftDraftDirty=true;
+  S.shiftDraftSourceId="";
+  renderShiftCal();
+}
+
+function removeNextShiftWeek(){
+  if(S.shiftsSubmitted && !S.shiftsEditing) return;
+  S.shiftCalWeeksVisible=Math.max(1,(S.shiftCalWeeksVisible||1)-1);
+  renderShiftCal();
+}
+
+function toggleOpPayDetails(){
+  S.opPayDetailsOpen=!S.opPayDetailsOpen;
+  renderProfile();
+}
+
+function navShiftCal(delta){
+  S.shiftCalWeekOffset=(S.shiftCalWeekOffset||0)+delta;
+  renderShiftCal();
+}
+
+function toggleShiftDay(d, ev){
+  if(ev){
+    ev.preventDefault();
+    ev.stopPropagation();
+  }
+  if(!S.myShifts) initMyShifts();
+  if(typeof S.shiftCalDraftOffset!=="number") S.shiftCalDraftOffset = 0;
+  if(S.myShifts.has(d)) S.myShifts.delete(d);
+  else S.myShifts.add(d);
+  S.shiftDraftDirty = true;
+  renderShiftCal();
+}
+
+async function submitShifts(){
+  if(!S.myShifts || S.myShifts.size===0){
+    toast("Сначала выберите смены");
+    return;
+  }
+  try{
+    const base=getWeekStart(S.shiftCalDraftOffset||0);
+    const limit=getWeekStart((S.shiftCalDraftOffset||0)+(S.shiftCalWeeksVisible||1));
+    const dates=[...S.myShifts].filter(k=>{
+      const dt=new Date(k+"T00:00:00");
+      return dt>=base && dt<limit;
+    }).sort();
+    if(!dates.length){
+      toast("Выберите смены в новой заявке");
+      return;
+    }
+    const r=await ShiftApi.submit({ dates });
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok){ toast("Ошибка: "+(d.error||"не удалось отправить расписание")); return; }
+    S.shiftsSubmitted=true;
+    S.shiftsEditing=false;
+    S.shiftPickerOpen=true;
+    S.shiftEditApproved=false;
+    S.shiftDraftDirty=false;
+    S.shiftDraftSourceId=String(d.submission?.id||S.shiftDraftSourceId||"");
+    await loadShifts();
+    toast(`Расписание на ${S.shiftCalWeeksVisible||1} нед. отправлено на утверждение ✓`);
+    renderShiftCal();
+  }catch(e){
+    toast("Ошибка соединения");
+  }
+}
+
+function editShifts(){
+  const approved=getApprovedShiftKeysForMe();
+  S.shiftEditApproved=true;
+  S.shiftPickerOpen=true;
+  S.shiftsEditing=false;
+  S.shiftsSubmitted=false;
+  S.myShifts = new Set(approved);
+  S.shiftDraftDirty = true;
+  S.shiftDraftSourceId = "";
+  S.shiftCalDraftOffset = approved.length ? Math.min(...approved.map(getShiftWeekOffsetFromKey)) : 0;
+  S.shiftCalWeeksVisible = Math.max(1, groupShiftKeysByWeek(approved).length);
+  renderShiftCal();
+}
+
+function resetShifts(){
+  S.myShifts=new Set();
+  S.shiftsSubmitted=false;
+  S.shiftsEditing=false;
+  S.shiftDraftDirty=true;
+  S.shiftCalWeeksVisible=1;
+  S.shiftCalDraftOffset = getNextShiftDraftOffset();
+  renderShiftCal();
+}
+
+function _buildOpPopoverRows(){
+  const meTg = S.meTg || getCurrentOperator()?.tg;
+  return OPS.filter(o=>o.tg!==meTg).map(op=>{
+    const checked=S.otherShiftsVisible.has(op.tg);
+    return `<div onclick="toggleOtherShiftOp(${op.tg})"
+      style="display:flex;align-items:center;gap:10px;padding:8px 6px;border-radius:8px;cursor:pointer;transition:background .1s"
+      ontouchstart="this.style.background='rgba(255,255,255,.06)'" ontouchend="this.style.background='transparent'">
+      <span style="width:10px;height:10px;border-radius:3px;background:${op.color};display:inline-block;flex-shrink:0"></span>
+      <div style="flex:1;font-size:13px;font-weight:600">${op.name}</div>
+      <div style="width:18px;height:18px;border-radius:5px;border:1.5px solid ${checked?op.color:"rgba(255,255,255,.2)"};background:${checked?op.color+"33":"transparent"};display:flex;align-items:center;justify-content:center;flex-shrink:0">
+        ${checked?`<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="${op.color}" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>`:""}
+      </div>
+    </div>`;
+  }).join("");
+}
+
+function showOtherShiftsSelector(btn){
+  // Toggle: if popover exists — close it
+  const existing=document.getElementById("shift-op-popover");
+  if(existing){ existing.remove(); return; }
+
+  const rect=btn.getBoundingClientRect();
+  const pop=document.createElement("div");
+  pop.id="shift-op-popover";
+  pop.style.cssText=`position:fixed;z-index:9999;background:#1a2035;border:1.5px solid rgba(255,255,255,.12);border-radius:14px;padding:10px 10px 8px;width:210px;box-shadow:0 8px 32px rgba(0,0,0,.6);`;
+  pop.style.top=(rect.bottom+6)+"px";
+  pop.style.right=(window.innerWidth-rect.right)+"px";
+  pop.innerHTML=`
+    <div style="font-size:11px;color:var(--hint);font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px;padding:0 4px">Смены коллег</div>
+    <div id="shift-op-rows">${_buildOpPopoverRows()}</div>
+    <div style="display:flex;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.07)">
+      <button onclick="applyOtherShifts(true)" style="flex:1;background:rgba(37,99,235,.25);border:1px solid rgba(37,99,235,.4);color:var(--blue);border-radius:8px;padding:7px 4px;font-size:12px;font-weight:700;cursor:pointer">Показать</button>
+      <button onclick="applyOtherShifts(false)" style="flex:1;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);color:var(--hint);border-radius:8px;padding:7px 4px;font-size:12px;font-weight:600;cursor:pointer">Скрыть все</button>
+    </div>`;
+  document.body.appendChild(pop);
+
+  // Close on outside click
+  setTimeout(()=>{
+    document.addEventListener("click",function h(e){
+      const p=document.getElementById("shift-op-popover");
+      if(!p) return document.removeEventListener("click",h);
+      if(!p.contains(e.target)&&e.target.id!=="other-shifts-btn"&&!e.target.closest("#other-shifts-btn")){
+        p.remove(); document.removeEventListener("click",h);
+      }
+    });
+  },10);
+}
+
+function toggleOtherShiftOp(tg){
+  if(S.otherShiftsVisible.has(tg)) S.otherShiftsVisible.delete(tg);
+  else S.otherShiftsVisible.add(tg);
+  // Update just the rows inside the popover
+  const rows=document.getElementById("shift-op-rows");
+  if(rows) rows.innerHTML=_buildOpPopoverRows();
+  renderShiftCal();
+}
+
+function applyOtherShifts(show){
+  S.showOtherShifts=show;
+  if(!show) S.otherShiftsVisible.clear();
+  const p=document.getElementById("shift-op-popover");
+  if(p) p.remove();
+  renderShiftCal();
+}
+
+function showOpCalendarSheet(){
+  // Legacy — redirects to inline calendar
+  S.opGoalTab='kpi';
+  renderStats();
+}
+
+function _drawOpStatsChart(op){
+  if(_opProfStatsChart){_opProfStatsChart.destroy();_opProfStatsChart=null;}
+  const cc=document.getElementById("op-stats-chart");
+  if(!cc) return;
+  const stat=buildOpStatsSummary(op);
+  const labels=stat.dayRows.map(r=>r.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit"}));
+  const data=stat.dayRows.map(r=>r.value||0);
+  const avg=Math.round(data.reduce((a,b)=>a+b,0)/Math.max(data.length,1));
+  _opProfStatsChart=new Chart(cc,{type:"bar",data:{labels,datasets:[
+    {label:"Факт",data,backgroundColor:"rgba(96,165,250,.45)",borderColor:"#60a5fa",borderWidth:1,borderRadius:3},
+    {label:"Среднее",data:labels.map(()=>avg),type:"line",borderColor:"rgba(255,255,255,.25)",borderDash:[4,3],borderWidth:1.5,fill:false,pointRadius:0},
+  ]},options:{responsive:true,maintainAspectRatio:false,animation:{duration:300},plugins:{legend:{display:false}},scales:{
+    x:{grid:{display:false},ticks:{color:"rgba(255,255,255,.25)",font:{size:9},maxTicksLimit:10}},
+    y:{grid:{color:"rgba(255,255,255,.04)"},ticks:{color:"rgba(255,255,255,.25)",font:{size:9},callback:v=>"$"+v}}
+  }}});
+}
+
+// ═══════════════════════════════════════════════════════════════

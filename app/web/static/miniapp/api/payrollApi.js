@@ -1,0 +1,76 @@
+/* Stage 3 payroll API facade. */
+(function initPayrollApi(global) {
+  if (global.PayrollApi) return;
+
+  function listOperators() {
+    return global.MiniAppApi.request(`/api/miniapp/payroll/operators?_ts=${Date.now()}`, { cache: "no-store" });
+  }
+
+  function me() {
+    return global.MiniAppApi.request(`/api/miniapp/payroll/me?_ts=${Date.now()}`, { cache: "no-store" });
+  }
+
+  function listModels() {
+    return global.MiniAppApi.request(`/api/miniapp/payroll/models?_ts=${Date.now()}`, { cache: "no-store" });
+  }
+
+  function operatorHistory(operatorId) {
+    return global.MiniAppApi.request(`/api/miniapp/payroll/operators/${operatorId}/history?_ts=${Date.now()}`, { cache: "no-store" });
+  }
+
+  function operatorPay(operatorId, payoutId) {
+    return global.MiniAppApi.request(`/api/miniapp/payroll/operators/${operatorId}/pay`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ payout_id: payoutId || "" }),
+    });
+  }
+
+  function modelHistory(modelId) {
+    return global.MiniAppApi.request(`/api/miniapp/payroll/models/${modelId}/history?_ts=${Date.now()}`, { cache: "no-store" });
+  }
+
+  function modelPay(modelId, payoutId) {
+    return global.MiniAppApi.request(`/api/miniapp/payroll/models/${modelId}/pay`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ payout_id: payoutId || "" }),
+    });
+  }
+
+  function updateModel(modelId, payload) {
+    return global.MiniAppApi.request(`/api/miniapp/payroll/models/${modelId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload || {}),
+    });
+  }
+
+  function listOperatorModelSettings(operatorId) {
+    const q = new URLSearchParams();
+    if (operatorId) q.set("operator_id", String(operatorId));
+    q.set("_ts", String(Date.now()));
+    return global.MiniAppApi.request(`/api/miniapp/payroll/operator-model-settings?${q.toString()}`, { cache: "no-store" });
+  }
+
+  function updateOperatorModel(operatorId, modelId, payload) {
+    return global.MiniAppApi.request(`/api/miniapp/payroll/operators/${operatorId}/models/${modelId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload || {}),
+    });
+  }
+
+  global.PayrollApi = {
+    listOperators: listOperators,
+    me: me,
+    listModels: listModels,
+    operatorHistory: operatorHistory,
+    operatorPay: operatorPay,
+    modelHistory: modelHistory,
+    modelPay: modelPay,
+    updateModel: updateModel,
+    listOperatorModelSettings: listOperatorModelSettings,
+    updateOperatorModel: updateOperatorModel,
+  };
+})(window);
