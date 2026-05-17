@@ -1,23 +1,20 @@
 from flask import g, request
 
-from app.web.api_miniapp_legacy import (
-    _agency_goal_row,
-    _build_team_goal_snapshot,
-    _persist_team_goal_snapshot,
-    _str,
-    require_admin,
-    require_auth,
-)
 from app.services.goal_service import (
+    build_team_goal_snapshot,
+    ensure_agency_goal_row,
     fix_agency_goal_payload,
     fix_team_goal_payload,
     get_kpi_goals_payload,
+    persist_team_goal_snapshot,
     get_team_goal_history_payload,
     get_team_goal_payload,
     save_kpi_goals_payload,
     upsert_agency_goal_payload,
     upsert_team_goal_payload,
 )
+from app.services.runtime_support_service import to_str
+from app.web.miniapp_auth import require_admin, require_auth
 from app.web.common.responses import jsonify_safe
 
 
@@ -45,7 +42,7 @@ def register_goal_routes(bp):
         payload, status = upsert_agency_goal_payload(
             request.get_json(silent=True) or {},
             g.user_id,
-            ensure_agency_goal_row_fn=_agency_goal_row,
+            ensure_agency_goal_row_fn=ensure_agency_goal_row,
         )
         return jsonify_safe(payload, status)
 
@@ -62,8 +59,8 @@ def register_goal_routes(bp):
     def fix_team_goal_route():
         payload, status = fix_team_goal_payload(
             g.user_id,
-            build_snapshot_fn=_build_team_goal_snapshot,
-            persist_snapshot_fn=_persist_team_goal_snapshot,
+            build_snapshot_fn=build_team_goal_snapshot,
+            persist_snapshot_fn=persist_team_goal_snapshot,
         )
         return jsonify_safe(payload, status)
 
@@ -82,5 +79,5 @@ def register_goal_routes(bp):
     @bp.route("/kpi-goals", methods=["POST"])
     @require_admin
     def save_kpi_goals_route():
-        payload, status = save_kpi_goals_payload(request.get_json(silent=True) or {}, g.user_id, _str)
+        payload, status = save_kpi_goals_payload(request.get_json(silent=True) or {}, g.user_id, to_str)
         return jsonify_safe(payload, status)

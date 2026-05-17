@@ -1,8 +1,10 @@
 """Goal service layer for Mini App."""
 
+import json
 import re
 from datetime import datetime, timezone, timedelta
 
+from app.db.pg import pg_exec, pg_fetch, pg_one
 from app.repositories.goals_repo import (
     clear_team_goal_operator_targets,
     delete_kpi_goal,
@@ -423,3 +425,188 @@ def fix_team_goal_payload(user_id: str, build_snapshot_fn, persist_snapshot_fn):
         "expired": expired,
         "cleared": True,
     }, 200
+
+
+def ensure_agency_goal_row():
+    pg_exec(
+        """CREATE TABLE IF NOT EXISTS miniapp_agency_goal_settings (
+               id smallint PRIMARY KEY CHECK (id = 1),
+               goal_amount numeric(12,2) NOT NULL DEFAULT 0 CHECK (goal_amount >= 0),
+               date_from date NOT NULL DEFAULT date_trunc('month', now())::date,
+               date_to date NOT NULL DEFAULT (date_trunc('month', now()) + interval '1 month - 1 day')::date,
+               updated_by_user_id uuid REFERENCES app_users(id) ON DELETE SET NULL,
+               updated_at timestamptz NOT NULL DEFAULT now(),
+               created_at timestamptz NOT NULL DEFAULT now()
+           )"""
+    )
+    pg_exec(
+        """INSERT INTO miniapp_agency_goal_settings (id, goal_amount, date_from, date_to)
+           VALUES (
+             1,
+             0,
+             date_trunc('month', now())::date,
+             (date_trunc('month', now()) + interval '1 month - 1 day')::date
+           )
+           ON CONFLICT (id) DO NOTHING"""
+    )
+    return get_agency_goal_row()
+
+
+def build_team_goal_snapshot() -> dict:
+    goal = pg_one(
+        """SELECT goal_amount, date_from, date_to, created_at
+           FROM miniapp_team_goal_settings
+           WHERE id=1"""
+    ) or {}
+    if not goal:
+        return {}
+    try:
+        dt_from = datetime.strptime(str(goal["date_from"]), "%Y-%m-%d").date()
+        dt_to = datetime.strptime(str(goal["date_to"]), "%Y-%m-%d").date()
+    except Exception:
+        return {}
+    goal_amount = float(goal.get("goal_amount") or 0)
+    team_total_row = pg_one(
+        """SELECT COALESCE(SUM(amount),0) AS total
+           FROM income_entries ie
+           JOIN miniapp_team_goal_operator_targets t
+             ON t.operator_id=ie.operator_id
+            AND t.goal_id=1
+            AND t.target_amount > 0
+           WHERE ie.status='approved'
+             AND ie.occurred_at::date BETWEEN %s::date AND %s::date""",
+        (str(dt_from), str(dt_to)),
+    )
+    team_total = float((team_total_row or {}).get("total") or 0)
+    team_pct = int(round((team_total / goal_amount) * 100)) if goal_amount > 0 else 0
+
+    now_d = datetime.now(timezone.utc).date()
+    days_total = (dt_to - dt_from).days + 1
+    used_to = min(now_d, dt_to)
+    days_used = max(0, (used_to - dt_from).days + 1) if used_to >= dt_from else 0
+    days_ahead = max(0, (dt_to - now_d).days) if team_total >= goal_amount and now_d <= dt_to else 0
+
+    op_rows = pg_fetch(
+        """SELECT o.id AS operator_id,
+                  COALESCE(o.display_name, u.display_name, 'Оператор') AS operator_name,
+                  u.telegram_id,
+                  COALESCE(t.target_amount, 0) AS target_amount,
+                  COALESCE(ie.total, 0) AS total,
+                  COALESCE(ie.max_day, 0) AS max_day,
+                  COALESCE(ie.max_day_date, '') AS max_day_date
+           FROM operators o
+           JOIN app_users u ON u.id=o.user_id
+           LEFT JOIN miniapp_team_goal_operator_targets t
+             ON t.operator_id=o.id AND t.goal_id=1
+           LEFT JOIN (
+             SELECT operator_id,
+                    SUM(daily) AS total,
+                    MAX(daily) AS max_day,
+                    (ARRAY_AGG(d ORDER BY daily DESC))[1]::text AS max_day_date
+             FROM (
+               SELECT operator_id, occurred_at::date AS d, SUM(amount) AS daily
+               FROM income_entries
+               WHERE status='approved'
+                 AND occurred_at::date BETWEEN %s::date AND %s::date
+               GROUP BY operator_id, occurred_at::date
+             ) per_day
+             GROUP BY operator_id
+           ) ie ON ie.operator_id=o.id
+           WHERE o.is_active=true
+           ORDER BY total DESC, operator_name ASC""",
+        (str(dt_from), str(dt_to)),
+    )
+    operators = []
+    for r in op_rows:
+        target = float(r.get("target_amount") or 0)
+        total = float(r.get("total") or 0)
+        if target > 0:
+            pct = int(round((total / target) * 100))
+            if total >= target * 1.0001:
+                status = "overperformed"
+            elif total >= target:
+                status = "completed"
+            else:
+                status = "underperformed"
+        else:
+            pct = 0
+            status = "no_target"
+        operators.append(
+            {
+                "operator_id": str(r.get("operator_id") or ""),
+                "name": r.get("operator_name") or "Оператор",
+                "telegram_id": int(r.get("telegram_id") or 0),
+                "target": round(target, 2),
+                "total": round(total, 2),
+                "pct": pct,
+                "max_day": round(float(r.get("max_day") or 0), 2),
+                "max_day_date": str(r.get("max_day_date") or ""),
+                "status": status,
+            }
+        )
+    return {
+        "goal_amount": round(goal_amount, 2),
+        "date_from": str(dt_from),
+        "date_to": str(dt_to),
+        "team_total": round(team_total, 2),
+        "team_pct": team_pct,
+        "days_total": days_total,
+        "days_used": days_used,
+        "days_ahead": days_ahead,
+        "operators": operators,
+    }
+
+
+def persist_team_goal_snapshot(snap: dict, fixed_by_user_id) -> dict:
+    existing = pg_one(
+        """SELECT * FROM miniapp_team_goal_history
+           WHERE date_from=%s::date AND date_to=%s::date AND goal_amount=%s
+           ORDER BY fixed_at DESC LIMIT 1""",
+        (snap["date_from"], snap["date_to"], snap["goal_amount"]),
+    )
+    if existing:
+        return existing
+    return pg_exec(
+        """INSERT INTO miniapp_team_goal_history
+           (goal_amount, date_from, date_to, team_total, team_pct,
+            days_total, days_used, days_ahead, operators_json,
+            fixed_by_user_id, fixed_at)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s, now())
+           RETURNING *""",
+        (
+            snap["goal_amount"],
+            snap["date_from"],
+            snap["date_to"],
+            snap["team_total"],
+            snap["team_pct"],
+            snap["days_total"],
+            snap["days_used"],
+            snap["days_ahead"],
+            json.dumps(snap["operators"]),
+            fixed_by_user_id,
+        ),
+    )
+
+
+def maybe_auto_fix_expired_goal():
+    try:
+        snap = build_team_goal_snapshot()
+        if not snap:
+            return
+        try:
+            dt_to = datetime.strptime(str(snap["date_to"]), "%Y-%m-%d").date()
+        except Exception:
+            return
+        if datetime.now(timezone.utc).date() <= dt_to:
+            return
+        existing = pg_one(
+            """SELECT id FROM miniapp_team_goal_history
+               WHERE date_from=%s::date AND date_to=%s::date AND goal_amount=%s
+               LIMIT 1""",
+            (snap["date_from"], snap["date_to"], snap["goal_amount"]),
+        )
+        if existing:
+            return
+        persist_team_goal_snapshot(snap, None)
+    except Exception:
+        pass

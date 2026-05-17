@@ -1,13 +1,7 @@
 from flask import g, request
 
-from app.web.api_miniapp_legacy import (
-    _clean_name,
-    _clean_username,
-    _fetch_telegram_user_profile,
-    _str,
-    require_admin,
-    require_auth,
-)
+from app.services.runtime_support_service import clean_name, clean_username, fetch_telegram_user_profile, to_str
+from app.web.miniapp_auth import require_admin, require_auth
 from app.services.operator_service import (
     create_operator_payload,
     deactivate_operator_payload,
@@ -32,10 +26,10 @@ def register_operator_routes(bp):
     def add_operator_route():
         payload, status = create_operator_payload(
             data=request.get_json(silent=True) or {},
-            to_str_fn=_str,
-            fetch_telegram_user_profile_fn=_fetch_telegram_user_profile,
-            clean_name_fn=_clean_name,
-            clean_username_fn=_clean_username,
+            to_str_fn=to_str,
+            fetch_telegram_user_profile_fn=fetch_telegram_user_profile,
+            clean_name_fn=clean_name,
+            clean_username_fn=clean_username,
         )
         return jsonify_safe(payload, status)
 
@@ -73,5 +67,5 @@ def register_operator_routes(bp):
     @bp.route("/operators/<op_id>", methods=["DELETE"])
     @require_admin
     def deactivate_operator_route(op_id):
-        payload, status = deactivate_operator_payload(op_id, to_str_fn=_str)
+        payload, status = deactivate_operator_payload(op_id, to_str_fn=to_str)
         return jsonify_safe(payload, status)

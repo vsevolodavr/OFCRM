@@ -13,17 +13,15 @@ from app.services.notification_service import (
     read_operator_notification_payload,
     reject_notification_payload,
 )
-from app.web.api_miniapp_legacy import (
-    _admin_settings_for_user,
-    _cleanup_screen_token,
-    _insert_operator_notification,
-    _maybe_send_goal_milestone_bot,
-    _require_admin_can_approve,
-    _resolve_shift_submission,
-    _str,
-    require_admin,
-    require_auth,
+from app.services.runtime_support_service import (
+    admin_can_approve,
+    admin_settings_for_user,
+    cleanup_screen_token,
+    insert_operator_notification,
+    to_str,
 )
+from app.services.shift_service import resolve_shift_submission_payload
+from app.web.miniapp_auth import require_admin, require_auth
 from app.web.common.responses import jsonify_safe
 
 
@@ -68,12 +66,26 @@ def _validate_history_args():
     return (date_from, date_to, kind), None
 
 
+def _resolve_shift_submission(submission_id: str, approve: bool, comment: str = "") -> dict | None:
+    payload, status = resolve_shift_submission_payload(
+        submission_id=submission_id,
+        approve=approve,
+        user_id=g.user_id,
+        comment=comment,
+        insert_operator_notification_fn=insert_operator_notification,
+        to_str_fn=to_str,
+    )
+    if status == 404:
+        return None
+    return payload.get("submission")
+
+
 def register_notification_routes(bp):
     @bp.route("/admin/notifications", methods=["GET"])
     @require_admin
     def admin_notifications_route():
         status_filter = request.args.get("status", "new")
-        settings = _admin_settings_for_user()
+        settings = admin_settings_for_user(g.user_id)
         payload, status = admin_notifications_payload(status_filter, settings)
         return jsonify_safe(payload, status)
 
@@ -128,13 +140,13 @@ def register_notification_routes(bp):
             (date_from, date_to),
         )
         notif_income_ids = {
-            _str((r.get("payload_json") or {}).get("entry_id") or r.get("related_entity_id") or "")
+            to_str((r.get("payload_json") or {}).get("entry_id") or r.get("related_entity_id") or "")
             for r in notif_rows
             if r.get("related_entity_type") == "income_entry" or (r.get("payload_json") or {}).get("entry_id")
         }
         synthetic = []
         for row in income_rows:
-            entry_id = _str(row.get("id"))
+            entry_id = to_str(row.get("id"))
             if entry_id in notif_income_ids:
                 continue
             meta = row.get("meta_json") or {}
@@ -186,35 +198,33 @@ def register_notification_routes(bp):
     @bp.route("/admin/notifications/<notif_id>/approve", methods=["POST"])
     @require_admin
     def approve_notification_route(notif_id):
-        denied = _require_admin_can_approve()
-        if denied:
-            return denied
+        if not admin_can_approve(g.user_id):
+            return jsonify_safe({"ok": False, "error": "admin_approve_disabled"}, 403)
         payload, status = approve_notification_payload(
             notif_id=notif_id,
             user_id=g.user_id,
             tg_id=g.tg_id,
             resolve_shift_submission_fn=_resolve_shift_submission,
-            insert_operator_notification_fn=_insert_operator_notification,
-            maybe_send_goal_milestone_fn=_maybe_send_goal_milestone_bot,
-            cleanup_screen_token_fn=_cleanup_screen_token,
-            to_str_fn=_str,
+            insert_operator_notification_fn=insert_operator_notification,
+            maybe_send_goal_milestone_fn=lambda *args, **kwargs: None,
+            cleanup_screen_token_fn=cleanup_screen_token,
+            to_str_fn=to_str,
         )
         return jsonify_safe(payload, status)
 
     @bp.route("/admin/notifications/<notif_id>/reject", methods=["POST"])
     @require_admin
     def reject_notification_route(notif_id):
-        denied = _require_admin_can_approve()
-        if denied:
-            return denied
+        if not admin_can_approve(g.user_id):
+            return jsonify_safe({"ok": False, "error": "admin_approve_disabled"}, 403)
         payload, status = reject_notification_payload(
             notif_id=notif_id,
             data=request.get_json(silent=True) or {},
             user_id=g.user_id,
             tg_id=g.tg_id,
             resolve_shift_submission_fn=_resolve_shift_submission,
-            insert_operator_notification_fn=_insert_operator_notification,
-            to_str_fn=_str,
+            insert_operator_notification_fn=insert_operator_notification,
+            to_str_fn=to_str,
         )
         return jsonify_safe(payload, status)
 
@@ -286,13 +296,13 @@ def register_notification_routes(bp):
             (g.operator_id, date_from, date_to),
         )
         notif_income_ids = {
-            _str((r.get("payload_json") or {}).get("entry_id") or r.get("related_entity_id") or "")
+            to_str((r.get("payload_json") or {}).get("entry_id") or r.get("related_entity_id") or "")
             for r in notif_rows
             if r.get("related_entity_type") == "income_entry" or (r.get("payload_json") or {}).get("entry_id")
         }
         synthetic = []
         for row in income_rows:
-            entry_id = _str(row.get("id"))
+            entry_id = to_str(row.get("id"))
             if entry_id in notif_income_ids:
                 continue
             meta = row.get("meta_json") or {}

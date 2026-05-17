@@ -1,6 +1,6 @@
 from flask import request
 
-from app.web.api_miniapp_legacy import require_admin, require_auth
+from app.web.miniapp_auth import require_admin, require_auth
 from app.services.model_service import (
     create_model_payload,
     delete_model_payload,

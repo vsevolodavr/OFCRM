@@ -1,7 +1,7 @@
 from flask import g, request
 from uuid import uuid4
 
-from app.web.api_miniapp_legacy import require_admin
+from app.web.miniapp_auth import require_admin
 from app.services.income_service import create_expense_payload, list_expenses_payload
 from app.web.common.responses import jsonify_safe
 
