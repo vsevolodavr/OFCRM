@@ -723,13 +723,13 @@ canvas{max-width:100%;display:block;}
 
 
 /* ── Codex UI overrides: teams, agency goal, payroll ── */
-.owner-team-mock .team-card{display:flex;flex-direction:column;min-height:238px;width:100%;max-width:100%}
-.owner-team-mock .team-card .between:first-child{align-items:flex-start;gap:12px}
-.owner-team-mock .team-card .team-grid{margin-bottom:12px}
-.owner-team-mock .team-card-bottom{margin-top:auto;gap:10px;align-items:flex-end}
+.owner-team-mock .team-card{display:flex;flex-direction:column;min-height:198px;width:100%;max-width:100%;padding:12px}
+.owner-team-mock .team-card .between:first-child{align-items:flex-start;gap:10px}
+.owner-team-mock .team-card .team-grid{margin:8px 0 10px}
+.owner-team-mock .team-card-bottom{margin-top:8px;gap:8px;align-items:center}
 .owner-team-mock .team-card-bottom .row{flex-shrink:0;flex-wrap:wrap;justify-content:flex-end}
-.owner-team-mock .team-operators-sheet-trigger{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:42px;border:1px solid rgba(251,191,36,.24);background:linear-gradient(135deg,rgba(251,191,36,.12),rgba(13,21,40,.72));color:#f8fafc;border-radius:14px;padding:10px 12px;font-size:12px;font-weight:900;cursor:pointer;box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
-.owner-team-mock .team-operators-sheet-trigger-meta{display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:24px;padding:0 9px;border-radius:999px;background:rgba(251,191,36,.18);border:1px solid rgba(251,191,36,.28);color:#fde68a;font-size:11px;font-weight:950}
+.owner-team-mock .team-operators-sheet-trigger{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:34px;border:1px solid rgba(251,191,36,.24);background:linear-gradient(135deg,rgba(251,191,36,.10),rgba(13,21,40,.68));color:#f8fafc;border-radius:12px;padding:7px 11px;font-size:11px;font-weight:850;cursor:pointer;box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
+.owner-team-mock .team-operators-sheet-trigger-meta{display:inline-flex;align-items:center;justify-content:center;min-width:24px;height:22px;padding:0 8px;border-radius:999px;background:rgba(251,191,36,.16);border:1px solid rgba(251,191,36,.24);color:#fde68a;font-size:10px;font-weight:950}
 .owner-team-mock .team-operators-sheet-list{display:flex;flex-direction:column;gap:8px}
 .owner-team-mock .team-operators-sheet-row{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:10px 11px;border-radius:14px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.08)}
 .owner-team-mock .team-operators-sheet-ava{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:950;box-shadow:inset 0 0 0 2px rgba(255,255,255,.18)}
@@ -741,11 +741,11 @@ canvas{max-width:100%;display:block;}
 .owner-team-mock .team-operators-sheet-pct{font-size:10px;color:#aebde0;margin-top:3px}
 
 .goal-card-v3.agency-goal.agency-goal--hero,
-.owner-team-mock .goal-card-v3.agency-goal.agency-goal--hero{background:linear-gradient(145deg,rgba(77,47,12,.96) 0%,rgba(30,20,8,.98) 42%,rgba(13,21,40,.98) 100%);border:1px solid rgba(251,191,36,.48);box-shadow:0 16px 42px rgba(161,98,7,.18),inset 0 1px 0 rgba(255,248,220,.16);position:relative;overflow:hidden}
+.owner-team-mock .goal-card-v3.agency-goal.agency-goal--hero{background:linear-gradient(145deg,rgba(77,47,12,.96) 0%,rgba(30,20,8,.98) 42%,rgba(13,21,40,.98) 100%);border:1px solid rgba(251,191,36,.48);box-shadow:0 16px 42px rgba(161,98,7,.18),inset 0 1px 0 rgba(255,248,220,.16);position:relative;overflow:hidden;animation:agency-goal-border-pulse 3.4s ease-in-out infinite}
 .goal-card-v3.agency-goal.agency-goal--hero:before,
 .owner-team-mock .goal-card-v3.agency-goal.agency-goal--hero:before{background:radial-gradient(circle at 12% 0%,rgba(253,224,71,.24),transparent 48%);opacity:1}
 .goal-card-v3.agency-goal.agency-goal--hero:after,
-.owner-team-mock .goal-card-v3.agency-goal.agency-goal--hero:after{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:1px;background:linear-gradient(110deg,rgba(255,244,200,0) 8%,rgba(255,244,200,.88) 18%,rgba(251,191,36,.95) 36%,rgba(255,244,200,0) 48%,rgba(255,244,200,0) 100%);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;pointer-events:none;animation:agency-goal-gold-sweep 5.8s linear infinite,agency-goal-gold-pulse 3.2s ease-in-out infinite}
+.owner-team-mock .goal-card-v3.agency-goal.agency-goal--hero:after{display:none}
 .goal-card-v3.agency-goal .team-name,
 .goal-card-v3.agency-goal .agency-goal-earned,
 .goal-card-v3.agency-goal .agency-goal-target,
@@ -781,8 +781,10 @@ canvas{max-width:100%;display:block;}
 .salary-summary-pill{height:42px;padding:0 16px;background:rgba(255,255,255,.06);color:#e2e8f0;display:inline-flex;align-items:center;justify-content:center}
 .salary-summary-pill.has-owed{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.08);color:#e2e8f0}
 
-@keyframes agency-goal-gold-sweep{0%{transform:translateX(-130%)}55%,100%{transform:translateX(130%)}}
-@keyframes agency-goal-gold-pulse{0%,100%{opacity:.72;filter:drop-shadow(0 0 2px rgba(251,191,36,.28))}50%{opacity:1;filter:drop-shadow(0 0 8px rgba(251,191,36,.42))}}
+@keyframes agency-goal-border-pulse{
+  0%,100%{border-color:rgba(251,191,36,.38);box-shadow:0 16px 42px rgba(161,98,7,.14),0 0 0 0 rgba(251,191,36,.06),inset 0 1px 0 rgba(255,248,220,.14)}
+  50%{border-color:rgba(253,224,71,.72);box-shadow:0 18px 46px rgba(161,98,7,.22),0 0 0 1px rgba(253,224,71,.18),0 0 18px rgba(251,191,36,.12),inset 0 1px 0 rgba(255,248,220,.2)}
+}
 
 @media (max-width:620px){
   .salary-page-header{flex-direction:column;align-items:stretch}
