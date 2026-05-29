@@ -600,12 +600,12 @@ canvas{max-width:100%;display:block;}
 .agency-goal-head .goal-v3-actions{justify-content:flex-end}
 .agency-goal-stats{display:grid!important;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--app-gap);margin-bottom:0}
 .agency-goal-amounts{display:grid!important;grid-template-columns:minmax(0,1fr) 1px minmax(0,1fr);align-items:center;gap:clamp(7px,2.4vw,12px);min-width:0}
-.goal-card-v3.agency-goal.agency-goal--hero .agency-goal-divider{display:none}
-.goal-card-v3.agency-goal.agency-goal--hero .agency-goal-amounts{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.goal-card-v3.agency-goal.agency-goal--hero .agency-goal-divider{background:rgba(255,255,255,.08)}
 .goal-card-v3.agency-goal.agency-goal--hero .agency-goal-amounts > :first-child .goal-v3-label{color:var(--hint)}
 .goal-card-v3.agency-goal.agency-goal--hero .agency-goal-amounts > :first-child .agency-goal-earned{color:var(--blue)}
 .goal-card-v3.agency-goal.agency-goal--done.agency-goal--hero .agency-goal-amounts > :first-child .agency-goal-earned{color:var(--green)}
-.goal-card-v3.agency-goal.agency-goal--hero .agency-goal-amounts > :last-child{padding:10px 12px;border-radius:16px;border:1px solid rgba(251,191,36,.34);background:linear-gradient(135deg,rgba(251,191,36,.12),rgba(180,83,9,.08) 58%,rgba(255,255,255,.02));box-shadow:inset 0 1px 0 rgba(255,248,220,.12)}
+.goal-card-v3.agency-goal.agency-goal--hero .agency-goal-amounts > :last-child{position:relative;isolation:isolate}
+.goal-card-v3.agency-goal.agency-goal--hero .agency-goal-amounts > :last-child:before{content:"";position:absolute;inset:-8px -12px;border-radius:16px;border:1px solid rgba(251,191,36,.34);background:linear-gradient(135deg,rgba(251,191,36,.12),rgba(180,83,9,.08) 58%,rgba(255,255,255,.02));box-shadow:inset 0 1px 0 rgba(255,248,220,.12);z-index:-1;pointer-events:none}
 .goal-card-v3.agency-goal.agency-goal--hero .agency-goal-amounts > :last-child .goal-v3-label{color:#f3e8c3}
 .goal-card-v3.agency-goal.agency-goal--hero .agency-goal-amounts > :last-child .agency-goal-target{color:#fbbf24}
 .goal-card-v3.agency-goal.agency-goal--hero .ring{background:conic-gradient(#fbbf24 calc(var(--pct)*1%),rgba(255,255,255,.09) 0);box-shadow:0 0 18px rgba(251,191,36,.18)}
