@@ -4,8 +4,11 @@
 function renderSalary(){
   const el=document.getElementById("page-salary");
   const t=S.salaryTab||"ops";
+  const currentOps=OPERATOR_PAYROLL.reduce((s,p)=>s+Number(p.accrued_base_amount ?? p.base_amount ?? p.total_amount ?? 0),0);
+  const currentMods=MODEL_PAYROLL.reduce((s,m)=>s+Number(m.total_amount||0),0);
   const totalOwedOps=OPERATOR_PAYROLL.reduce((s,p)=>s+Number(p.pending_payouts_total||0),0);
   const totalOwedMods=MODEL_PAYROLL.reduce((s,m)=>s+Number(m.pending_payouts_total||0),0);
+  const currentPeriodTotal=t==="mods"?currentMods:currentOps;
   const totalOwed=t==="mods"?totalOwedMods:totalOwedOps;
 
   const tabs=`<div class="tabs salary-tabs">
@@ -16,10 +19,21 @@ function renderSalary(){
 
   const header=`<div class="salary-page-header">
     <div class="salary-page-title">💵 Зарплаты</div>
-    <button class="salary-summary-pill ${totalOwed>0?"has-owed":""}" onclick="showPayrollSummary()">Касса: ${fmtA(totalOwed)}</button>
+    <div class="salary-header-metrics">
+      <div class="salary-header-metric-pill">
+        <span class="salary-header-metric-label">За текущий период</span>
+        <b class="salary-header-metric-value">${fmtA(currentPeriodTotal)}</b>
+      </div>
+      <div class="salary-header-metric-pill">
+        <span class="salary-header-metric-label">Не оплачено</span>
+        <b class="salary-header-metric-value">${fmtA(totalOwed)}</b>
+      </div>
+      <button class="salary-summary-pill" onclick="showPayrollSummary()">Касса</button>
+    </div>
   </div>`;
 
   if(t==="expenses"){
+
     el.innerHTML=`<div class="salary-page goal-cards-scope salary-page--expenses">${header}${tabs}<div class="salary-expenses-mount" id="salary-expenses-mount"><div class="small muted">Загрузка…</div></div></div>`;
     refreshSalaryExpensesTab();
     schedulePersist();

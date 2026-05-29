@@ -254,6 +254,10 @@ function showNewExpenseSheet(){
       <label>Комментарий</label>
       <input type="text" id="expense-comment" placeholder="Краткое описание">
     </div>
+    <div class="field">
+      <label>Дата</label>
+      <input type="date" id="expense-date" value="${new Date().toISOString().slice(0,10)}">
+    </div>
     <button class="sheetbtn" onclick="saveNewExpense()">Сохранить расход</button>
     <button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
 }
@@ -443,6 +447,7 @@ async function saveNewExpense(){
   const social=(document.getElementById("expense-social")?.value||"").trim();
   const model=document.getElementById("expense-model")?.value||"";
   const comment=(document.getElementById("expense-comment")?.value||"").trim();
+  const occurredAt=(document.getElementById("expense-date")?.value||"").trim() || new Date().toISOString().slice(0,10);
   if(amount<=0){ toast("Введите сумму расхода"); return; }
   try{
     const r = await ExpenseApi.create({
@@ -451,7 +456,7 @@ async function saveNewExpense(){
       social,
       model,
       comment,
-      occurred_at: new Date().toISOString().slice(0,10),
+      occurred_at: occurredAt,
     });
     const d = await r.json();
     if(!r.ok || !d.ok){

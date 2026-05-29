@@ -404,6 +404,49 @@ function teamOperatorsCountBadge(count){
   return `<span class="team-ops-count-badge">${teamOperatorsCountLabel(count)}</span>`;
 }
 
+function teamOperatorStateLabel(op){
+  return String(op?.status_label || "").trim() || (op?.active || op?.online ? "онлайн" : "вне смены");
+}
+
+function renderTeamOperatorsSheetRow(op, color){
+  const state = teamOperatorStateLabel(op);
+  const done = ownerTeamMemberDoneV2(op);
+  const target = ownerTeamMemberTargetV2(op);
+  const pct = Math.max(0, Math.round(done / Math.max(1, target) * 100));
+  return `<div class="team-operators-sheet-row">
+    <div class="team-operators-sheet-ava" style="background:${color}">${String(op?.name || "?").slice(0,2).toUpperCase()}</div>
+    <div class="team-operators-sheet-main">
+      <div class="team-operators-sheet-name">${escapeHtml(op?.name || "Оператор")}</div>
+      <div class="team-operators-sheet-sub">Цель ${fmtA(target)} · ${escapeHtml(state)}</div>
+    </div>
+    <div class="team-operators-sheet-side">
+      <div class="team-operators-sheet-money">${fmtA(done)}</div>
+      <div class="team-operators-sheet-pct">${pct}%</div>
+    </div>
+  </div>`;
+}
+
+function openTeamOperatorsSheet(teamId){
+  const team = (getLoadedTeamDashboard().teams || []).find((x)=>String(x.id) === String(teamId));
+  if(!team) return;
+  const color = ownerTeamColorV2(team);
+  const ops = teamOps(team);
+  const rows = ops.length
+    ? ops.map((op)=>renderTeamOperatorsSheetRow(op, color)).join("")
+    : `<div class="card"><div class="small muted">Состав пока пустой.</div></div>`;
+  showSheet(`<div class="owner-team-mock team-operators-sheet">
+    <div class="td2-section-head" style="margin-top:0">
+      <div>
+        <div class="td2-section-title">Операторы</div>
+        <div class="small muted" style="margin-top:3px">${ownerTeamNameV2(team)} · ${teamOperatorsCountLabel(ops.length)}</div>
+      </div>
+      <span class="badge blue">${teamGoalPeriodLabel(team)}</span>
+    </div>
+    <div class="team-operators-sheet-list">${rows}</div>
+    <button class="btn dark" onclick="closeSheet()" style="margin-top:10px">Закрыть</button>
+  </div>`);
+}
+
 function renderGoalProgressBlock(leftLabel, rightLabel, pct){
   const p=Math.min(100, Math.max(0, Number(pct||0)));
   return `<div class="goal-v3-progress-wrap">
@@ -829,7 +872,7 @@ function renderOwnerTeamCardV2(team){
   return `<div class="team-card" onclick="openTeamDetailSubpage('${team.id}')" style="--team-color:${color};--pct:${Math.min(100,pct)}">
     <div class="between"><div class="row">${teamAvatarHtml(team, 40)}<div><div class="team-name">${ownerTeamNameV2(team)}</div><div class="small muted">Тимлид: ${ownerTeamLeadNameV2(team)} - ${ops.length} операторов</div></div></div><div class="row" style="gap:9px"><div style="text-align:right"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;font-weight:900;letter-spacing:.4px">Цель</div><div style="font-size:20px;font-weight:950;color:var(--team-color);line-height:1.05">${fmtA(goal)}</div></div><div class="ring"><span>${pct}%</span></div></div></div>
     <div class="team-grid"><div><span>OnlyFans</span><b>${fmtA(team.metrics?.standard_amount||0)}</b></div><div><span>Crypto</span><b>${fmtA(team.metrics?.alt_amount||0)}</b></div><div><span>KPI</span><b>${team.metrics?.kpi_count||0}/${teamKpiGoal(team)}</b></div></div>
-    <div class="between"><div class="op-list">${ops.map(o=>`<span class="op-chip">${o.name}${o.status_label?` · ${o.status_label}`:""}</span>`).join("") || `<span class="op-chip">состав пустой</span>`}</div><div class="row" style="gap:6px"><span class="badge ${st[1]}">${st[0]}</span>${uiChipBtn("Изменить", `event.stopPropagation();showOwnerTeamSheetV2('${team.id}')`)}</div></div>
+    <div class="between team-card-bottom"><button type="button" class="team-operators-sheet-trigger" onclick="event.stopPropagation();openTeamOperatorsSheet('${team.id}')"><span>Операторов</span><span class="team-operators-sheet-trigger-meta">${ops.length}</span></button><div class="row" style="gap:6px"><span class="badge ${st[1]}">${st[0]}</span>${uiChipBtn("Изменить", `event.stopPropagation();showOwnerTeamSheetV2('${team.id}')`)}</div></div>
   </div>`;
 }
 
@@ -838,7 +881,7 @@ function renderTeamleadOverviewCardV2(team){
   return `<div class="team-card" onclick="openTeamDetailSubpage('${team.id}')" style="--team-color:${color};--pct:${Math.min(100,pct)}">
     <div class="between"><div class="row">${teamAvatarHtml(team, 40)}<div><div class="team-name">${ownerTeamNameV2(team)}</div><div class="small muted">Тимлид: ${ownerTeamLeadNameV2(team)} - ${ops.length} операторов</div></div></div><div class="row" style="gap:9px"><div style="text-align:right"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;font-weight:900;letter-spacing:.4px">Цель</div><div style="font-size:20px;font-weight:950;color:var(--team-color);line-height:1.05">${fmtA(goal)}</div></div><div class="ring"><span>${pct}%</span></div></div></div>
     <div class="team-grid"><div><span>OnlyFans</span><b>${fmtA(team.metrics?.standard_amount||0)}</b></div><div><span>Crypto</span><b>${fmtA(team.metrics?.alt_amount||0)}</b></div><div><span>KPI</span><b>${team.metrics?.kpi_count||0}/${teamKpiGoal(team)}</b></div></div>
-    <div class="between"><div class="op-list">${ops.map(o=>`<span class="op-chip">${o.name}${o.status_label?` · ${o.status_label}`:""}</span>`).join("") || `<span class="op-chip">состав пустой</span>`}</div><span class="badge ${st[1]}">${st[0]}</span></div>
+    <div class="between team-card-bottom"><button type="button" class="team-operators-sheet-trigger" onclick="event.stopPropagation();openTeamOperatorsSheet('${team.id}')"><span>Операторов</span><span class="team-operators-sheet-trigger-meta">${ops.length}</span></button><span class="badge ${st[1]}">${st[0]}</span></div>
   </div>`;
 }
 
@@ -861,9 +904,9 @@ function renderOwnerSelectedTeamV2(team, opts){
     ${renderTeamGoalCardV3(team)}
     <div class="td2-metrics"><div class="td2-chip"><div class="td2-chip-label">ср. / день</div><div class="td2-chip-val">${fmtA(avg)}</div></div><div class="td2-chip"><div class="td2-chip-label">лучший</div><div class="td2-chip-val green">${fmtA(best)}</div><div class="td2-chip-note">оператор</div></div><div class="td2-chip"><div class="td2-chip-label">худший</div><div class="td2-chip-val red">${fmtA(worst)}</div><div class="td2-chip-note">оператор</div></div><div class="td2-chip" onclick="showOnlineOperatorsSheet()" style="cursor:pointer" title="Список операторов на смене"><div class="td2-chip-label">онлайн</div><div class="td2-chip-val green">${online}<span class="muted small">/${ops.length}</span></div></div></div>
     ${renderOwnerTeamPeriodChartCard()}
-    <div id="insight-banners-team" class="insight-banners-stack"></div>
     <div class="td2-section-head"><div class="td2-section-title">Операторы</div><div class="row" style="gap:6px">${membersButton}</div></div>
-    <div class="td2-members">${ops.map((o,i)=>renderOwnerTeamOperatorRowV2(o, team, i)).join("") || `<div class="card"><div class="small muted">Состав пока пустой.</div></div>`}</div>`;
+    <div class="td2-members">${ops.map((o,i)=>renderOwnerTeamOperatorRowV2(o, team, i)).join("") || `<div class="card"><div class="small muted">Состав пока пустой.</div></div>`}</div>
+    <div id="insight-banners-team" class="insight-banners-stack"></div>`;
 }
 function renderOwnerTeamOperatorRowV2(op, team, idx){
   const color=ownerTeamColorV2(team), done=ownerTeamMemberDoneV2(op), target=ownerTeamMemberTargetV2(op), pct=Math.round(done/Math.max(1,target)*100), tg=Number(op.telegram_id||op.tg||0);
@@ -1126,9 +1169,9 @@ function renderTeamleadSelectedTeamV2(team, opts){
     ${renderTeamGoalCardV3(team)}
     <div class="td2-metrics"><div class="td2-chip"><div class="td2-chip-label">ср. / день</div><div class="td2-chip-val">${fmtA(avg)}</div></div><div class="td2-chip"><div class="td2-chip-label">лучший</div><div class="td2-chip-val green">${fmtA(best)}</div><div class="td2-chip-note">оператор</div></div><div class="td2-chip"><div class="td2-chip-label">худший</div><div class="td2-chip-val red">${fmtA(worst)}</div><div class="td2-chip-note">оператор</div></div><div class="td2-chip" onclick="showOnlineOperatorsSheet()" style="cursor:pointer" title="Список операторов на смене"><div class="td2-chip-label">онлайн</div><div class="td2-chip-val green">${online}<span class="muted small">/${ops.length}</span></div></div></div>
     ${renderOwnerTeamPeriodChartCard()}
-    <div id="insight-banners-team" class="insight-banners-stack"></div>
     <div class="td2-section-head"><div class="td2-section-title">Операторы</div>${membersButton}</div>
-    <div class="td2-members">${ops.map((o,i)=>renderOwnerTeamOperatorRowV2(o, team, i)).join("") || `<div class="card"><div class="small muted">Состав пока пустой.</div></div>`}</div>`;
+    <div class="td2-members">${ops.map((o,i)=>renderOwnerTeamOperatorRowV2(o, team, i)).join("") || `<div class="card"><div class="small muted">Состав пока пустой.</div></div>`}</div>
+    <div id="insight-banners-team" class="insight-banners-stack"></div>`;
 }
 
 function renderTeamleadStatsPage(){

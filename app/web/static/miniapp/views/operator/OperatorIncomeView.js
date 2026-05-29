@@ -141,7 +141,7 @@ function renderIncomeStepBody(){
   }
   if(S.incType.id === "standard"){
     return `<div class="scard"><div class="shead">Сумма</div>
-      <input class="ainput" id="amt-input" type="number" placeholder="0.00" step="0.01" value="${S.incMeta.stdAmt||""}" oninput="S.incMeta.stdAmt=this.value;checkAmtWarn(this)">
+      <input class="ainput" id="amt-input" type="text" inputmode="decimal" data-amount-input="true" placeholder="0.00" value="${S.incMeta.stdAmt||""}" oninput="setIncomeAmountField('stdAmt', this, true)">
       <div id="amt-warn" class="warn-hint" style="display:none">⚠️ Необычно большая сумма — перепроверьте</div>
       <div style="padding:0 14px 10px;font-size:11px;color:var(--hint)">Введите общую NET-сумму по выбранной модели и прикрепите скрин OF. OCR сложит все суммы со скрина и сравнит с введённым итогом.</div>
       <label style="display:flex;align-items:center;gap:8px;padding:0 14px 8px;font-size:12px;font-weight:700;color:var(--text);cursor:pointer">
@@ -192,11 +192,11 @@ function renderIncomeStepBody(){
     const mk = String(S.incSub.match_kind||"").trim();
     const fields = mk === "paypal"
       ? `<div class="field" style="padding:0 14px 10px"><label>Имя отправителя</label><input id="paypal-sender" placeholder="Имя отправителя" value="${S.incMeta.paypalSender||""}" oninput="S.incMeta.paypalSender=this.value"></div>
-        <div class="field" style="padding:0 14px 4px"><label>Сумма</label><input id="paypal-amt" type="number" placeholder="0.00" step="0.01" value="${S.incMeta.paypalAmt||""}" oninput="S.incMeta.paypalAmt=this.value"></div>`
+        <div class="field" style="padding:0 14px 4px"><label>Сумма</label><input id="paypal-amt" type="text" inputmode="decimal" data-amount-input="true" placeholder="0.00" value="${S.incMeta.paypalAmt||""}" oninput="setIncomeAmountField('paypalAmt', this)"></div>`
       : mk === "card"
-      ? `<div class="field" style="padding:0 14px 10px"><label>Сумма</label><input id="card-amt" type="number" placeholder="0.00" step="0.01" value="${S.incMeta.cardAmt||""}" oninput="S.incMeta.cardAmt=this.value"></div>
+      ? `<div class="field" style="padding:0 14px 10px"><label>Сумма</label><input id="card-amt" type="text" inputmode="decimal" data-amount-input="true" placeholder="0.00" value="${S.incMeta.cardAmt||""}" oninput="setIncomeAmountField('cardAmt', this)"></div>
         <div class="field" style="padding:0 14px 4px"><label>Комментарий</label><input id="card-comment" placeholder="Комментарий" value="${S.incMeta.cardComment||""}" oninput="S.incMeta.cardComment=this.value"></div>`
-      : `<div class="field" style="padding:0 14px 10px"><label>Сумма</label><input id="crypto-amt" type="number" placeholder="0.00" step="0.01" value="${S.incMeta.cryptoAmt||""}" oninput="S.incMeta.cryptoAmt=this.value"></div>`;
+      : `<div class="field" style="padding:0 14px 10px"><label>Сумма</label><input id="crypto-amt" type="text" inputmode="decimal" data-amount-input="true" placeholder="0.00" value="${S.incMeta.cryptoAmt||""}" oninput="setIncomeAmountField('cryptoAmt', this)"></div>`;
     return `<div class="scard"><div class="shead">Данные перевода</div>
       ${fields}
       ${renderIncomeRequisitePicker()}
@@ -763,6 +763,19 @@ function setIncomeMeta(key,val){
   if(key==="cryptoSub") S.incMeta.requisiteId="";
   renderIncome();
 }
+function sanitizeMoneyValue(raw){
+  let value = String(raw || "").replace(/,/g, ".").replace(/[^\d.]/g, "");
+  const dotIndex = value.indexOf(".");
+  if(dotIndex >= 0) value = value.slice(0, dotIndex + 1) + value.slice(dotIndex + 1).replace(/\./g, "");
+  if(value.startsWith(".")) value = "0" + value;
+  return value;
+}
+function setIncomeAmountField(key, input, warn=false){
+  const value = sanitizeMoneyValue(input?.value || "");
+  if(input && input.value !== value) input.value = value;
+  S.incMeta[key] = value;
+  if(warn && typeof checkAmtWarn === "function") checkAmtWarn(input);
+}
 function syncIncomeDraftMeta(){
   const map = [
     ["amt-input","stdAmt"],
@@ -776,7 +789,7 @@ function syncIncomeDraftMeta(){
   ];
   map.forEach(([id,key])=>{
     const el = document.getElementById(id);
-    if(el) S.incMeta[key] = (el.value||"").trim();
+    if(el) S.incMeta[key] = /amt/i.test(key) ? sanitizeMoneyValue(el.value||"") : (el.value||"").trim();
   });
   const lateDate=document.getElementById("late-income-date");
   const lateTime=document.getElementById("late-income-time");
@@ -947,5 +960,4 @@ async function iSave(submitForReview=false){
     }
   }
 }
-
 
