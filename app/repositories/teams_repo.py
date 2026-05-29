@@ -527,7 +527,7 @@ def operator_stint_income_totals(operator_id: str, joined_at, left_at=None):
         f"""SELECT COALESCE(SUM(CASE WHEN ie.entry_type IN ('standard','alt') THEN ie.amount ELSE 0 END),0) AS deposited_amount,
                    COALESCE(SUM(
                      CASE WHEN ie.entry_type IN ('standard','alt')
-                          THEN ie.amount * COALESCE(o.salary_percent, 0) / 100.0
+                          THEN ie.amount * (CASE WHEN COALESCE(o.salary_percent, 0) > 1 THEN COALESCE(o.salary_percent, 0) / 100.0 ELSE COALESCE(o.salary_percent, 0) END)
                           ELSE 0 END
                    ),0) AS earned_amount
             FROM income_entries ie
