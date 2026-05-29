@@ -65,7 +65,7 @@ function renderSalary(){
         </div>
         <div class="salary-metrics">
           <div class="salary-metric">
-            <span class="salary-metric-label">База ЗП</span>
+            <span class="salary-metric-label">За период</span>
             <b class="salary-metric-val blue" title="${baseTitle}">${fmtA(basePay)}</b>
           </div>
           <div class="salary-metric salary-metric--breakdown">
