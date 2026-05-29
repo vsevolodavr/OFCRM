@@ -760,6 +760,8 @@ canvas{max-width:100%;display:block;}
 .goal-card-v3.agency-goal .goal-v3-target,
 .owner-team-mock .goal-card-v3.agency-goal .agency-goal-earned,
 .owner-team-mock .goal-card-v3.agency-goal .goal-v3-target{font-family:inherit;letter-spacing:-.2px;color:#fde68a!important;text-shadow:0 0 14px rgba(251,191,36,.12)}
+.goal-card-v3.agency-goal .agency-goal-earned,
+.owner-team-mock .goal-card-v3.agency-goal .agency-goal-earned{color:#f8fafc!important;text-shadow:none}
 .goal-card-v3.agency-goal .agency-goal-avatar,
 .owner-team-mock .goal-card-v3.agency-goal .agency-goal-avatar{background:linear-gradient(135deg,#fbbf24,#b45309)!important;box-shadow:0 0 22px rgba(251,191,36,.18),inset 0 0 0 2px rgba(255,248,220,.28)}
 .goal-card-v3.agency-goal .ring,
