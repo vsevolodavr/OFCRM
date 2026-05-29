@@ -68,6 +68,27 @@ def mark_operator_payout_paid(payout_id: str, user_id: str, payload_json: str, c
     )
 
 
+def update_operator_payout_amounts(
+    payout_id: str,
+    base_amount: float,
+    bonus_amount: float,
+    total_amount: float,
+    payload_json: str,
+    conn,
+):
+    return pg_exec(
+        """UPDATE miniapp_operator_payouts
+           SET base_amount=%s,
+               bonus_amount=%s,
+               total_amount=%s,
+               payload_json=%s::jsonb
+           WHERE id=%s
+           RETURNING *""",
+        (base_amount, bonus_amount, total_amount, payload_json, payout_id),
+        conn=conn,
+    )
+
+
 def list_active_models():
     return pg_fetch("SELECT * FROM models WHERE is_active=true ORDER BY name ASC")
 
@@ -196,5 +217,148 @@ def mark_model_payout_paid(payout_id: str, user_id: str, payload_json: str, conn
            WHERE id=%s
            RETURNING *""",
         (user_id, payload_json, payout_id),
+        conn=conn,
+    )
+
+
+def list_all_pending_operator_payouts():
+    return pg_fetch(
+        """SELECT p.*,
+                  COALESCE(o.display_name, u.display_name, 'Оператор') AS entity_name,
+                  o.id AS operator_id
+           FROM miniapp_operator_payouts p
+           JOIN operators o ON o.id = p.operator_id
+           LEFT JOIN app_users u ON u.id = o.user_id
+           WHERE o.is_active = true
+             AND COALESCE(p.payload_json->>'status', 'pending') = 'pending'
+             AND p.total_amount > 0
+           ORDER BY p.period_to DESC, entity_name ASC"""
+    )
+
+
+def list_all_pending_model_payouts():
+    return pg_fetch(
+        """SELECT p.*,
+                  m.name AS entity_name,
+                  m.id AS model_id
+           FROM miniapp_model_payouts p
+           JOIN models m ON m.id = p.model_id
+           WHERE m.is_active = true
+             AND COALESCE(p.payload_json->>'status', 'pending') = 'pending'
+             AND p.total_amount > 0
+           ORDER BY p.period_to DESC, entity_name ASC"""
+    )
+
+
+def list_operator_payouts_for_period(operator_id: str, period_from, period_to):
+    return pg_fetch(
+        """SELECT *
+           FROM miniapp_operator_payouts
+           WHERE operator_id=%s
+             AND period_from=%s
+             AND period_to=%s
+           ORDER BY created_at ASC""",
+        (operator_id, period_from, period_to),
+    )
+
+
+def list_model_payouts_for_period(model_id: str, period_from, period_to):
+    return pg_fetch(
+        """SELECT *
+           FROM miniapp_model_payouts
+           WHERE model_id=%s
+             AND period_from=%s
+             AND period_to=%s
+           ORDER BY created_at ASC""",
+        (model_id, period_from, period_to),
+    )
+
+
+def get_operator_pending_payout_for_period(operator_id: str, period_from, period_to, period_kind: str):
+    return pg_one(
+        """SELECT *
+           FROM miniapp_operator_payouts
+           WHERE operator_id=%s
+             AND period_from=%s
+             AND period_to=%s
+             AND COALESCE(payload_json->>'period_kind', 'semimonthly') = %s
+             AND COALESCE(payload_json->>'status', 'pending') = 'pending'
+           LIMIT 1""",
+        (operator_id, period_from, period_to, period_kind),
+    )
+
+
+def get_model_pending_payout_for_period(model_id: str, period_from, period_to, period_kind: str):
+    return pg_one(
+        """SELECT *
+           FROM miniapp_model_payouts
+           WHERE model_id=%s
+             AND period_from=%s
+             AND period_to=%s
+             AND COALESCE(payload_json->>'period_kind', 'semimonthly') = %s
+             AND COALESCE(payload_json->>'status', 'pending') = 'pending'
+           LIMIT 1""",
+        (model_id, period_from, period_to, period_kind),
+    )
+
+
+def lock_operator_payout_by_id_only(payout_id: str, conn):
+    return pg_one(
+        """SELECT * FROM miniapp_operator_payouts
+           WHERE id=%s FOR UPDATE""",
+        (payout_id,),
+        conn=conn,
+    )
+
+
+def lock_model_payout_by_id_only(payout_id: str, conn):
+    return pg_one(
+        """SELECT * FROM miniapp_model_payouts
+           WHERE id=%s FOR UPDATE""",
+        (payout_id,),
+        conn=conn,
+    )
+
+
+def count_operator_paid_by_early_batch(batch_id: str) -> int:
+    row = pg_one(
+        """SELECT COUNT(*)::int AS c
+           FROM miniapp_operator_payouts
+           WHERE payload_json->>'early_batch_id' = %s
+             AND COALESCE(payload_json->>'status', 'pending') = 'paid'""",
+        (batch_id,),
+    )
+    return int((row or {}).get("c") or 0)
+
+
+def count_model_paid_by_early_batch(batch_id: str) -> int:
+    row = pg_one(
+        """SELECT COUNT(*)::int AS c
+           FROM miniapp_model_payouts
+           WHERE payload_json->>'early_batch_id' = %s
+             AND COALESCE(payload_json->>'status', 'pending') = 'paid'""",
+        (batch_id,),
+    )
+    return int((row or {}).get("c") or 0)
+
+
+def delete_operator_pending_by_early_batch(batch_id: str, conn=None):
+    return pg_fetch(
+        """DELETE FROM miniapp_operator_payouts
+           WHERE payload_json->>'early_batch_id' = %s
+             AND COALESCE(payload_json->>'status', 'pending') = 'pending'
+           RETURNING id""",
+        (batch_id,),
+        conn=conn,
+    )
+
+
+def delete_model_pending_by_early_batch(batch_id: str, conn=None):
+    return pg_fetch(
+        """DELETE FROM miniapp_model_payouts
+           WHERE payload_json->>'early_batch_id' = %s
+             AND COALESCE(payload_json->>'status', 'pending') = 'pending'
+           RETURNING id""",
+        (batch_id,),
         conn=conn,
     )

@@ -13,8 +13,216 @@ async function loadTeamDashboard(force=false){
   return d;
 }
 
+async function _afterTeamRosterSave(res){
+  const rc = res && res.roster_changes ? res.roster_changes : {};
+  const added = Number(rc.added || 0);
+  const removed = Number(rc.removed || 0);
+  if(added + removed > 0){
+    if(typeof loadTeamRosterEvents === "function") await loadTeamRosterEvents(true);
+    toast(`Состав обновлён. Журнал команд → Состав: +${added}${removed?`, −${removed}`:""}`);
+    return;
+  }
+  toast("Сохранено ✓");
+}
+
+function canViewTeamJournal(){
+  const d = getLoadedTeamDashboard();
+  return !!(d.is_owner || d.can_edit_all_teams || d.can_view_all_teams || String(d.role || "") === "owner");
+}
+
+async function loadTeamArchive(force=false){
+  if(!canViewTeamJournal()) return [];
+  if(!force && Array.isArray(S.teamArchive)) return S.teamArchive;
+  const r = await TeamApi.listTeamArchive();
+  const d = await r.json().catch(()=>({}));
+  if(!r.ok || !d.ok) return [];
+  S.teamArchive = d.items || [];
+  return S.teamArchive;
+}
+
+async function loadTeamRosterEvents(force=false){
+  if(!canViewTeamJournal()) return [];
+  if(!force && Array.isArray(S.teamRosterEvents)) return S.teamRosterEvents;
+  const r = await TeamApi.listTeamRosterEvents();
+  const d = await r.json().catch(()=>({}));
+  if(!r.ok || !d.ok) return [];
+  S.teamRosterEvents = d.items || [];
+  return S.teamRosterEvents;
+}
+
+function _ensureTeamRosterJournalFilters(){
+  const J = window.JournalFilterSheets;
+  if(!J) return null;
+  if(!S.teamRosterJournalFilters) S.teamRosterJournalFilters = J.createJournalFilterState();
+  return S.teamRosterJournalFilters;
+}
+
+function _resetTeamRosterJournalFilters(){
+  const J = window.JournalFilterSheets;
+  if(J){
+    J.closeJournalFilterPopover();
+    S.teamRosterJournalFilters = J.createJournalFilterState();
+  }
+  const bar = document.getElementById("team-roster-filter-bar");
+  if(bar) bar.innerHTML = _teamRosterJournalFilterBarHtml();
+  const el = document.getElementById("team-archive-list");
+  if(el && S.teamJournalTab === "roster") _paintTeamRosterJournalList(el);
+}
+
+function _applyTeamRosterJournalFilters(draft){
+  S.teamRosterJournalFilters = draft;
+  const bar = document.getElementById("team-roster-filter-bar");
+  if(bar) bar.innerHTML = _teamRosterJournalFilterBarHtml();
+  const el = document.getElementById("team-archive-list");
+  if(el && S.teamJournalTab === "roster") _paintTeamRosterJournalList(el);
+}
+
+function _paintTeamRosterJournalList(el){
+  const J = window.JournalFilterSheets;
+  const raw = (S.teamRosterEvents || []).slice();
+  const items = J
+    ? J.applyJournalFilters(raw, _ensureTeamRosterJournalFilters(), {
+        typeOf: (e) => String(e.event_type || ""),
+        modelOf: (e) => String(e.team_id || ""),
+        operatorOf: (e) => String(e.operator_id || ""),
+      })
+    : raw;
+  el.innerHTML = items.length
+    ? items.map(renderTeamRosterEventCard).join("")
+    : `<div class="empty"><div class="empty-icon">📭</div><div>Пока нет событий состава</div><div style="font-size:11px;color:var(--hint);margin-top:8px;line-height:1.4">События появляются после изменения состава уже созданной команды (добавление или исключение оператора).</div></div>`;
+}
+
+function showTeamRosterJournalFilterSheet(dimension, anchorBtn){
+  const J = window.JournalFilterSheets;
+  if(!J || !anchorBtn) return;
+  const state = _ensureTeamRosterJournalFilters();
+  const d = getLoadedTeamDashboard();
+  const teamItems = (d.teams || []).map((t)=>[String(t.id), ownerTeamNameV2(t)]);
+  const opItems = [...new Map((S.teamRosterEvents || []).map((e)=>[String(e.operator_id), String(e.operator_name || "Оператор")])).entries()];
+  if(dimension === "type"){
+    J.showJournalFilterPopover("type", {
+      title: "Тип события",
+      items: [["member_added", "Добавлен"], ["member_removed", "Исключён"]],
+    }, state, _applyTeamRosterJournalFilters, anchorBtn);
+    return;
+  }
+  if(dimension === "model"){
+    J.showJournalFilterPopover("model", { title: "Команда", items: teamItems }, state, _applyTeamRosterJournalFilters, anchorBtn);
+    return;
+  }
+  if(dimension === "operator"){
+    J.showJournalFilterPopover("operator", { title: "Оператор", items: opItems }, state, _applyTeamRosterJournalFilters, anchorBtn);
+  }
+}
+
+function _teamRosterJournalFilterBarHtml(){
+  const J = window.JournalFilterSheets;
+  if(!J) return "";
+  const d = getLoadedTeamDashboard();
+  const teamMap = Object.fromEntries((d.teams || []).map((t)=>[String(t.id), ownerTeamNameV2(t)]));
+  const opMap = Object.fromEntries([...new Map((S.teamRosterEvents || []).map((e)=>[String(e.operator_id), String(e.operator_name || "Оператор")])).entries()]);
+  return J.renderFilterBar(_ensureTeamRosterJournalFilters(), [
+    { id: "type", all: "Все типы", map: { member_added: "Добавлен", member_removed: "Исключён" } },
+    { id: "model", all: "Все команды", map: teamMap },
+    { id: "operator", all: "Все операторы", map: opMap },
+  ], {
+    open: (dim) => `showTeamRosterJournalFilterSheet('${dim.id}', this)`,
+    reset: "_resetTeamRosterJournalFilters()",
+  });
+}
+
 function getLoadedTeamDashboard(){
-  return S.teamDashboard || {teams:[], operators:[], is_owner:false, role:"operator", period:{}, agency_name:"OFBOT"};
+  return S.teamDashboard || {teams:[], operators:[], is_owner:false, role:"operator", period:{}, agency_name:"OFBOT", free_operators_count:0, free_operators:[]};
+}
+
+function sortOperatorsForTeamPicker(list, teamId){
+  const tid = String(teamId || "");
+  return [...(list || [])].sort((a,b)=>{
+    const aFree = !a.current_team_id;
+    const bFree = !b.current_team_id;
+    if(aFree !== bFree) return aFree ? -1 : 1;
+    const aOwn = String(a.current_team_id || "") === tid;
+    const bOwn = String(b.current_team_id || "") === tid;
+    if(aOwn !== bOwn) return aOwn ? -1 : 1;
+    const aBusy = !!a.current_team_id && !aOwn;
+    const bBusy = !!b.current_team_id && !bOwn;
+    if(aBusy !== bBusy) return aBusy ? 1 : -1;
+    return String(a.name || "").localeCompare(String(b.name || ""), "ru");
+  });
+}
+
+function uiChipBtn(label, onclick, variant="ghost"){
+  const mod = variant && variant !== "ghost" ? ` ui-chip-btn--${variant}` : "";
+  return `<button type="button" class="ui-chip-btn${mod}" onclick="${onclick}">${label}</button>`;
+}
+
+function renderTeamsToolbarV3({ archiveCount=0, rosterCount=0, freeCount=0, canCreate=false, showJournal=true }={}){
+  const freeBtn = freeCount > 0
+    ? uiChipBtn(`Свободные ${freeCount}`, "showFreeOperatorsSheet()", "rose")
+    : "";
+  const createBtn = canCreate
+    ? uiChipBtn("+ Создать", "showOwnerTeamSheetV2()", "blue")
+    : "";
+  const journalTotal = (archiveCount || 0) + (rosterCount || 0);
+  const journalBtn = showJournal && canViewTeamJournal()
+    ? uiChipBtn(`Журнал${journalTotal ? ` (${journalTotal})` : ""}`, "showTeamArchiveSheet()")
+    : "";
+  return `<div class="between teams-toolbar" style="margin:10px 2px 6px;align-items:center;gap:6px">
+    <div class="ct" style="margin:0;font-size:12px;letter-spacing:.3px">Успеваемость команд</div>
+    <div class="row teams-toolbar-actions" style="gap:6px;flex-wrap:wrap;justify-content:flex-end">
+      ${freeBtn}
+      ${journalBtn}
+      ${createBtn}
+    </div>
+  </div>`;
+}
+
+function showOnlineOperatorsSheet(){
+  const sessions = SHIFT_ACTIVE_SESSIONS || [];
+  const byTg = new Map((OPS||[]).map(o=>[String(o.tg), o]));
+  const rows = sessions.map(s=>{
+    const tg = parseInt(s.telegram_id||0) || 0;
+    const op = byTg.get(String(tg)) || OPS.find(o=>String(o._uuid)===String(s.operator_id||""));
+    return { op, session: s };
+  }).filter(x=>x.op);
+  const list = rows.length
+    ? rows.map(({op, session}) => `<div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.06)">
+        ${ava(op.name, op.color || "#2563eb", 28)}
+        <div style="flex:1;min-width:0">
+          <div style="font-size:13px;font-weight:800">${escapeHtml(op.name || "Оператор")}</div>
+          <div style="font-size:11px;color:var(--hint);margin-top:2px">${session.started_at?`с ${fmtDT(session.started_at)}`:(op.username ? "@"+escapeHtml(op.username) : "на смене")}</div>
+        </div>
+        <span class="online-dot"></span>
+        <span style="font-size:11px;color:var(--green);font-weight:700">онлайн</span>
+      </div>`).join("")
+    : `<div style="padding:16px 0;text-align:center;color:var(--hint);font-size:13px">Сейчас никто не на смене</div>`;
+  openJournalSubpage("online-operators", () => `<div class="journal-shell">
+    <div class="journal-header"><div style="font-size:14px;font-weight:900">Операторы на смене (${rows.length})</div></div>
+    <div class="journal-list">${list}</div>
+  </div>`);
+}
+
+function showFreeOperatorsSheet(){
+  const d = getLoadedTeamDashboard();
+  const rows = (d.free_operators || []);
+  const list = rows.length
+    ? rows.map(o=>`<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.06)">
+        <div style="min-width:0">
+          <div style="font-size:13px;font-weight:800">${escapeHtml(o.name || "Оператор")}</div>
+          <div style="font-size:11px;color:var(--hint);margin-top:2px">${o.username ? "@"+escapeHtml(String(o.username).replace(/^@/,"")) : "без username"}</div>
+        </div>
+        <span class="badge orange">свободен</span>
+      </div>`).join("")
+    : `<div style="padding:16px 0;text-align:center;color:var(--hint);font-size:13px">Все операторы распределены по командам</div>`;
+  openJournalSubpage("free-operators", () => `<div class="journal-shell">
+    <div class="journal-header">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <div style="font-size:14px;font-weight:900">Свободные операторы</div>
+      </div>
+      <div style="font-size:11px;color:var(--hint);margin-top:6px">Добавьте их в команду через «Создать» или редактирование состава.</div>
+    </div>
+    <div class="journal-list">${list}</div>
+  </div>`);
 }
 
 function isTeamOwnerView(){
@@ -32,10 +240,27 @@ function canEditTeam(team){
   return (d.editable_team_ids || []).map(String).includes(String(team?.id || ""));
 }
 
+function resolveTeamleadSelectedTeamId(editableIds){
+  const editable = (editableIds || []).map(String);
+  const preferred = String(S.ownerSelectedTeamId || "");
+  if(preferred && editable.includes(preferred)) return preferred;
+  return editable[0] || "";
+}
+
+function selectTeamleadTeamV2(teamId){
+  S.ownerSelectedTeamId = teamId;
+  renderTeamleadStatsPage();
+}
+
 function teamOps(team){ return team?.members || []; }
 function teamDone(team){ return Number(team?.metrics?.total_amount || 0); }
 function teamGoalAmount(team){ return Number(team?.goal?.goal_amount || 0); }
-function teamKpiGoal(team){ return Number(team?.goal?.kpi_goal || 0); }
+function teamKpiGoal(team){
+  const members = teamOps(team);
+  const sumFromMembers = members.reduce((s,m)=>s+Number(m?.target_kpi || m?.kpi_target_total || 0),0);
+  if(sumFromMembers > 0) return sumFromMembers;
+  return Number(team?.goal?.kpi_goal || 0);
+}
 function teamPct(team){ return Math.round(teamDone(team) / Math.max(1, teamGoalAmount(team)) * 100); }
 function teamLead(team){ return team?.teamlead || null; }
 function teamMemberDone(op){ return Number(op?.metrics?.standard_amount || 0) + Number(op?.metrics?.alt_amount || 0); }
@@ -50,7 +275,7 @@ function teamStatus(team){
   return {label:"идет по плану", cls:"blue", color:"var(--blue)"};
 }
 function teamInitial(team){ return (team?.avatar || team?.name || "T").slice(0,2).toUpperCase(); }
-function teamGoalDaysLeft(){ return "3 дн. осталось"; }
+function teamGoalDaysLeft(team){ return teamGoalPeriodLabel(team); }
 function teamDashboardTotals(teams){
   const standard = teams.reduce((s,t)=>s+Number(t.metrics?.standard_amount||0),0);
   const alt = teams.reduce((s,t)=>s+Number(t.metrics?.alt_amount||0),0);
@@ -60,143 +285,84 @@ function teamDashboardTotals(teams){
   return {standard, alt, done: standard + alt, goal, kpi, kpiGoal, pct: Math.round((standard + alt) / Math.max(1, goal) * 100)};
 }
 
-function stage4StateKey(scope, teamId, period){
-  return `${scope || "agency"}:${teamId || "all"}:${period || "day"}`;
+function renderInsightBannersForStats(mountId, page, teamId){
+  const el = (typeof findInsightBannerMount === "function" ? findInsightBannerMount(mountId) : null) || document.getElementById(mountId);
+  if(!el || typeof renderInsightBanners !== "function") return;
+  renderInsightBanners(el, { page, teamId, mountId });
 }
 
-async function loadStage4Insights(scope, teamId, period){
-  const key = stage4StateKey(scope, teamId, period);
-  S.stage4Insights = S.stage4Insights || {};
-  const cached = S.stage4Insights[key];
-  if(cached && (Date.now() - Number(cached.ts || 0)) < 30000) return cached;
-  const [lRes, aRes, rRes, sRes] = await Promise.all([
-    TeamApi.leaderboard(period || "day", scope, teamId),
-    TeamApi.activityFeed(teamId, 25),
-    TeamApi.riskSummary(teamId),
-    TeamApi.stage4Analytics(period || "day"),
-  ]);
-  const [l, a, r, s4] = await Promise.all([
-    lRes.json().catch(()=>({ok:false})),
-    aRes.json().catch(()=>({ok:false})),
-    rRes.json().catch(()=>({ok:false})),
-    sRes.json().catch(()=>({ok:false})),
-  ]);
-  const data = {
-    ts: Date.now(),
-    leaderboard: l.ok ? (l.items || []) : [],
-    activity: a.ok ? (a.items || []) : [],
-    risk: r.ok ? (r.items || []) : [],
-    analytics: s4.ok ? s4 : {},
-  };
-  S.stage4Insights[key] = data;
-  return data;
-}
-
-function stage4EventText(item){
-  const t = String(item.event_type || "");
-  const op = item.operator_name || "Оператор";
-  const team = item.team_name || "команда";
-  const amt = Number(item.amount || 0);
-  if(t === "big_sale_1000_plus") return `${op} (${team}) внес ${fmtA(amt)} — крупный чек`;
-  if(t === "big_sale_600_plus") return `${op} (${team}) внес ${fmtA(amt)} — чек 600+`;
-  if(t === "big_sale_500_plus") return `${op} (${team}) внес ${fmtA(amt)} — чек 500+`;
-  if(t === "kpi_goal_hit") return `${op} (${team}) закрыл KPI`;
-  if(t === "kpi_day_3_plus") return `${op} (${team}) сделал 3+ KPI за день`;
-  if(t === "team_goal_hit") return `${team} закрыла цель команды`;
-  if(t === "agency_goal_hit") return `${team} внесла вклад в цель агентства`;
-  if(t === "income_approved") return `${op} (${team}) внес ${fmtA(amt)}`;
-  return `${op} (${team}) — достижение`;
-}
-
-function stage4RenderLeaderboard(items){
-  if(!items.length) return `<div class="small muted">Пока нет данных за день.</div>`;
-  return items.slice(0,5).map((x, idx)=>`<div style="display:flex;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.06)">
-    <div style="font-size:12px"><b>${x.rank || (idx+1)}.</b> ${x.name || "—"}<div class="mini muted">до след. места: ${fmtA(x.gap_to_next_rank || 0)} • до топ-3: ${fmtA(x.gap_to_top3 || 0)}</div></div>
-    <div style="font-size:12px;color:var(--blue);font-weight:800">${fmtA(x.amount || 0)}</div>
-  </div>`).join("");
-}
-
-function stage4RenderRisk(items){
-  if(!items.length) return `<div class="small muted">Рисков не найдено.</div>`;
-  return items.slice(0,4).map((x)=>`<div style="padding:6px 0;border-bottom:1px solid rgba(255,255,255,.06);font-size:12px">
-    <span style="color:${x.severity==='red'?'#f87171':'#f59e0b'};font-weight:800">${x.operator_name || "Оператор"}:</span>
-    <span>${(x.flags||[]).map(f=>f.title).filter(Boolean).join(", ") || "внимание"}</span>
-  </div>`).join("");
-}
-
-function stage4RenderActivity(items){
-  if(!items.length) return `<div class="small muted">Событий пока нет.</div>`;
-  return `<div style="display:flex;flex-direction:column;gap:6px">${items.slice(0,10).map((x)=>`<div style="font-size:12px;line-height:1.35;color:#cbd5e1"><span style="color:#60a5fa;font-weight:700">•</span> ${stage4EventText(x)}</div>`).join("")}</div>`;
-}
-
-function stage4RenderAdvancedAnalytics(data){
-  const analytics = data.analytics || {};
-  const heatmap = analytics.heatmap || [];
-  const ops = analytics.operators || [];
-  const mvp = analytics.mvp || null;
-  const bestHour = heatmap.slice().sort((a,b)=>Number(b.amount_total||0)-Number(a.amount_total||0))[0];
-  const bestEfficiency = ops.slice().filter(x=>x.efficiency_per_hour!=null).sort((a,b)=>Number(b.efficiency_per_hour||0)-Number(a.efficiency_per_hour||0))[0];
-  const growing = ops.filter(x=>x.momentum==="growing").slice(0,3);
-  const streak = ops.slice().sort((a,b)=>Number(b.streak?.current_kpi_streak||0)-Number(a.streak?.current_kpi_streak||0))[0];
-  return `<div class="card">
-    <div class="ct">Расширенная аналитика</div>
-    <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
-      <div class="metric-tile"><div class="mini muted">MVP</div><div style="font-weight:900">${mvp ? escapeHtml(mvp.operator_name || "Оператор") : "—"}</div><div class="mini muted">${mvp ? fmtA(mvp.amount_total || 0) : ""}</div></div>
-      <div class="metric-tile"><div class="mini muted">Лучший час</div><div style="font-weight:900">${bestHour ? `${String(bestHour.hour).padStart(2,"0")}:00` : "—"}</div><div class="mini muted">${bestHour ? fmtA(bestHour.amount_total || 0) : ""}</div></div>
-      <div class="metric-tile"><div class="mini muted">Эффективность</div><div style="font-weight:900">${bestEfficiency ? escapeHtml(bestEfficiency.operator_name || "Оператор") : "—"}</div><div class="mini muted">${bestEfficiency ? `${fmtA(bestEfficiency.efficiency_per_hour || 0)}/ч` : ""}</div></div>
-      <div class="metric-tile"><div class="mini muted">Серия KPI</div><div style="font-weight:900">${streak ? escapeHtml(streak.operator_name || "Оператор") : "—"}</div><div class="mini muted">${streak ? `${streak.streak?.current_kpi_streak || 0} дней` : ""}</div></div>
-    </div>
-    <div style="margin-top:10px;font-size:12px;line-height:1.45;color:#cbd5e1">
-      ${growing.length ? growing.map(x=>`<div><span style="color:#4ade80;font-weight:900">Разгон:</span> ${escapeHtml(x.operator_name || "Оператор")} ${x.growth_pct==null?"":`+${x.growth_pct}%`}</div>`).join("") : `<span class="muted">Динамика появится после накопления данных.</span>`}
-    </div>
-  </div>`;
-}
-
-async function renderStage4Panels(targetId, scope, teamId){
-  const el = document.getElementById(targetId);
-  if(!el) return;
-  S.stage4Period = S.stage4Period || "day";
-  el.innerHTML = `<div class="card"><div class="small muted">Загрузка аналитики...</div></div>`;
-  try{
-    const data = await loadStage4Insights(scope, teamId, S.stage4Period);
-    el.innerHTML = `
-      <div class="card">
-        <div class="between" style="margin-bottom:8px">
-          <div class="ct" style="margin:0">Лидерборд</div>
-          <div class="row" style="gap:6px">
-            <button class="btn dark" style="width:auto;padding:4px 8px;font-size:10px;${S.stage4Period==='day'?'border-color:rgba(96,165,250,.45);color:#93c5fd;':''}" onclick="S.stage4Period='day';renderStage4Panels('${targetId}','${scope}','${teamId || ""}')">День</button>
-            <button class="btn dark" style="width:auto;padding:4px 8px;font-size:10px;${S.stage4Period==='week'?'border-color:rgba(96,165,250,.45);color:#93c5fd;':''}" onclick="S.stage4Period='week';renderStage4Panels('${targetId}','${scope}','${teamId || ""}')">Неделя</button>
-            <button class="btn dark" style="width:auto;padding:4px 8px;font-size:10px;${S.stage4Period==='month'?'border-color:rgba(96,165,250,.45);color:#93c5fd;':''}" onclick="S.stage4Period='month';renderStage4Panels('${targetId}','${scope}','${teamId || ""}')">Месяц</button>
-          </div>
-        </div>
-        ${stage4RenderLeaderboard(data.leaderboard)}
-      </div>
-      <div class="card"><div class="ct">Risk zone</div>${stage4RenderRisk(data.risk)}</div>
-      <div class="card"><div class="ct">Лента достижений</div>${stage4RenderActivity(data.activity)}</div>
-      ${stage4RenderAdvancedAnalytics(data)}`;
-  }catch(_e){
-    el.innerHTML = `<div class="card"><div class="small muted">Не удалось загрузить аналитические блоки.</div></div>`;
-  }
-}
-
-async function renderAdminStage4Panels(){
-  let scope = "agency";
+async function renderAdminInsightBanners(){
+  let page = "agency";
   let teamId = null;
   try{
     const d = await loadTeamDashboard(false);
     const editable = (d.editable_team_ids || []).map(String);
     if(!isTeamOwnerView() && editable.length){
-      scope = "team";
-      teamId = editable[0];
+      page = "team";
+      teamId = resolveTeamleadSelectedTeamId(editable);
     }
   }catch(_e){}
-  renderStage4Panels("stage4-admin-panels", scope, teamId);
+  renderInsightBannersForStats("insight-banners-admin", page, teamId);
 }
 
 
 function ownerTeamNameV2(team){ return String(team?.name || "Команда"); }
 function ownerTeamColorV2(team){ return String(team?.color || "#60a5fa"); }
 function ownerTeamIconV2(team){ return String(team?.avatar || team?.icon || ownerTeamNameV2(team).slice(0,2) || "T").slice(0,2).toUpperCase(); }
+function teamPhotoUrl(team){ return String(team?.photo_url || "").trim(); }
+function teamAvatarInner(teamOrDraft){
+  const photo = String(teamOrDraft?.photo_url || teamOrDraft?.photoUrl || "").trim();
+  const icon = String(teamOrDraft?.avatar || teamOrDraft?.icon || "").trim();
+  if(photo) return `<img src="${photo.replace(/"/g,"&quot;")}" alt="" style="width:100%;height:100%;border-radius:inherit;object-fit:cover" />`;
+  if(icon) return icon;
+  return ownerTeamIconV2(teamOrDraft);
+}
+function teamAvatarHtml(team, size){
+  const sz = Number(size) || 36;
+  const inner = teamAvatarInner(team);
+  const isImg = String(inner).startsWith("<img");
+  const style = isImg
+    ? `width:${sz}px;height:${sz}px;overflow:hidden;padding:0;border-radius:12px`
+    : `width:${sz}px;height:${sz}px;font-size:${Math.round(sz * 0.42)}px`;
+  return `<div class="avatar team-avatar" style="${style}">${inner}</div>`;
+}
+function renderMemberKpiSnippetHtml(member, team){
+  if(memberHasAssignedKpi(member)){
+    const goalInfo = getGoalPeriodInfoFromDates(team?.goal?.date_from, team?.goal?.date_to);
+    const pack = buildKpiRowsForMember(member, null, goalInfo);
+    return `<div class="td2-member-kpi">KPI ${pack.totalDone}/${pack.totalTarget}</div>`;
+  }
+  const btn = canEditTeam(team)
+    ? `<button class="btn dark td2-kpi-assign" onclick="event.stopPropagation();showOwnerTeamGoalSheetV2('${team.id}')">Задать</button>`
+    : "";
+  return `<div class="td2-member-kpi muted">KPI цели не заданы ${btn}</div>`;
+}
+function renderOwnerTeamPeriodChartCard(){
+  return `<div class="card" style="margin-bottom:10px">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+      <div class="ct" style="margin-bottom:0;text-transform:uppercase;font-size:11px;color:var(--hint);letter-spacing:.4px">По дням</div>
+      <div class="badge blue">${ownerTeamPeriodV2()}</div>
+    </div>
+    <div style="position:relative;height:150px;width:100%;overflow:hidden"><canvas id="team-period-chart"></canvas></div>
+  </div>`;
+}
+function drawOwnerTeamPeriodChart(team){
+  drawGoalPeriodBarChart("team-period-chart", buildTeamGoalPeriodDailySeries(team), teamDone(team));
+}
+function pickOwnerTeamPhotoV2(){ document.getElementById("owner-team-photo-input")?.click(); }
+async function onOwnerTeamPhotoPickedV2(ev){
+  const file = ev?.target?.files?.[0];
+  ev.target.value = "";
+  if(!file) return;
+  if(!String(file.type || "").startsWith("image/")){ toast("Выберите файл изображения"); return; }
+  try{
+    const dataUrl = await compressImageFileToDataUrl(file);
+    S.ownerTeamDraftV3.photoUrl = dataUrl;
+    renderOwnerTeamSheetV2();
+  }catch(_e){
+    toast("Не удалось обработать фото");
+  }
+}
 function ownerTeamLeadNameV2(team){ return teamLead(team)?.name || "не назначен"; }
 function ownerTeamMemberTargetV2(op){ return Number(op?.target_amount || 0); }
 function ownerTeamMemberDoneV2(op){ return Number(op?.metrics?.standard_amount || 0) + Number(op?.metrics?.alt_amount || 0); }
@@ -210,47 +376,246 @@ function ownerTeamPeriodV2(){
   const p = getLoadedTeamDashboard().period || {};
   return p.date_from && p.date_to ? `${String(p.date_from).slice(5)} - ${String(p.date_to).slice(5)}` : teamPeriodLabel();
 }
+function teamGoalPeriodLabel(team){
+  const from = String(team?.goal?.date_from || "");
+  const to = String(team?.goal?.date_to || "");
+  if(!from || !to) return "период не задан";
+  const toDate = new Date(`${to}T00:00:00`);
+  if(Number.isNaN(toDate.getTime())) return `${from.slice(5)} - ${to.slice(5)}`;
+  const today = new Date();
+  today.setHours(0,0,0,0);
+  const diff = Math.ceil((toDate.getTime() - today.getTime()) / 86400000);
+  if(diff < 0) return `срок истек (${Math.abs(diff)} дн. назад)`;
+  if(diff === 0) return "последний день";
+  return `${diff} дн. осталось`;
+}
+function teamOperatorsCountLabel(count){
+  const n = Math.max(0, Number(count) || 0);
+  const mod10 = n % 10;
+  const mod100 = n % 100;
+  let word = "операторов";
+  if(mod100 < 11 || mod100 > 14){
+    if(mod10 === 1) word = "оператор";
+    else if(mod10 >= 2 && mod10 <= 4) word = "оператора";
+  }
+  return `${n} ${word}`;
+}
+function teamOperatorsCountBadge(count){
+  return `<span class="team-ops-count-badge">${teamOperatorsCountLabel(count)}</span>`;
+}
+
+function renderGoalProgressBlock(leftLabel, rightLabel, pct){
+  const p=Math.min(100, Math.max(0, Number(pct||0)));
+  return `<div class="goal-v3-progress-wrap">
+    <div class="goal-v3-progress-labels">
+      <span class="goal-v3-earned">${leftLabel}</span>
+      <span class="goal-v3-left">${rightLabel}</span>
+    </div>
+    <div class="goal-v3-progress"><div style="width:${p}%"></div></div>
+  </div>`;
+}
+
+function renderPeriodStatsStrip(data){
+  const d=data||{};
+  const bestNote=d.bestDate ? `<div class="td2-chip-note">${d.bestDate}</div>` : "";
+  const worstNote=d.worstDate ? `<div class="td2-chip-note">${d.worstDate}</div>` : "";
+  return `<div class="td2-metrics td2-metrics--compact period-stats-strip">
+    <div class="td2-chip"><div class="td2-chip-label">ср. / день</div><div class="td2-chip-val">${fmtA(d.avg||0)}</div></div>
+    <div class="td2-chip"><div class="td2-chip-label">лучший</div><div class="td2-chip-val green">${fmtA(d.best||0)}</div>${bestNote}</div>
+    <div class="td2-chip"><div class="td2-chip-label">худший</div><div class="td2-chip-val red">${fmtA(d.worst||0)}</div>${worstNote}</div>
+  </div>`;
+}
+
+function renderTeamGoalCardV3(team, opts){
+  const o=opts||{};
+  const color=ownerTeamColorV2(team), ops=teamOps(team), done=teamDone(team), goal=teamGoalAmount(team), pct=teamPct(team), left=Math.max(0,goal-done);
+  const canEditGoal=o.canEdit!==false && canEditTeam(team);
+  const goalEditButton=canEditGoal && o.showEdit!==false ? uiChipBtn("Изм.", `showOwnerTeamGoalSheetV2('${team.id}')`) : "";
+  const closeState=teamGoalCanClose(team);
+  const closeLabel=closeState.reached ? "Закрыть" : "Закрыть";
+  const closeTitle=closeState.reached ? "Закрыть цель" : "Закрыть по сроку";
+  const goalCloseButton=canEditGoal && o.showClose!==false
+    ? `<button type="button" class="ui-chip-btn ui-chip-btn--rose" onclick="closeTeamGoal('${team.id}')" ${closeState.canClose ? "" : "disabled"} title="${closeTitle}">${closeLabel}</button>`
+    : "";
+  const headExtra=o.headExtra || "";
+  const warnLine=o.hideWarn ? "" : `<div class="goal-v3-warn">Отставание от плана: ${Math.max(0,100-pct)}%</div>`;
+  const metricsGrid=o.hideMetrics ? "" : `<div class="team-grid"><div><span>OnlyFans</span><b>${fmtA(team.metrics?.standard_amount||0)}</b></div><div><span>Crypto</span><b>${fmtA(team.metrics?.alt_amount||0)}</b></div><div><span>KPI</span><b>${team.metrics?.kpi_count||0} <span class="muted small">/ ${teamKpiGoal(team)}</span></b></div></div>`;
+  return `<div class="goal-card-v3 team" style="--team-color:${color};--pct:${Math.min(100,pct)}">
+    <div class="goal-v3-head">
+      <div class="goal-v3-head-main">${teamAvatarHtml(team, 32)}<div class="goal-v3-head-text"><div class="goal-v3-title">${ownerTeamNameV2(team)}</div>${teamOperatorsCountBadge(ops.length)}</div></div>
+      <div class="goal-v3-actions">${headExtra}<div class="goal-v3-period">${teamGoalPeriodLabel(team)}</div>${goalEditButton}${goalCloseButton}</div>
+    </div>
+    <div class="goal-v3-body"><div><div class="goal-v3-label">Цель</div><div class="goal-v3-target">${fmtA(goal)}</div></div><div class="goal-v3-percent">${pct}%</div></div>
+    ${renderGoalProgressBlock(`Внесено ${fmtA(done)}`, `Осталось ${fmtA(left)}`, pct)}
+    ${warnLine}
+    ${metricsGrid}
+  </div>`;
+}
+
+function renderOperatorPersonalGoalV3(op, data){
+  const d=data||{};
+  const pct=Math.min(100, Math.max(0, Number(d.pct||0)));
+  const color=d.color||"var(--blue)";
+  const reached=!!d.reached;
+  return `<div class="goal-card-v3 personal-goal" style="--team-color:${color};--pct:${pct}">
+    <div class="goal-v3-head">
+      <div class="goal-v3-head-main"><div class="goal-v3-head-text"><div class="goal-v3-title">Моя цель</div></div></div>
+      <div class="goal-v3-period">${d.daysLeft != null ? `${d.daysLeft} дн. осталось` : ""}</div>
+    </div>
+    <div class="between agency-goal-stats">
+      <div class="row agency-goal-amounts">
+        <div><div class="goal-v3-label">Заработано</div><div class="agency-goal-earned" style="color:${reached?"var(--green)":"var(--blue)"}">${fmtA(d.earned||0)}</div></div>
+        <div class="agency-goal-divider"></div>
+        <div><div class="goal-v3-label">Цель</div><div class="goal-v3-target" style="color:${reached?"var(--green)":"var(--orange)"}">${fmtA(d.goal||0)}</div></div>
+      </div>
+      <div class="ring"><span>${pct}%</span></div>
+    </div>
+    ${renderGoalProgressBlock("Прогресс", `Осталось ${fmtA(Math.max(0,(d.goal||0)-(d.earned||0)))}`, pct)}
+    <div class="goal-v3-meta compact">
+      <span>В смену: ${d.shiftDaysLeft ? fmtA(d.dailyNeed||0) : "—"}</span>
+      <span>Смен: ${d.shiftDaysLeft||0}</span>
+    </div>
+  </div>`;
+}
+function teamGoalCanClose(team){
+  const goal = Number(teamGoalAmount(team) || 0);
+  const done = Number(teamDone(team) || 0);
+  const to = String(team?.goal?.date_to || "");
+  const toDate = new Date(`${to}T00:00:00`);
+  const today = new Date();
+  today.setHours(0,0,0,0);
+  const expired = !Number.isNaN(toDate.getTime()) && today > toDate;
+  const reached = goal > 0 && done >= goal;
+  return { canClose: reached || expired, reached, expired };
+}
+function agencyGoalPhotoUrl(){
+  return String((AGENCY_GOAL || {}).photo_url || "").trim();
+}
+function agencyGoalAvatarInner(){
+  const photo = agencyGoalPhotoUrl();
+  if(photo) return `<img src="${photo.replace(/"/g,"&quot;")}" alt="" style="width:100%;height:100%;border-radius:inherit;object-fit:cover" />`;
+  return "⚡";
+}
+function agencyGoalAvatarHtml(){
+  const inner = agencyGoalAvatarInner();
+  const isImg = String(inner).startsWith("<img");
+  const style = isImg
+    ? "width:44px;height:44px;overflow:hidden;padding:0;border-radius:12px"
+    : "width:44px;height:44px;font-size:18px";
+  return `<div class="agency-goal-avatar-wrap"><div class="avatar agency-goal-avatar" style="${style}">${inner}</div></div>`;
+}
+function agencyGoalEditPhotoPreviewHtml(photoUrl){
+  const photo = String(photoUrl || "").trim();
+  if(photo){
+    return `<img src="${photo.replace(/"/g,"&quot;")}" alt="" style="width:52px;height:52px;border-radius:12px;object-fit:cover">`;
+  }
+  return `<div class="avatar agency-goal-avatar" style="width:52px;height:52px;font-size:22px">⚡</div>`;
+}
+function pickAgencyGoalPhoto(){
+  if(!AGENCY_GOAL_CAN_EDIT){ toast("Нет доступа"); return; }
+  document.getElementById("agency-goal-edit-photo-input")?.click();
+}
+function refreshAgencyGoalEditPhotoUi(){
+  const preview = document.getElementById("agency-goal-edit-photo-preview");
+  const removeBtn = document.getElementById("agency-goal-edit-photo-remove");
+  const draftPhoto = String((S.agencyGoalEditDraft && S.agencyGoalEditDraft.photoUrl) || "");
+  if(preview && typeof agencyGoalEditPhotoPreviewHtml === "function"){
+    preview.innerHTML = agencyGoalEditPhotoPreviewHtml(draftPhoto);
+  }
+  if(removeBtn){
+    removeBtn.style.display = draftPhoto ? "" : "none";
+  }
+  if(!preview && typeof showAgencyGoalEditSheet === "function"){
+    showAgencyGoalEditSheet();
+  }
+}
+async function onAgencyGoalPhotoPicked(ev){
+  const file = ev?.target?.files?.[0];
+  ev.target.value = "";
+  if(!file) return;
+  if(!String(file.type || "").startsWith("image/")){ toast("Выберите файл изображения"); return; }
+  try{
+    const dataUrl = await compressImageFileToDataUrl(file);
+    if(!S.agencyGoalEditDraft) S.agencyGoalEditDraft = {};
+    S.agencyGoalEditDraft.photoUrl = dataUrl;
+    refreshAgencyGoalEditPhotoUi();
+    toast("Фото выбрано — нажмите «Сохранить»");
+  }catch(_e){
+    toast("Не удалось обработать фото");
+  }
+}
+function clearAgencyGoalEditPhoto(){
+  if(!S.agencyGoalEditDraft) S.agencyGoalEditDraft = {};
+  S.agencyGoalEditDraft.photoUrl = "";
+  refreshAgencyGoalEditPhotoUi();
+}
 function ownerAgencyGoalV3(){
   const g = AGENCY_GOAL || {};
+  const role = String(getLoadedTeamDashboard().role || "").toLowerCase();
   const goal = Number(g.goal_amount || 0);
   const total = Number(g.total || 0);
-  const pct = goal > 0 ? Math.round(total / goal * 100) : 0;
+  const pctRaw = goal > 0 ? Math.round(total / goal * 100) : 0;
+  const pct = Math.min(100, Math.max(0, pctRaw));
   const teams = (getLoadedTeamDashboard().teams || []);
+  const opCount = (getLoadedTeamDashboard().operators || []).length;
   const totals = {
     standard: Number(g.standard_amount || 0),
     alt: Number(g.alt_amount || 0),
     kpi: Number(g.kpi_count || 0),
-    kpiGoal: teamDashboardTotals(teams).kpiGoal,
   };
   const canEdit = !!AGENCY_GOAL_CAN_EDIT;
   const period = g.date_from && g.date_to ? `${fmtAgencyGoalDate(g.date_from)} - ${fmtAgencyGoalDate(g.date_to)}` : ownerTeamPeriodV2();
+  const done = goal > 0 && total >= goal;
+  const stateClass = done ? " agency-goal--done" : "";
   const canFix = !!g.can_fix;
   const finishLabel = g.reached ? "Завершить достигнутую цель" : "Завершить истекшую цель";
-  const finish = canEdit && canFix ? `<button class="btn green" onclick="fixAgencyGoal()" style="margin-top:10px">${finishLabel}</button>` : "";
-  return `<div class="card goal-card-v3 agency-goal">
-    <div class="goal-v3-head">
-      <div class="goal-v3-title">Цель агентства</div>
-      <div class="goal-v3-actions">
-        <div class="goal-v3-period">${period}</div>
-        ${canEdit ? `<button class="btn dark goal-v3-btn" onclick="showAgencyGoalHistorySheet()">История</button><button class="btn dark goal-v3-btn" onclick="showAgencyGoalEditSheet()">Изменить</button>` : ""}
+  const finish = canEdit && canFix
+    ? `<button type="button" class="ui-chip-btn ui-chip-btn--green ui-chip-btn--wide" onclick="fixAgencyGoal()">${finishLabel}</button>`
+    : "";
+  const headActions = canEdit
+    ? `${role === "teamlead" ? "" : uiChipBtn("История", "showAgencyGoalHistorySheet()")}${uiChipBtn("Изменить", "showAgencyGoalEditSheet()")}`
+    : "";
+  const statusBadge = done
+    ? `<span class="badge green">цель достигнута</span>`
+    : (goal > 0 && pctRaw < 100 ? `<span class="badge orange">−${Math.max(0, 100 - pctRaw)}%</span>` : "");
+  return `<div class="goal-card-v3 agency-goal agency-goal--hero${stateClass}" style="--pct:${pct};--team-color:var(--blue)">
+    <div class="between agency-goal-head agency-goal-hero-head">
+      <div class="row">
+        ${agencyGoalAvatarHtml()}
+        <div>
+          <div class="team-name">Цель агентства</div>
+          <div class="small muted">${period}</div>
+          <div class="small muted" style="margin-top:2px">Сегодня: ${new Date().toLocaleDateString("ru-RU",{weekday:"long", day:"numeric", month:"long", year:"numeric"})}</div>
+        </div>
       </div>
+      <div class="goal-v3-actions">${headActions}</div>
     </div>
-    <div class="goal-v3-body">
-      <div><div class="goal-v3-label">Цель</div><div class="goal-v3-target">${fmtA(goal)}</div></div>
-      <div class="goal-v3-percent">${pct}%</div>
+    <div class="between agency-goal-stats">
+      <div class="row agency-goal-amounts">
+        <div>
+          <div class="goal-v3-label">Внесено</div>
+          <div class="agency-goal-earned">${fmtA(total)}</div>
+        </div>
+        <div class="agency-goal-divider"></div>
+        <div>
+          <div class="goal-v3-label">Цель</div>
+          <div class="goal-v3-target agency-goal-target">${fmtA(goal)}</div>
+        </div>
+      </div>
+      <div class="ring"><span>${pctRaw}%</span></div>
     </div>
-    <div class="goal-v3-progress-wrap">
-      <div class="goal-v3-earned">Внесено ${fmtA(total)}</div>
-      <div class="goal-v3-left">Осталось ${fmtA(Math.max(0, goal-total))}</div>
-      <div class="goal-v3-progress"><div style="width:${Math.min(100, Math.max(0, pct))}%"></div></div>
+    ${renderGoalProgressBlock("Прогресс", `Осталось ${fmtA(Math.max(0, goal - total))}`, pct)}
+    <div class="goal-v3-meta"><span>${teams.length} команды · ${opCount} операторов</span>${statusBadge}</div>
+    <div class="team-grid agency-goal-grid">
+      <div><span>OnlyFans</span><b>${fmtA(totals.standard)}</b></div>
+      <div><span>Crypto</span><b>${fmtA(totals.alt)}</b></div>
+      <div><span>KPI</span><b>${totals.kpi}</b></div>
     </div>
-    <div class="goal-v3-meta"><span>${teams.length} команды · ${(getLoadedTeamDashboard().operators||[]).length} операторов</span><span></span></div>
-    <div class="metrics"><div class="metric"><div class="label">Стандарт</div><div class="value">${fmtA(totals.standard)}</div></div><div class="metric"><div class="label">Рекв. / Альт</div><div class="value">${fmtA(totals.alt)}</div></div><div class="metric"><div class="label">KPI</div><div class="value">${totals.kpi} <span class="muted small">/ ${totals.kpiGoal}</span></div></div></div>
     ${finish}
   </div>`;
 }
 function ownerTeamShellV3(body){
-  return `<div class="owner-team-mock"><div class="topbar"><div style="display:flex;align-items:center;gap:8px"><div class="title">${agencyNameLabel()}</div>${AGENCY_GOAL_CAN_EDIT ? `<button class="btn dark goal-v3-btn" onclick="showAgencySettingsSheet()" style="padding:5px 8px;color:#94a3b8">Изм.</button>` : ""}</div><div class="pill" style="background:rgba(34,197,94,.16);color:#4ade80;border:1px solid rgba(34,197,94,.32)">OWNER</div></div>${body}</div>`;
+  return `<div class="owner-team-mock"><div class="topbar"><div style="display:flex;align-items:center;gap:8px"><div class="title">${agencyNameLabel()}</div>${AGENCY_GOAL_CAN_EDIT ? uiChipBtn("Изм.", "showAgencySettingsSheet()") : ""}</div><div class="pill" style="background:rgba(34,197,94,.16);color:#4ade80;border:1px solid rgba(34,197,94,.32)">OWNER</div></div>${body}</div>`;
 }
 
 function teamleadTeamShellV3(body){
@@ -288,53 +653,198 @@ async function renderOwnerStatsPageV2(){
   el.innerHTML = ownerTeamShellV3(`<div class="card"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка команд...</div></div>`);
   try{
     await loadTeamDashboard(true);
+    await Promise.all([loadTeamArchive(true), loadTeamRosterEvents(true)]);
     renderOwnerStatsPageV2Loaded();
   }catch(e){
     el.innerHTML = ownerTeamShellV3(`<div class="card"><div style="font-size:14px;font-weight:800;color:var(--red)">Не удалось загрузить команды</div><div style="font-size:12px;color:var(--hint);margin-top:5px">${String(e.message||e)}</div><button class="btn" onclick="renderOwnerStatsPageV2()" style="margin-top:10px">Повторить</button></div>`);
   }
 }
 
+function renderTeamDetailSubpageContent(team){
+  const role=String((getLoadedTeamDashboard().role)||"");
+  const subpageOpts={ includeAgencyGoal:false };
+  if(role==="teamlead") return teamleadTeamShellV3(renderTeamleadSelectedTeamV2(team, subpageOpts));
+  return ownerTeamShellV3(renderOwnerSelectedTeamV2(team, subpageOpts));
+}
+function afterRenderTeamDetailSubpage(team){
+  renderInsightBannersForStats("insight-banners-team", "team", team.id);
+  setTimeout(()=>drawOwnerTeamPeriodChart(team), 50);
+}
+function openTeamDetailSubpage(teamId, opts){
+  const teams=(getLoadedTeamDashboard().teams||[]);
+  const team=teams.find(t=>String(t.id)===String(teamId));
+  if(!team) return;
+  S.ownerSelectedTeamId=team.id;
+  pushSubpage({
+    key:"team:"+team.id,
+    replace:!!(opts&&opts.replace),
+    render:()=>renderTeamDetailSubpageContent(team),
+    afterRender:()=>afterRenderTeamDetailSubpage(team),
+    onClose:()=>{ S.ownerSelectedTeamId=null; },
+  });
+}
 function renderOwnerStatsPageV2Loaded(){
   const el=document.getElementById("page-stats");
   const d=getLoadedTeamDashboard();
   const teams=d.teams || [];
-  const selectedId = S.ownerSelectedTeamId || "";
-  if(selectedId){
-    const team = teams.find(t=>String(t.id)===String(selectedId));
-    if(team){
-      el.innerHTML = ownerTeamShellV3(renderOwnerSelectedTeamV2(team));
-      renderStage4Panels("stage4-owner-team-panels", "team", team.id);
-      return;
-    }
-    S.ownerSelectedTeamId = null;
-  }
+  const archiveCount = Array.isArray(S.teamArchive) ? S.teamArchive.length : 0;
+  const rosterCount = Array.isArray(S.teamRosterEvents) ? S.teamRosterEvents.length : 0;
+  const freeCount = Number(d.free_operators_count || 0);
+  const teamsToolbar = renderTeamsToolbarV3({ archiveCount, rosterCount, freeCount, canCreate: true });
   el.innerHTML = ownerTeamShellV3(`${ownerAgencyGoalV3()}
-    <div class="between" style="margin:12px 2px 8px"><div class="ct" style="margin:0">Успеваемость команд</div><button class="btn" onclick="showOwnerTeamSheetV2()" style="width:auto;padding:8px 10px">+ Создать</button></div>
+    ${teamsToolbar}
     ${teams.map(renderOwnerTeamCardV2).join("") || `<div class="card"><div class="small muted">Команд пока нет</div></div>`}
-    <div id="stage4-owner-agency-panels"></div>`);
-  renderStage4Panels("stage4-owner-agency-panels", "agency", null);
+    <div id="insight-banners-agency" class="insight-banners-stack"></div>`);
+  renderInsightBannersForStats("insight-banners-agency", "agency", null);
+  const reopenId=S.ownerSelectedTeamId||"";
+  if(reopenId){
+    const reopenTeam=teams.find(t=>String(t.id)===String(reopenId));
+    if(reopenTeam) openTeamDetailSubpage(reopenTeam.id, { replace:true });
+    else S.ownerSelectedTeamId=null;
+  }
+}
+
+function renderTeamArchiveOperators(x){
+  const ops = Array.isArray(x.operators) ? x.operators : [];
+  if(!ops.length) return `<div style="margin-top:8px;font-size:10px;color:var(--hint)">Операторы: нет данных</div>`;
+  const chips = ops.map((o)=>{
+    const name = escapeHtml(o.name || "Оператор");
+    const role = String(o.role || "") === "teamlead" ? " · TL" : "";
+    return `<span style="font-size:10px;font-weight:700;color:var(--text);background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);padding:3px 8px;border-radius:999px">${name}${role}</span>`;
+  }).join("");
+  return `<div style="margin-top:8px">
+    <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:5px">Операторы на момент закрытия</div>
+    <div style="display:flex;flex-wrap:wrap;gap:5px">${chips}</div>
+  </div>`;
+}
+
+function renderTeamArchiveCardV2(x){
+  const avatar = String(x.team_avatar || x.team_name || "T").slice(0,2).toUpperCase();
+  const closed = String(x.closed_at || "").slice(0,10) || "—";
+  return `<div style="background:var(--sec);border-radius:14px;padding:11px 11px 12px;margin-bottom:9px;border:1px solid rgba(96,165,250,.18)">
+    <div style="display:flex;align-items:center;gap:9px;margin-bottom:8px">
+      <div style="width:34px;height:34px;border-radius:10px;background:${x.team_color || "#334155"};display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:900;color:#fff;flex:0 0 34px">${avatar}</div>
+      <div style="flex:1;min-width:0">
+        <div style="font-weight:800;font-size:13px;display:flex;align-items:center;gap:7px;flex-wrap:wrap">${escapeHtml(x.team_name || "Команда")}<span style="font-size:9px;font-weight:900;color:#f59e0b;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.24);padding:2px 7px;border-radius:999px">архив</span></div>
+        <div style="font-size:10px;color:var(--hint);margin-top:1px">Закрыта: ${closed} · срок жизни ${x.lifetime_days || 0} дн.</div>
+      </div>
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:7px">
+      <div style="background:rgba(255,255,255,.05);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">OnlyFans</div><div style="font-size:12px;font-weight:800;color:var(--blue)">${fmtA(x.standard_amount || 0)}</div></div>
+      <div style="background:rgba(255,255,255,.05);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">Crypto</div><div style="font-size:12px;font-weight:800;color:var(--text)">${fmtA(x.alt_amount || 0)}</div></div>
+      <div style="background:rgba(255,255,255,.05);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">KPI</div><div style="font-size:12px;font-weight:800;color:var(--text)">${x.kpi_count || 0}</div></div>
+      <div style="background:rgba(255,255,255,.05);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">Итого</div><div style="font-size:12px;font-weight:900;color:var(--green)">${fmtA(x.total_amount || 0)}</div></div>
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+      <div style="font-size:11px;color:var(--hint)">Цели: в срок ${x.goals_on_time || 0} · просрочено ${x.goals_expired || 0}</div>
+      <span style="font-size:10px;font-weight:800;color:#93c5fd;background:rgba(37,99,235,.12);border:1px solid rgba(37,99,235,.24);padding:4px 8px;border-radius:999px">Команда закрыта</span>
+    </div>
+    ${renderTeamArchiveOperators(x)}
+  </div>`;
+}
+
+function _sortedTeamArchiveItems(){
+  const items = Array.isArray(S.teamArchive) ? [...S.teamArchive] : [];
+  const sortBy = String(S.teamArchiveSortBy || "closed_at");
+  const dir = String(S.teamArchiveSortDir || "desc") === "asc" ? 1 : -1;
+  const byDate = (v)=>new Date(String(v || "")).getTime() || 0;
+  const byNum = (v)=>Number(v || 0);
+  const val = (x)=>{
+    if(sortBy === "total_amount") return byNum(x.total_amount);
+    if(sortBy === "lifetime_days") return byNum(x.lifetime_days);
+    return byDate(x.closed_at);
+  };
+  items.sort((a,b)=> (val(a)-val(b))*dir);
+  return items;
+}
+
+async function showTeamArchiveSheet(forceReload=true){
+  if(!canViewTeamJournal()){ toast("Нет доступа"); return; }
+  S.teamJournalTab = S.teamJournalTab || "roster";
+  S.teamArchiveSortBy = S.teamArchiveSortBy || "closed_at";
+  S.teamArchiveSortDir = S.teamArchiveSortDir || "desc";
+  openJournalSubpage("team-archive", () => `<div class="journal-shell">
+    <div class="journal-header">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+        <div style="font-size:14px;font-weight:900">Журнал команд</div>
+      </div>
+      <div style="display:flex;gap:6px;margin-bottom:8px">
+        <button onclick="S.teamJournalTab='roster';showTeamArchiveSheet(false)" style="flex:1;background:${S.teamJournalTab==='roster'?"rgba(37,99,235,.18)":"rgba(255,255,255,.05)"};border:1px solid ${S.teamJournalTab==='roster'?"rgba(37,99,235,.38)":"rgba(255,255,255,.09)"};color:${S.teamJournalTab==='roster'?"var(--blue)":"var(--text)"};font-size:11px;font-weight:800;padding:8px;border-radius:10px;cursor:pointer">Состав</button>
+        <button onclick="S.teamJournalTab='archive';showTeamArchiveSheet(false)" style="flex:1;background:${S.teamJournalTab==='archive'?"rgba(37,99,235,.18)":"rgba(255,255,255,.05)"};border:1px solid ${S.teamJournalTab==='archive'?"rgba(37,99,235,.38)":"rgba(255,255,255,.09)"};color:${S.teamJournalTab==='archive'?"var(--blue)":"var(--text)"};font-size:11px;font-weight:800;padding:8px;border-radius:10px;cursor:pointer">Архив</button>
+      </div>
+      <div id="team-journal-tab-tools"></div>
+    </div>
+    <div class="journal-list" id="team-archive-list"><div style="font-size:12px;color:var(--hint);padding:12px 4px">Загрузка...</div></div>
+  </div>`);
+  await Promise.all([loadTeamRosterEvents(!!forceReload), loadTeamArchive(!!forceReload)]);
+  renderTeamArchiveSheetBody();
+}
+
+function renderTeamRosterEventCard(ev){
+  const isRemoved = ev.event_type === "member_removed";
+  const color = isRemoved ? "var(--red)" : "var(--green)";
+  const badge = isRemoved ? "исключён" : "добавлен";
+  return `<div style="background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.1);border-left:3px solid ${ev.team_color||"#2563eb"};border-radius:12px;padding:10px 11px;margin-bottom:8px">
+    <div style="font-size:12px;font-weight:900;line-height:1.35">${escapeHtml(ev.title || "")}</div>
+    ${ev.subtitle ? `<div style="font-size:11px;color:var(--text);margin-top:4px">${escapeHtml(ev.subtitle)}</div>` : ""}
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;align-items:center">
+      <span style="font-size:9px;font-weight:900;color:${color};background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);padding:2px 7px;border-radius:999px;text-transform:uppercase">${badge}</span>
+      ${ev.actor_name ? `<span style="font-size:10px;color:var(--hint)">${escapeHtml(ev.actor_name)}</span>` : ""}
+      <span style="font-size:10px;color:var(--hint);margin-left:auto">${fmtDT(ev.created_at)}</span>
+    </div>
+  </div>`;
+}
+
+function renderTeamArchiveSheetBody(){
+  const el = document.getElementById("team-archive-list");
+  const tools = document.getElementById("team-journal-tab-tools");
+  if(!el) return;
+  if(S.teamJournalTab === "roster"){
+    if(tools) tools.innerHTML = `<div style="font-size:11px;color:var(--hint);margin-bottom:6px">Изменения состава команд</div>
+      <div id="team-roster-filter-bar">${_teamRosterJournalFilterBarHtml()}</div>`;
+    _paintTeamRosterJournalList(el);
+    return;
+  }
+  if(tools){
+    tools.innerHTML = `<div style="display:flex;gap:6px;margin-bottom:8px">
+      ${[
+        ["closed_at","По дате закрытия"],
+        ["total_amount","По доходу"],
+        ["lifetime_days","По сроку жизни"],
+      ].map(([id,label])=>`<button onclick="S.teamArchiveSortBy='${id}';showTeamArchiveSheet(false)" style="flex:1;background:${S.teamArchiveSortBy===id?"rgba(37,99,235,.18)":"rgba(255,255,255,.05)"};border:1px solid ${S.teamArchiveSortBy===id?"rgba(37,99,235,.38)":"rgba(255,255,255,.09)"};color:${S.teamArchiveSortBy===id?"var(--blue)":"var(--text)"};font-size:11px;font-weight:800;padding:8px;border-radius:10px;cursor:pointer">${label}</button>`).join("")}
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+      <div style="font-size:11px;color:var(--hint)">Расформированные команды</div>
+      <button onclick="S.teamArchiveSortDir=(S.teamArchiveSortDir==='asc'?'desc':'asc');showTeamArchiveSheet(false)" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--text);font-size:10px;font-weight:800;padding:6px 9px;border-radius:9px;cursor:pointer">${S.teamArchiveSortDir==='asc'?'Сначала старые':'Сначала новые'}</button>
+    </div>`;
+  }
+  const items = _sortedTeamArchiveItems();
+  el.innerHTML = items.length
+    ? items.map(renderTeamArchiveCardV2).join("")
+    : `<div class="empty"><div class="empty-icon">📭</div><div>Пока нет расформированных команд</div></div>`;
 }
 
 function renderOwnerTeamCardV2(team){
   const color=ownerTeamColorV2(team), ops=teamOps(team), done=teamDone(team), goal=teamGoalAmount(team), pct=teamPct(team), st=ownerTeamStatusV2(team);
-  return `<div class="team-card" onclick="S.ownerSelectedTeamId='${team.id}';renderOwnerStatsPageV2Loaded()" style="--team-color:${color};--pct:${Math.min(100,pct)}">
-    <div class="between"><div class="row"><div class="avatar">${ownerTeamIconV2(team)}</div><div><div class="team-name">${ownerTeamNameV2(team)}</div><div class="small muted">Тимлид: ${ownerTeamLeadNameV2(team)} - ${ops.length} операторов</div></div></div><div class="row" style="gap:9px"><div style="text-align:right"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;font-weight:900;letter-spacing:.4px">Цель</div><div style="font-size:20px;font-weight:950;color:var(--team-color);line-height:1.05">${fmtA(goal)}</div></div><div class="ring"><span>${pct}%</span></div></div></div>
-    <div class="team-grid"><div><span>Standard</span><b>${fmtA(team.metrics?.standard_amount||0)}</b></div><div><span>Req / Alt</span><b>${fmtA(team.metrics?.alt_amount||0)}</b></div><div><span>KPI</span><b>${team.metrics?.kpi_count||0}/${teamKpiGoal(team)}</b></div></div>
-    <div class="between"><div class="op-list">${ops.map(o=>`<span class="op-chip">${o.name}${o.status_label?` · ${o.status_label}`:""}</span>`).join("") || `<span class="op-chip">состав пустой</span>`}</div><div class="row" style="gap:6px"><span class="badge ${st[1]}">${st[0]}</span><button class="btn dark" onclick="event.stopPropagation();showOwnerTeamSheetV2('${team.id}')" style="width:auto;padding:6px 8px;font-size:10px">Изменить</button></div></div>
+  return `<div class="team-card" onclick="openTeamDetailSubpage('${team.id}')" style="--team-color:${color};--pct:${Math.min(100,pct)}">
+    <div class="between"><div class="row">${teamAvatarHtml(team, 40)}<div><div class="team-name">${ownerTeamNameV2(team)}</div><div class="small muted">Тимлид: ${ownerTeamLeadNameV2(team)} - ${ops.length} операторов</div></div></div><div class="row" style="gap:9px"><div style="text-align:right"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;font-weight:900;letter-spacing:.4px">Цель</div><div style="font-size:20px;font-weight:950;color:var(--team-color);line-height:1.05">${fmtA(goal)}</div></div><div class="ring"><span>${pct}%</span></div></div></div>
+    <div class="team-grid"><div><span>OnlyFans</span><b>${fmtA(team.metrics?.standard_amount||0)}</b></div><div><span>Crypto</span><b>${fmtA(team.metrics?.alt_amount||0)}</b></div><div><span>KPI</span><b>${team.metrics?.kpi_count||0}/${teamKpiGoal(team)}</b></div></div>
+    <div class="between"><div class="op-list">${ops.map(o=>`<span class="op-chip">${o.name}${o.status_label?` · ${o.status_label}`:""}</span>`).join("") || `<span class="op-chip">состав пустой</span>`}</div><div class="row" style="gap:6px"><span class="badge ${st[1]}">${st[0]}</span>${uiChipBtn("Изменить", `event.stopPropagation();showOwnerTeamSheetV2('${team.id}')`)}</div></div>
   </div>`;
 }
 
 function renderTeamleadOverviewCardV2(team){
   const color=ownerTeamColorV2(team), ops=teamOps(team), done=teamDone(team), goal=teamGoalAmount(team), pct=teamPct(team), st=ownerTeamStatusV2(team);
-  return `<div class="team-card" onclick="S.ownerSelectedTeamId='${team.id}';renderTeamleadStatsPage()" style="--team-color:${color};--pct:${Math.min(100,pct)}">
-    <div class="between"><div class="row"><div class="avatar">${ownerTeamIconV2(team)}</div><div><div class="team-name">${ownerTeamNameV2(team)}</div><div class="small muted">Тимлид: ${ownerTeamLeadNameV2(team)} - ${ops.length} операторов</div></div></div><div class="row" style="gap:9px"><div style="text-align:right"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;font-weight:900;letter-spacing:.4px">Цель</div><div style="font-size:20px;font-weight:950;color:var(--team-color);line-height:1.05">${fmtA(goal)}</div></div><div class="ring"><span>${pct}%</span></div></div></div>
-    <div class="team-grid"><div><span>Standard</span><b>${fmtA(team.metrics?.standard_amount||0)}</b></div><div><span>Req / Alt</span><b>${fmtA(team.metrics?.alt_amount||0)}</b></div><div><span>KPI</span><b>${team.metrics?.kpi_count||0}/${teamKpiGoal(team)}</b></div></div>
+  return `<div class="team-card" onclick="openTeamDetailSubpage('${team.id}')" style="--team-color:${color};--pct:${Math.min(100,pct)}">
+    <div class="between"><div class="row">${teamAvatarHtml(team, 40)}<div><div class="team-name">${ownerTeamNameV2(team)}</div><div class="small muted">Тимлид: ${ownerTeamLeadNameV2(team)} - ${ops.length} операторов</div></div></div><div class="row" style="gap:9px"><div style="text-align:right"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;font-weight:900;letter-spacing:.4px">Цель</div><div style="font-size:20px;font-weight:950;color:var(--team-color);line-height:1.05">${fmtA(goal)}</div></div><div class="ring"><span>${pct}%</span></div></div></div>
+    <div class="team-grid"><div><span>OnlyFans</span><b>${fmtA(team.metrics?.standard_amount||0)}</b></div><div><span>Crypto</span><b>${fmtA(team.metrics?.alt_amount||0)}</b></div><div><span>KPI</span><b>${team.metrics?.kpi_count||0}/${teamKpiGoal(team)}</b></div></div>
     <div class="between"><div class="op-list">${ops.map(o=>`<span class="op-chip">${o.name}${o.status_label?` · ${o.status_label}`:""}</span>`).join("") || `<span class="op-chip">состав пустой</span>`}</div><span class="badge ${st[1]}">${st[0]}</span></div>
   </div>`;
 }
 
-function renderOwnerSelectedTeamV2(team){
-  const color=ownerTeamColorV2(team), ops=teamOps(team), done=teamDone(team), goal=teamGoalAmount(team), pct=teamPct(team), left=Math.max(0,goal-done);
+function renderOwnerSelectedTeamV2(team, opts){
+  const showAgencyGoal=!(opts&&opts.includeAgencyGoal===false);
+  const ops=teamOps(team), done=teamDone(team);
   const memberDone=ops.map(ownerTeamMemberDoneV2);
   const best=Math.max(...memberDone,0);
   const nonzero=memberDone.filter(Boolean);
@@ -344,37 +854,23 @@ function renderOwnerSelectedTeamV2(team){
   const ownerView = isTeamOwnerView();
   const canEditGoal = canEditTeam(team);
   const canManageMembers = ownerView || (canEditGoal && !!team?.can_lead_manage_members);
-  const backButton = ownerView ? `<button class="btn dark back-btn" onclick="S.ownerSelectedTeamId=null;renderOwnerStatsPageV2Loaded()">&larr; К командам</button>` : "";
-  const goalEditButton = canEditGoal ? `<button class="btn dark goal-v3-btn" onclick="showOwnerTeamGoalSheetV2('${team.id}')">Изм.</button>` : "";
   const membersButton = canManageMembers
-    ? `<button class="btn dark td2-mini-btn" onclick="${ownerView ? `showOwnerTeamSheetV2('${team.id}')` : `showTeamleadTeamSheetV2('${team.id}')`}">Состав</button>`
+    ? uiChipBtn("Состав", ownerView ? `showOwnerTeamSheetV2('${team.id}')` : `showTeamleadTeamSheetV2('${team.id}')`)
     : "";
-  return `${ownerAgencyGoalV3()}<button class="btn dark back-btn" onclick="S.ownerSelectedTeamId=null;renderOwnerStatsPageV2Loaded()">&larr; К командам</button>
-    <div class="card goal-card-v3 team" style="--team-color:${color}">
-      <div class="goal-v3-head"><div class="goal-v3-title">${ownerTeamIconV2(team)} Цель команды</div><div class="goal-v3-actions"><div class="goal-v3-period">3 дн. осталось</div><button class="btn dark goal-v3-btn" onclick="showOwnerTeamGoalSheetV2('${team.id}')">Изменить</button></div></div>
-      <div class="goal-v3-body"><div><div class="goal-v3-label">Цель</div><div class="goal-v3-target">${fmtA(goal)}</div></div><div class="goal-v3-percent">${pct}%</div></div>
-      <div class="small muted" style="position:relative;margin-top:4px">${ownerTeamNameV2(team)} - Тимлид: ${ownerTeamLeadNameV2(team)} - ${ops.length} операторов</div>
-      <div class="goal-v3-progress-wrap"><div class="goal-v3-earned">Внесено ${fmtA(done)}</div><div class="goal-v3-left">Осталось ${fmtA(left)}</div><div class="goal-v3-progress"><div style="width:${Math.min(100,pct)}%"></div></div></div>
-      <div class="goal-v3-warn">⚠ Отставание от плана: ${Math.max(0,100-pct)}%</div>
-      <div class="metrics"><div class="metric"><div class="label">Стандарт</div><div class="value">${fmtA(team.metrics?.standard_amount||0)}</div></div><div class="metric"><div class="label">Рекв. / Альт</div><div class="value">${fmtA(team.metrics?.alt_amount||0)}</div></div><div class="metric"><div class="label">KPI</div><div class="value">${team.metrics?.kpi_count||0} <span class="muted small">/ ${teamKpiGoal(team)}</span></div></div></div>
-    </div>
-    <div class="td2-metrics"><div class="td2-chip"><div class="td2-chip-label">ср. / день</div><div class="td2-chip-val">${fmtA(avg)}</div></div><div class="td2-chip"><div class="td2-chip-label">лучший</div><div class="td2-chip-val green">${fmtA(best)}</div><div class="td2-chip-note">оператор</div></div><div class="td2-chip"><div class="td2-chip-label">худший</div><div class="td2-chip-val red">${fmtA(worst)}</div><div class="td2-chip-note">оператор</div></div><div class="td2-chip"><div class="td2-chip-label">онлайн</div><div class="td2-chip-val green">${online}<span class="muted small">/${ops.length}</span></div></div></div>
-    <div class="td2-section-head"><div class="td2-section-title">Динамика периода</div><div class="badge blue">${ownerTeamPeriodV2()}</div></div>
-    <div class="card td2-chart"><div class="td2-bars">${ownerTeamBarsV2(team).map((b,i)=>`<div class="td2-bar-col"><div class="td2-bar" style="height:${Math.max(12,Math.round(b/Math.max(1,Math.max(...ownerTeamBarsV2(team)))*92))}px"></div><div class="td2-bar-day">${["01","","03","","05","","07","","10"][i]||""}</div></div>`).join("")}</div><div style="display:flex;gap:12px;margin-top:10px;font-size:11px;color:#b6c8e8"><span>Факт</span><span>План</span></div></div>
-    <div class="td2-section-head"><div class="td2-section-title">Операторы</div><button class="btn dark td2-mini-btn" onclick="showOwnerTeamSheetV2('${team.id}')">Состав</button></div>
-    <div class="td2-members">${ops.map((o,i)=>renderOwnerTeamOperatorRowV2(o, team, i)).join("") || `<div class="card"><div class="small muted">Состав пока пустой.</div></div>`}</div>
-    <div id="stage4-owner-team-panels"></div>`;
-}
-function ownerTeamBarsV2(team){
-  const base = [0.23,0.14,0.40,0.32,0.13,0.17,0.42,0.29,0.05];
-  const total = Math.max(1, teamDone(team));
-  return base.map(x=>Math.round(total*x));
+  return `${showAgencyGoal?ownerAgencyGoalV3():""}
+    ${renderTeamGoalCardV3(team)}
+    <div class="td2-metrics"><div class="td2-chip"><div class="td2-chip-label">ср. / день</div><div class="td2-chip-val">${fmtA(avg)}</div></div><div class="td2-chip"><div class="td2-chip-label">лучший</div><div class="td2-chip-val green">${fmtA(best)}</div><div class="td2-chip-note">оператор</div></div><div class="td2-chip"><div class="td2-chip-label">худший</div><div class="td2-chip-val red">${fmtA(worst)}</div><div class="td2-chip-note">оператор</div></div><div class="td2-chip" onclick="showOnlineOperatorsSheet()" style="cursor:pointer" title="Список операторов на смене"><div class="td2-chip-label">онлайн</div><div class="td2-chip-val green">${online}<span class="muted small">/${ops.length}</span></div></div></div>
+    ${renderOwnerTeamPeriodChartCard()}
+    <div id="insight-banners-team" class="insight-banners-stack"></div>
+    <div class="td2-section-head"><div class="td2-section-title">Операторы</div><div class="row" style="gap:6px">${membersButton}</div></div>
+    <div class="td2-members">${ops.map((o,i)=>renderOwnerTeamOperatorRowV2(o, team, i)).join("") || `<div class="card"><div class="small muted">Состав пока пустой.</div></div>`}</div>`;
 }
 function renderOwnerTeamOperatorRowV2(op, team, idx){
   const color=ownerTeamColorV2(team), done=ownerTeamMemberDoneV2(op), target=ownerTeamMemberTargetV2(op), pct=Math.round(done/Math.max(1,target)*100), tg=Number(op.telegram_id||op.tg||0);
   const medals=["🥇","🥈","🥉"];
-  const click = tg ? `openTeamOpStats(${tg}, '${team.id}', '${op.operator_id}');renderStats()` : `toast('operator_id: ${op.operator_id}')`;
-  return `<div class="td2-member" onclick="${click}" style="--team-color:${color}"><div class="td2-ava">${(op.name||"?").slice(0,2).toUpperCase()}</div><div style="min-width:0"><div class="td2-member-name">${medals[idx]||""} ${op.name}${op.status_label?` <span class="badge red" style="margin-left:6px">${op.status_label}</span>`:""}</div><div class="td2-member-sub">цель ${fmtA(target)} - <span class="td2-online">${op.status_label||"онлайн"}</span></div></div><div class="td2-member-money">${fmtA(done)}<div class="td2-member-pct">${pct}%</div></div><div class="td2-member-progress"><div style="width:${Math.min(100,pct)}%"></div></div></div>`;
+  const click = tg ? `openTeamOpStats(${tg}, '${team.id}', '${op.operator_id}')` : `toast('operator_id: ${op.operator_id}')`;
+  const kpiLine = renderMemberKpiSnippetHtml(op, team);
+  return `<div class="td2-member" onclick="${click}" style="--team-color:${color}"><div class="td2-ava">${(op.name||"?").slice(0,2).toUpperCase()}</div><div style="min-width:0;flex:1"><div class="td2-member-name">${medals[idx]||""} ${op.name}${op.status_label?` <span class="badge red" style="margin-left:6px">${op.status_label}</span>`:""}</div><div class="td2-member-sub">цель ${fmtA(target)} - <span class="td2-online">${op.status_label||"онлайн"}</span></div>${kpiLine}</div><div class="td2-member-money">${fmtA(done)}<div class="td2-member-pct">${pct}%</div></div><div class="td2-member-progress"><div style="width:${Math.min(100,pct)}%"></div></div></div>`;
 }
 
 function showOwnerTeamSheetV2(teamId=""){
@@ -382,54 +878,136 @@ function showOwnerTeamSheetV2(teamId=""){
   const operators=d.operators || [];
   const teamleads=d.teamleads || [];
   const teams=d.teams || [];
+  const period=d.period || {};
   const team=teams.find(t=>String(t.id)===String(teamId)) || null;
   const selected = new Set(team ? teamOps(team).map(o=>String(o.operator_id)) : []);
   const leadId = team?.teamlead_user_id || teamLead(team)?.user_id || "";
-  S.ownerTeamDraftV3={id:team?.id||"",name:team?.name||"",icon:team?.avatar||teamInitial(team||{name:"N"}),color:team?.color||"#60a5fa",lead:String(leadId || teamleads[0]?.user_id || ""),goal:Math.round(teamGoalAmount(team||{}))||10000,kpiGoal:teamKpiGoal(team||{})||0,canLeadManage:team?.can_lead_manage_members!==false,members:selected,showOperators:!team,filter:"all",q:"",operatorPage:0};
+  S.ownerTeamDraftV3={
+    id:team?.id||"",
+    name:team?.name||"",
+    icon:team?.avatar||teamInitial(team||{name:"N"}),
+    photoUrl:team?.photo_url||"",
+    color:team?.color||"#60a5fa",
+    lead:String(leadId || teamleads[0]?.user_id || ""),
+    goal:Math.round(teamGoalAmount(team||{}))||10000,
+    dateFrom:String(team?.goal?.date_from || period.date_from || toIsoDate(new Date())),
+    dateTo:String(team?.goal?.date_to || period.date_to || toIsoDate(new Date())),
+    canLeadManage:team?.can_lead_manage_members!==false,
+    canLeadSetGoal:team?.can_lead_set_goal!==false,
+    canLeadSetKpi:team?.can_lead_set_kpi!==false,
+    canLeadSetPeriod:team?.can_lead_set_period!==false,
+    members:selected,
+    filter:"all",
+    q:"",
+    operatorPage:0
+  };
   renderOwnerTeamSheetV2();
 }
 function renderOwnerTeamSheetV2(){
   const d=S.ownerTeamDraftV3;
   const all=(getLoadedTeamDashboard().operators||[]);
   const teamleads=(getLoadedTeamDashboard().teamleads||[]);
-  const filtered=all.filter(o=>(d.filter==='free'?!o.current_team_id||String(o.current_team_id)===String(d.id):true)&&String(o.name||"").toLowerCase().includes(String(d.q||"").toLowerCase()));
+  const filtered=sortOperatorsForTeamPicker(
+    all.filter(o=>(d.filter==='free'?!o.current_team_id||String(o.current_team_id)===String(d.id):true)&&String(o.name||"").toLowerCase().includes(String(d.q||"").toLowerCase())),
+    d.id
+  );
   const perPage=5, totalPages=Math.max(1,Math.ceil(filtered.length/perPage));
   d.operatorPage=Math.min(Math.max(d.operatorPage||0,0),totalPages-1);
   const pageOps=filtered.slice(d.operatorPage*perPage,d.operatorPage*perPage+perPage);
   const targets=ownerDraftTargetsV2();
+  const expectedGoal = d.canLeadSetGoal ? 0 : Number(d.goal||0);
   const sum=targets.reduce((s,t)=>s+Number(t.target_amount||0),0);
   const hasMembers=d.members.size>0;
-  const canSave=(d.canLeadManage && !hasMembers) || (hasMembers && sum===Number(d.goal||0));
-  const remain=Number(d.goal||0)-sum;
-  const leads=teamleads.map(u=>`<option value="${u.user_id}" ${String(u.user_id)===String(d.lead)?"selected":""}>${u.name}</option>`).join("");
+  const canSave=(d.canLeadManage && !hasMembers) || (hasMembers && sum===expectedGoal);
+  const remain=expectedGoal-sum;
+  const leads=teamleads.map(u=>{
+    const assigned = u.assigned_teams || [];
+    const others = assigned.filter(t=>String(t.id)!==String(d.id||""));
+    const suffix = others.length
+      ? ` (${others.length} ${others.length===1?"команда":"команд"}: ${others.map(t=>t.name).join(", ")})`
+      : "";
+    return `<option value="${u.user_id}" ${String(u.user_id)===String(d.lead)?"selected":""}>${u.name}${suffix}</option>`;
+  }).join("");
+  const leadHint = `<div class="mini muted" style="margin-top:6px">Тимлид может вести несколько команд одновременно.</div>`;
+  const disbandBlock = d.id
+    ? `<button class="btn dark" onclick="disbandTeamFlow('${d.id}', true)" style="margin-top:10px;color:#fda4af;border-color:rgba(248,113,113,.35)">Расформировать команду</button>`
+    : "";
   showSheet(`<div class="owner-team-mock"><h3>${d.id?"Изменить команду":"Создать команду"}</h3>
     <div class="field"><label>Название</label><input class="input" value="${d.name}" placeholder="Например: Delta" oninput="S.ownerTeamDraftV3.name=this.value"></div>
-    <div class="split"><div class="field"><label>Цель</label><input class="input" type="number" value="${d.goal}" oninput="S.ownerTeamDraftV3.goal=+this.value||0;renderOwnerTeamSheetV2()"></div><div class="field"><label>KPI цель</label><input class="input" type="number" value="${d.kpiGoal}" oninput="S.ownerTeamDraftV3.kpiGoal=+this.value||0"></div></div>
-    <div class="field"><label>Иконка</label><div class="icons">${["🚀","⚡","💎","🔥","🧠","⭐"].map(i=>`<button class="iconpick ${d.icon===i?'active':''}" onclick="S.ownerTeamDraftV3.icon='${i}';renderOwnerTeamSheetV2()">${i}</button>`).join("")}</div></div>
+    <div class="lead-permission ${d.canLeadSetGoal?'on':''}" onclick="S.ownerTeamDraftV3.canLeadSetGoal=!S.ownerTeamDraftV3.canLeadSetGoal;renderOwnerTeamSheetV2()"><div style="flex:1;min-width:0"><div class="lead-permission-title">Цель задает тимлид</div></div><div class="lead-permission-check">${d.canLeadSetGoal?'✓':''}</div></div>
+    ${d.canLeadSetGoal ? "" : `<div class="field"><label>Цель</label><input class="input" type="number" value="${d.goal}" oninput="S.ownerTeamDraftV3.goal=+this.value||0;renderOwnerTeamSheetV2()"></div>`}
+    <div class="lead-permission ${d.canLeadSetPeriod?'on':''}" onclick="S.ownerTeamDraftV3.canLeadSetPeriod=!S.ownerTeamDraftV3.canLeadSetPeriod;renderOwnerTeamSheetV2()"><div style="flex:1;min-width:0"><div class="lead-permission-title">Период задает тимлид</div></div><div class="lead-permission-check">${d.canLeadSetPeriod?'✓':''}</div></div>
+    ${d.canLeadSetPeriod ? "" : `<div class="split"><div class="field"><label>Период с</label><input class="input" type="date" value="${d.dateFrom}" onchange="S.ownerTeamDraftV3.dateFrom=this.value"></div><div class="field"><label>по</label><input class="input" type="date" value="${d.dateTo}" onchange="S.ownerTeamDraftV3.dateTo=this.value"></div></div>`}
+    <div class="lead-permission ${d.canLeadSetKpi?'on':''}" onclick="S.ownerTeamDraftV3.canLeadSetKpi=!S.ownerTeamDraftV3.canLeadSetKpi;renderOwnerTeamSheetV2()"><div style="flex:1;min-width:0"><div class="lead-permission-title">KPI задает тимлид</div></div><div class="lead-permission-check">${d.canLeadSetKpi?'✓':''}</div></div>
+    ${d.canLeadSetKpi ? "" : `<div class="card" style="padding:10px;margin:8px 0;background:rgba(255,255,255,.035)"><div class="small muted">Owner задаст KPI по 6 категориям в карточке цели команды после создания.</div></div>`}
+    <div class="field"><label>Иконка</label><div class="icons">${["🚀","⚡","💎","🔥","🧠","⭐"].map(i=>`<button class="iconpick ${d.icon===i?'active':''}" onclick="S.ownerTeamDraftV3.icon='${i}';renderOwnerTeamSheetV2()">${i}</button>`).join("")}</div>
+    <div style="margin-top:10px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+      <div class="avatar team-avatar" style="width:52px;height:52px;font-size:26px;overflow:hidden">${teamAvatarInner(d)}</div>
+      <button type="button" class="btn dark" onclick="pickOwnerTeamPhotoV2()">Выбрать фото</button>
+      ${d.photoUrl ? `<button type="button" class="btn dark" onclick="S.ownerTeamDraftV3.photoUrl='';renderOwnerTeamSheetV2()">Убрать фото</button>` : ""}
+    </div>
+    <input type="file" id="owner-team-photo-input" accept="image/*" style="display:none" onchange="onOwnerTeamPhotoPickedV2(event)">
+    </div>
     <div class="field"><label>Цвет</label><div class="swatches">${["#60a5fa","#f59e0b","#4ade80","#f87171","#a78bfa","#ec4899"].map(c=>`<button class="swatch ${d.color===c?'active':''}" style="background:${c}" onclick="S.ownerTeamDraftV3.color='${c}';renderOwnerTeamSheetV2()"></button>`).join("")}</div></div>
-    <div class="team-card" style="--team-color:${d.color}"><div class="row"><div class="avatar">${d.icon}</div><div><div class="team-name">${d.name||'Новая команда'}</div><div class="small muted">preview - ${d.members.size} операторов - ${fmtA(d.goal)}</div></div></div></div>
-    <div class="field"><label>Тимлид</label><select class="input" onchange="S.ownerTeamDraftV3.lead=this.value"><option value="">Не назначен</option>${leads}</select></div>
-    <div class="lead-permission ${d.canLeadManage?'on':''}" onclick="S.ownerTeamDraftV3.canLeadManage=!S.ownerTeamDraftV3.canLeadManage;if(S.ownerTeamDraftV3.canLeadManage){S.ownerTeamDraftV3.showOperators=false}else{S.ownerTeamDraftV3.showOperators=true}renderOwnerTeamSheetV2()"><div style="flex:1;min-width:0"><div class="lead-permission-title">Тимлид выбирает состав</div><div class="lead-permission-note">список операторов свернут, тимлид заполнит позже</div></div><div class="lead-permission-check">${d.canLeadManage?'✓':''}</div></div>
-    <div class="between" style="margin:10px 0 8px"><div><b style="font-size:13px">Операторы</b><div class="mini muted">Выбрано: ${d.members.size}</div></div><button class="btn dark" onclick="S.ownerTeamDraftV3.showOperators=!S.ownerTeamDraftV3.showOperators;renderOwnerTeamSheetV2()" style="width:auto;padding:8px 10px;font-size:11px">${d.showOperators?'Свернуть':'Показать'}</button></div>
-    ${d.showOperators?`<div class="split" style="margin:10px 0"><button class="btn dark" onclick="S.ownerTeamDraftV3.filter='all';S.ownerTeamDraftV3.operatorPage=0;renderOwnerTeamSheetV2()">Все</button><button class="btn dark" onclick="S.ownerTeamDraftV3.filter='free';S.ownerTeamDraftV3.operatorPage=0;renderOwnerTeamSheetV2()">Без команды</button></div><input class="input" placeholder="Поиск оператора" value="${d.q}" oninput="S.ownerTeamDraftV3.q=this.value;S.ownerTeamDraftV3.operatorPage=0;renderOwnerTeamSheetV2()" style="margin-bottom:8px">${pageOps.map(o=>`<div class="operator-row ${d.members.has(String(o.operator_id))?'selected':''}" style="--draft-color:${d.color}" onclick="toggleOwnerDraftMemberV2('${o.operator_id}')"><div class="check">${d.members.has(String(o.operator_id))?'✓':''}</div><div style="flex:1"><b>${o.name}</b><div class="mini muted">${o.current_team_name?'уже в команде - warning':'без команды'}</div></div>${o.current_team_name?'<span class="badge orange">busy</span>':''}</div>`).join("")}<div class="between" style="margin:8px 0 10px"><button class="btn dark" onclick="S.ownerTeamDraftV3.operatorPage=Math.max(0,(S.ownerTeamDraftV3.operatorPage||0)-1);renderOwnerTeamSheetV2()" style="width:72px;padding:8px">&larr;</button><div class="badge blue">${d.operatorPage+1}/${totalPages}</div><button class="btn dark" onclick="S.ownerTeamDraftV3.operatorPage=Math.min(${totalPages-1},(S.ownerTeamDraftV3.operatorPage||0)+1);renderOwnerTeamSheetV2()" style="width:72px;padding:8px">&rarr;</button></div>`:`<div class="card" style="padding:11px;margin:8px 0;background:rgba(255,255,255,.035)"><div class="small muted">Список операторов свернут. ${d.canLeadManage?'Тимлид сможет выбрать состав после создания команды.':'Нажми "Показать", чтобы owner выбрал состав.'}</div></div>`}
-    <div class="card" style="margin-top:10px"><div class="ct">Распределение</div><div><div class="ct" style="margin-bottom:3px">Цель команды</div><div class="goal-amount">${fmtA(d.goal)}</div><div class="between" style="margin-top:8px"><b>Распределено: ${fmtA(sum)} / ${fmtA(d.goal)}</b><span class="badge ${!hasMembers?'blue':remain===0?'green':'orange'}">${!hasMembers?'распределит тимлид':remain===0?'распределено полностью':remain>0?'осталось '+fmtA(remain):'перебор '+fmtA(Math.abs(remain))}</span></div></div></div>
+    <div class="field"><label>Тимлид</label><select class="input" onchange="S.ownerTeamDraftV3.lead=this.value"><option value="">Не назначен</option>${leads}</select>${leadHint}</div>
+    <div class="lead-permission ${d.canLeadManage?'on':''}" onclick="S.ownerTeamDraftV3.canLeadManage=!S.ownerTeamDraftV3.canLeadManage;renderOwnerTeamSheetV2()"><div style="flex:1;min-width:0"><div class="lead-permission-title">Тимлид выбирает состав</div><div class="lead-permission-note">если выключено — состав задает owner прямо сейчас</div></div><div class="lead-permission-check">${d.canLeadManage?'✓':''}</div></div>
+    ${d.canLeadManage ? "" : `<div class="between" style="margin:10px 0 8px"><div><b style="font-size:13px">Операторы</b><div class="mini muted">Выбрано: ${d.members.size}</div></div></div>
+    <div class="split" style="margin:10px 0"><button class="btn dark" onclick="S.ownerTeamDraftV3.filter='all';S.ownerTeamDraftV3.operatorPage=0;renderOwnerTeamSheetV2()">Все</button><button class="btn dark" onclick="S.ownerTeamDraftV3.filter='free';S.ownerTeamDraftV3.operatorPage=0;renderOwnerTeamSheetV2()">Без команды</button></div><input class="input" placeholder="Поиск оператора" value="${d.q}" oninput="S.ownerTeamDraftV3.q=this.value;S.ownerTeamDraftV3.operatorPage=0;renderOwnerTeamSheetV2()" style="margin-bottom:8px">${pageOps.map(o=>{const busy=!!o.current_team_name && String(o.current_team_id)!==String(d.id||""); return `<div class="operator-row ${d.members.has(String(o.operator_id))?'selected':''} ${busy?'disabled':''}" style="--draft-color:${d.color}" onclick="toggleOwnerDraftMemberV2('${o.operator_id}', ${busy?'true':'false'})"><div class="check">${d.members.has(String(o.operator_id))?'✓':''}</div><div style="flex:1"><b>${o.name}</b><div class="mini muted">${o.current_team_name?`Сейчас: ${o.current_team_name}`:'без команды'}</div></div>${busy?'<span class="badge orange">занят</span>':''}</div>`}).join("")}<div class="between" style="margin:8px 0 10px"><button class="btn dark" onclick="S.ownerTeamDraftV3.operatorPage=Math.max(0,(S.ownerTeamDraftV3.operatorPage||0)-1);renderOwnerTeamSheetV2()" style="width:72px;padding:8px">&larr;</button><div class="badge blue">${d.operatorPage+1}/${totalPages}</div><button class="btn dark" onclick="S.ownerTeamDraftV3.operatorPage=Math.min(${totalPages-1},(S.ownerTeamDraftV3.operatorPage||0)+1);renderOwnerTeamSheetV2()" style="width:72px;padding:8px">&rarr;</button></div>`}
+    <div class="card" style="margin-top:10px"><div class="ct">Распределение</div><div><div class="ct" style="margin-bottom:3px">Цель команды</div><div class="goal-amount">${fmtA(expectedGoal)}</div><div class="between" style="margin-top:8px"><b>Распределено: ${fmtA(sum)} / ${fmtA(expectedGoal)}</b><span class="badge ${!hasMembers?'blue':remain===0?'green':'orange'}">${!hasMembers?'распределит тимлид':remain===0?'распределено полностью':remain>0?'осталось '+fmtA(remain):'перебор '+fmtA(Math.abs(remain))}</span></div></div></div>
     <div class="error ${!canSave?'show':''}">${!hasMembers&&!d.canLeadManage?'Выбери операторов или включи разрешение тимлиду управлять составом.':hasMembers&&remain!==0?'Нельзя сохранить: распределение должно совпадать с целью.':''}</div>
-    <button class="btn green" ${!canSave?'style="opacity:.45"':''} onclick="saveOwnerTeamFormV2()">Сохранить</button><button class="btn dark" onclick="closeSheet()" style="margin-top:8px">Отмена</button></div>`, {fullscreen:true});
+    <button class="btn green" ${!canSave?'style="opacity:.45"':''} onclick="saveOwnerTeamFormV2()">Сохранить</button><button class="btn dark" onclick="closeSheet()" style="margin-top:8px">Отмена</button>
+    ${disbandBlock}
+    </div>`, {fullscreen:true});
 }
-function toggleOwnerDraftMemberV2(id){ const d=S.ownerTeamDraftV3; d.members.has(String(id)) ? d.members.delete(String(id)) : d.members.add(String(id)); renderOwnerTeamSheetV2(); }
-function ownerDraftTargetsV2(){ const d=S.ownerTeamDraftV3; const selected=Array.from(d.members); const goal=Number(d.goal||0); const each=selected.length?Math.floor(goal/selected.length):0; return selected.map((operator_id,idx)=>({operator_id,target_amount:idx===selected.length-1?goal-each*(selected.length-1):each,target_kpi:0})); }
+function toggleOwnerDraftMemberV2(id,busy=false){ if(busy){ toast("Оператор уже занят в другой команде"); return; } const d=S.ownerTeamDraftV3; d.members.has(String(id)) ? d.members.delete(String(id)) : d.members.add(String(id)); renderOwnerTeamSheetV2(); }
+function ownerDraftTargetsV2(){ const d=S.ownerTeamDraftV3; const selected=Array.from(d.members); const goal=d.canLeadSetGoal?0:Number(d.goal||0); const each=selected.length?Math.floor(goal/selected.length):0; return selected.map((operator_id,idx)=>({operator_id,target_amount:idx===selected.length-1?goal-each*(selected.length-1):each,target_kpi:0})); }
+function buildOwnerTeamSaveGoalPayload(d, targets){
+  if(d.canLeadSetGoal) return null;
+  const team=(getLoadedTeamDashboard().teams||[]).find(t=>String(t.id)===String(d.id||"")) || null;
+  const dateFrom=d.canLeadSetPeriod
+    ? String(team?.goal?.date_from || d.dateFrom || "")
+    : String(d.dateFrom || "");
+  const dateTo=d.canLeadSetPeriod
+    ? String(team?.goal?.date_to || d.dateTo || "")
+    : String(d.dateTo || "");
+  return {
+    goal_amount:Number(d.goal||0),
+    date_from:dateFrom,
+    date_to:dateTo,
+    targets,
+  };
+}
 async function saveOwnerTeamFormV2(){
   const d=S.ownerTeamDraftV3, targets=ownerDraftTargetsV2();
-  const payload={id:d.id||undefined,name:d.name||"Новая команда",color:d.color,avatar:d.icon,teamlead_user_id:d.lead,can_lead_manage_members:d.canLeadManage,operator_ids:targets.map(t=>t.operator_id),goal:{goal_amount:Number(d.goal||0),kpi_goal:Number(d.kpiGoal||0),targets}};
+  if(d.dateFrom && d.dateTo && d.dateFrom > d.dateTo && !d.canLeadSetPeriod){ toast("Дата окончания не может быть раньше начала"); return; }
+  const payload={id:d.id||undefined,name:d.name||"Новая команда",color:d.color,avatar:d.icon,photo_url:d.photoUrl||"",teamlead_user_id:d.lead,can_lead_manage_members:d.canLeadManage,can_lead_set_goal:d.canLeadSetGoal,can_lead_set_kpi:d.canLeadSetKpi,can_lead_set_period:d.canLeadSetPeriod,operator_ids:targets.map(t=>t.operator_id)};
+  const goalPayload=buildOwnerTeamSaveGoalPayload(d, targets);
+  if(goalPayload) payload.goal=goalPayload;
   const r=await TeamApi.saveTeam(payload); const res=await r.json().catch(()=>({}));
   if(!r.ok || !res.ok){ toast("Ошибка: "+(res.error||"не удалось сохранить")); return; }
-  S.teamDashboard=res; S.teamDashboardLoaded=true; S.ownerSelectedTeamId=res.saved_team_id || payload.id || null; closeSheet(); renderOwnerStatsPageV2Loaded();
+  S.teamDashboard=res; S.teamDashboardLoaded=true; S.ownerSelectedTeamId=res.saved_team_id || payload.id || null;
+  await _afterTeamRosterSave(res);
+  closeSheet(); renderOwnerStatsPageV2Loaded();
 }
 
 function showOwnerTeamGoalSheetV2(teamId){
   const team=(getLoadedTeamDashboard().teams||[]).find(t=>String(t.id)===String(teamId)); if(!team) return;
+  const kpiLabels = (SUBTYPES.kpi || []).map(x=>x.label);
   const rows=teamOps(team).map(m=>`<div class="operator-row selected" style="--draft-color:${ownerTeamColorV2(team)}"><div class="dot"></div><div style="flex:1"><b>${m.name}</b><div class="mini muted">индивидуальная цель</div></div><input class="input owner-team-goal-part" style="width:110px" data-op="${m.operator_id}" type="number" value="${Math.round(Number(m.target_amount||0))}" oninput="refreshOwnerTeamGoalBalanceV2()"></div>`).join("");
-  showSheet(`<div class="owner-team-mock"><h3>Редактировать: ${ownerTeamNameV2(team)}</h3><div class="split"><div class="field"><label>Общая цель</label><input class="input" id="owner-team-goal-total" type="number" value="${Math.round(teamGoalAmount(team))}" oninput="refreshOwnerTeamGoalBalanceV2()"></div><div class="field"><label>KPI</label><input class="input" id="owner-team-goal-kpi" type="number" value="${teamKpiGoal(team)}"></div></div>${rows || `<div class="card"><div class="small muted">Операторов пока нет.</div></div>`}<div id="owner-team-goal-balance"></div><button class="btn green" onclick="saveOwnerTeamGoalFormV2('${team.id}')">Сохранить</button><button class="btn dark" onclick="closeSheet()" style="margin-top:8px">Закрыть</button></div>`);
+  const kpiRows = teamOps(team).map(op=>{
+    const goals = op.kpi_targets_by_subtype || {};
+    const done = op.kpi_done_by_subtype || {};
+    return `<div style="background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.07);border-radius:12px;padding:10px;margin-bottom:8px">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+        ${opAva(op,24)}
+        <div style="font-size:13px;font-weight:700">${op.name}</div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        ${kpiLabels.map(label=>`<label style="font-size:11px;color:var(--hint)">${label}<input class="owner-team-kpi-input" data-op="${op.operator_id}" data-subtype="${label}" type="number" min="0" value="${goals[label]||0}" style="width:100%;margin-top:4px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);color:#fff;border-radius:10px;padding:8px;font-size:13px;font-weight:700;outline:none"><div class="mini muted" style="margin-top:2px">факт: ${done[label]||0}</div></label>`).join("")}
+      </div>
+    </div>`;
+  }).join("");
+  showSheet(`<div class="owner-team-mock"><h3>Редактировать: ${ownerTeamNameV2(team)}</h3><div class="field"><label>Общая цель</label><input class="input" id="owner-team-goal-total" type="number" value="${Math.round(teamGoalAmount(team))}" oninput="refreshOwnerTeamGoalBalanceV2()"></div><div class="split"><div class="field"><label>Период с</label><input class="input" id="owner-team-goal-from" type="date" value="${String(team?.goal?.date_from || "")}"></div><div class="field"><label>по</label><input class="input" id="owner-team-goal-to" type="date" value="${String(team?.goal?.date_to || "")}"></div></div>${rows || `<div class="card"><div class="small muted">Операторов пока нет.</div></div>`}<div id="owner-team-goal-balance"></div><div style="margin:14px 0 8px;font-size:12px;font-weight:800;color:var(--hint);text-transform:uppercase;letter-spacing:.4px">KPI по 6 категориям</div>${kpiRows}<button class="btn green" onclick="saveOwnerTeamGoalFormV2('${team.id}')">Сохранить</button><button class="btn dark" onclick="closeSheet()" style="margin-top:8px">Закрыть</button></div>`);
   setTimeout(refreshOwnerTeamGoalBalanceV2,0);
 }
 function refreshOwnerTeamGoalBalanceV2(){
@@ -442,16 +1020,99 @@ function refreshOwnerTeamGoalBalanceV2(){
 async function saveOwnerTeamGoalFormV2(teamId){
   const total=Number(document.getElementById("owner-team-goal-total")?.value||0);
   const targets=Array.from(document.querySelectorAll(".owner-team-goal-part")).map(i=>({operator_id:i.dataset.op,target_amount:Number(i.value||0),target_kpi:0}));
+  const dateFrom=(document.getElementById("owner-team-goal-from")?.value || "").trim();
+  const dateTo=(document.getElementById("owner-team-goal-to")?.value || "").trim();
   const used=targets.reduce((s,t)=>s+t.target_amount,0);
   if(used!==total){ toast("Распределите цель полностью"); refreshOwnerTeamGoalBalanceV2(); return; }
-  const r=await TeamApi.saveTeamGoal(teamId,{goal_amount:total,kpi_goal:Number(document.getElementById("owner-team-goal-kpi")?.value||0),targets});
+  if(dateFrom && dateTo && dateFrom > dateTo){ toast("Дата окончания не может быть раньше начала"); return; }
+  const groupedKpi = {};
+  document.querySelectorAll(".owner-team-kpi-input").forEach(input=>{
+    const op = input.dataset.op || "";
+    const subtype = input.dataset.subtype || "";
+    if(!op || !subtype) return;
+    if(!groupedKpi[op]) groupedKpi[op] = {};
+    groupedKpi[op][subtype] = parseInt(input.value || "0", 10) || 0;
+  });
+  const kpiTargets = Object.entries(groupedKpi).map(([operatorId, goals])=>({operator_id:operatorId, goals}));
+  const r=await TeamApi.saveTeamGoal(teamId,{goal_amount:total,date_from:dateFrom,date_to:dateTo,targets,kpi_targets:kpiTargets});
   const d=await r.json().catch(()=>({}));
   if(!r.ok || !d.ok){ toast("Ошибка: "+(d.error||"не удалось сохранить")); return; }
-  S.teamDashboard=d; S.teamDashboardLoaded=true; closeSheet(); renderOwnerStatsPageV2Loaded();
+  S.teamDashboard=d; S.teamDashboardLoaded=true;
+  S.ownerSelectedTeamId=teamId;
+  closeSheet();
+  if(typeof isSubpageStackActive==="function" && isSubpageStackActive()) syncSubpageNav();
+  else renderOwnerStatsPageV2Loaded();
 }
 
-function renderTeamleadSelectedTeamV2(team){
-  const color=ownerTeamColorV2(team), ops=teamOps(team), done=teamDone(team), goal=teamGoalAmount(team), pct=teamPct(team), left=Math.max(0,goal-done);
+async function closeTeamGoal(teamId){
+  if(!teamId) return;
+  const ok = window.confirm("Закрыть текущую цель команды? Результат будет зафиксирован в истории.");
+  if(!ok) return;
+  const r = await TeamApi.closeTeamGoal(teamId);
+  const d = await r.json().catch(()=>({}));
+  if(!r.ok || !d.ok){ toast("Ошибка: "+(d.error||"не удалось закрыть цель")); return; }
+  S.teamDashboard=d;
+  S.teamDashboardLoaded=true;
+  S.ownerSelectedTeamId=teamId;
+  if(typeof isSubpageStackActive==="function" && isSubpageStackActive()){
+    closeSheet();
+    syncSubpageNav();
+  }else{
+    renderStats();
+  }
+  toast("Цель команды закрыта ✓");
+}
+
+async function disbandTeamFlow(teamId, fromEditSheet=false){
+  if(!teamId) return;
+  const dashboard = getLoadedTeamDashboard();
+  const team = (dashboard.teams || []).find(t=>String(t.id)===String(teamId));
+  if(!team){ toast("Команда не найдена"); return; }
+  try{
+    const step1 = window.confirm(`Расформировать команду "${ownerTeamNameV2(team)}"?`);
+    if(!step1) return;
+    const first = await TeamApi.disbandTeam(teamId, {});
+    const firstData = await first.json().catch(()=>({}));
+    const confirmToken = String(firstData.confirm_token || "").trim();
+    const needConfirm = firstData.error === "confirm_required" && !!confirmToken;
+    if(!needConfirm){
+      const reason = [String(first.status || ""), String(firstData.error || ""), String(firstData.message || "")]
+        .filter(Boolean)
+        .join(" · ");
+      toast("Не удалось начать расформирование" + (reason ? `: ${reason}` : ""));
+      return;
+    }
+    const step2 = window.confirm("Подтвердите еще раз. Команда уйдет в журнал и станет неактивной.");
+    if(!step2) return;
+    const second = await TeamApi.disbandTeam(teamId, { confirm_token: confirmToken });
+    const secondData = await second.json().catch(()=>({}));
+    if(!second.ok || !secondData.ok){ toast("Ошибка: "+(secondData.error||"не удалось расформировать")); return; }
+    S.teamDashboard = secondData;
+    S.teamDashboardLoaded = true;
+    S.ownerSelectedTeamId = null;
+    await Promise.all([loadTeamArchive(true), loadTeamRosterEvents(true)]);
+    if(fromEditSheet) closeSheet();
+    renderOwnerStatsPageV2Loaded();
+    toast("Команда расформирована и перемещена в журнал");
+  }catch(_e){
+    toast("Ошибка сети при расформировании");
+  }
+}
+
+function renderTeamleadTeamSwitcher(assigned, selectedId){
+  if(!assigned || assigned.length < 2) return "";
+  return `<div class="teamlead-team-switcher" style="display:flex;flex-wrap:wrap;gap:8px;margin:0 2px 12px">
+    ${assigned.map(t=>{
+      const active = String(t.id) === String(selectedId);
+      const color = ownerTeamColorV2(t);
+      return `<button type="button" class="btn ${active ? "" : "dark"}" style="padding:8px 12px;border-color:${active ? color : ""};${active ? `box-shadow:0 0 0 1px ${color}` : ""}" onclick="selectTeamleadTeamV2('${t.id}')">${ownerTeamNameV2(t)}</button>`;
+    }).join("")}
+  </div>`;
+}
+
+function renderTeamleadSelectedTeamV2(team, opts){
+  const showAgencyGoal=!(opts&&opts.includeAgencyGoal===false);
+  const ops=teamOps(team), done=teamDone(team);
   const memberDone=ops.map(ownerTeamMemberDoneV2);
   const best=Math.max(...memberDone,0);
   const nonzero=memberDone.filter(Boolean);
@@ -460,61 +1121,69 @@ function renderTeamleadSelectedTeamV2(team){
   const online=ops.filter(o=>o.active || o.online).length || ops.length;
   const canEditGoal = canEditTeam(team);
   const canManageMembers = canEditGoal && !!team?.can_lead_manage_members;
-  const goalEditButton = canEditGoal ? `<button class="btn dark goal-v3-btn" onclick="showOwnerTeamGoalSheetV2('${team.id}')">Изм.</button>` : "";
-  const membersButton = canManageMembers ? `<button class="btn dark td2-mini-btn" onclick="showTeamleadTeamSheetV2('${team.id}')">Состав</button>` : "";
-  return `${ownerAgencyGoalV3()}
-    <div class="card goal-card-v3 team" style="--team-color:${color}">
-      <div class="goal-v3-head"><div class="goal-v3-title">${ownerTeamIconV2(team)} Цель команды</div><div class="goal-v3-actions"><div class="goal-v3-period">3 дн. осталось</div>${goalEditButton}</div></div>
-      <div class="goal-v3-body"><div><div class="goal-v3-label">Цель</div><div class="goal-v3-target">${fmtA(goal)}</div></div><div class="goal-v3-percent">${pct}%</div></div>
-      <div class="small muted" style="position:relative;margin-top:4px">${ownerTeamNameV2(team)} - Тимлид: ${ownerTeamLeadNameV2(team)} - ${ops.length} операторов</div>
-      <div class="goal-v3-progress-wrap"><div class="goal-v3-earned">Внесено ${fmtA(done)}</div><div class="goal-v3-left">Осталось ${fmtA(left)}</div><div class="goal-v3-progress"><div style="width:${Math.min(100,pct)}%"></div></div></div>
-      <div class="goal-v3-warn">Отставание от плана: ${Math.max(0,100-pct)}%</div>
-      <div class="metrics"><div class="metric"><div class="label">Стандарт</div><div class="value">${fmtA(team.metrics?.standard_amount||0)}</div></div><div class="metric"><div class="label">Рекв. / Альт</div><div class="value">${fmtA(team.metrics?.alt_amount||0)}</div></div><div class="metric"><div class="label">KPI</div><div class="value">${team.metrics?.kpi_count||0} <span class="muted small">/ ${teamKpiGoal(team)}</span></div></div></div>
-    </div>
-    <div class="td2-metrics"><div class="td2-chip"><div class="td2-chip-label">ср. / день</div><div class="td2-chip-val">${fmtA(avg)}</div></div><div class="td2-chip"><div class="td2-chip-label">лучший</div><div class="td2-chip-val green">${fmtA(best)}</div><div class="td2-chip-note">оператор</div></div><div class="td2-chip"><div class="td2-chip-label">худший</div><div class="td2-chip-val red">${fmtA(worst)}</div><div class="td2-chip-note">оператор</div></div><div class="td2-chip"><div class="td2-chip-label">онлайн</div><div class="td2-chip-val green">${online}<span class="muted small">/${ops.length}</span></div></div></div>
-    <div class="td2-section-head"><div class="td2-section-title">Динамика периода</div><div class="badge blue">${ownerTeamPeriodV2()}</div></div>
-    <div class="card td2-chart"><div class="td2-bars">${ownerTeamBarsV2(team).map((b,i)=>`<div class="td2-bar-col"><div class="td2-bar" style="height:${Math.max(12,Math.round(b/Math.max(1,Math.max(...ownerTeamBarsV2(team)))*92))}px"></div><div class="td2-bar-day">${["01","","03","","05","","07","","10"][i]||""}</div></div>`).join("")}</div><div style="display:flex;gap:12px;margin-top:10px;font-size:11px;color:#b6c8e8"><span>Факт</span><span>План</span></div></div>
+  const membersButton = canManageMembers ? uiChipBtn("Состав", `showTeamleadTeamSheetV2('${team.id}')`) : "";
+  return `${showAgencyGoal?ownerAgencyGoalV3():""}
+    ${renderTeamGoalCardV3(team)}
+    <div class="td2-metrics"><div class="td2-chip"><div class="td2-chip-label">ср. / день</div><div class="td2-chip-val">${fmtA(avg)}</div></div><div class="td2-chip"><div class="td2-chip-label">лучший</div><div class="td2-chip-val green">${fmtA(best)}</div><div class="td2-chip-note">оператор</div></div><div class="td2-chip"><div class="td2-chip-label">худший</div><div class="td2-chip-val red">${fmtA(worst)}</div><div class="td2-chip-note">оператор</div></div><div class="td2-chip" onclick="showOnlineOperatorsSheet()" style="cursor:pointer" title="Список операторов на смене"><div class="td2-chip-label">онлайн</div><div class="td2-chip-val green">${online}<span class="muted small">/${ops.length}</span></div></div></div>
+    ${renderOwnerTeamPeriodChartCard()}
+    <div id="insight-banners-team" class="insight-banners-stack"></div>
     <div class="td2-section-head"><div class="td2-section-title">Операторы</div>${membersButton}</div>
-    <div class="td2-members">${ops.map((o,i)=>renderOwnerTeamOperatorRowV2(o, team, i)).join("") || `<div class="card"><div class="small muted">Состав пока пустой.</div></div>`}</div>
-    <div id="stage4-owner-team-panels"></div>`;
+    <div class="td2-members">${ops.map((o,i)=>renderOwnerTeamOperatorRowV2(o, team, i)).join("") || `<div class="card"><div class="small muted">Состав пока пустой.</div></div>`}</div>`;
 }
 
 function renderTeamleadStatsPage(){
   const el=document.getElementById("page-stats");
   const d=getLoadedTeamDashboard();
-  const teams=d.teams || [];
+  const teams=(d.teams || []);
   const editable=(d.editable_team_ids || []).map(String);
   const assigned=editable.length ? teams.filter(t=>editable.includes(String(t.id))) : [];
-  const selectedId = S.ownerSelectedTeamId || "";
-  const canBrowseTeams = typeof canViewOtherTeams === "function" && canViewOtherTeams();
-  const visibleTeams = canBrowseTeams ? teams : assigned;
+  const canBrowseTeams = !!d.can_view_all_teams;
+  const visibleTeams = teams;
 
-  if(selectedId){
-    const selectedTeam = visibleTeams.find(t=>String(t.id)===String(selectedId));
-    if(selectedTeam){
-      el.innerHTML = teamleadTeamShellV3(renderTeamleadSelectedTeamV2(selectedTeam));
-      renderStage4Panels("stage4-owner-team-panels", "team", selectedTeam.id);
-      return;
-    }
-    S.ownerSelectedTeamId = "";
+  if(!visibleTeams.length){
+    el.innerHTML = teamleadTeamShellV3(`${ownerAgencyGoalV3()}<div class="card"><div class="small muted">Команд пока нет.</div></div>`);
+    return;
   }
-
   if(!assigned.length && !canBrowseTeams){
     el.innerHTML = teamleadTeamShellV3(`${ownerAgencyGoalV3()}<div class="card"><div class="small muted">Команда не назначена. Owner должен назначить этого тимлида в настройках команды.</div></div>`);
     return;
   }
 
   if(!assigned.length && canBrowseTeams){
+    const freeCountBrowse = Number(d.free_operators_count || 0);
+    const rosterCountBrowse = Array.isArray(S.teamRosterEvents) ? S.teamRosterEvents.length : 0;
+    const archiveCountBrowse = Array.isArray(S.teamArchive) ? S.teamArchive.length : 0;
     el.innerHTML = teamleadTeamShellV3(`${ownerAgencyGoalV3()}
-      <div class="between" style="margin:12px 2px 8px"><div class="ct" style="margin:0">Команды агентства</div><span class="badge blue">только просмотр</span></div>
+      ${renderTeamsToolbarV3({ archiveCount: archiveCountBrowse, rosterCount: rosterCountBrowse, freeCount: freeCountBrowse, canCreate:false })}
+      <div class="between" style="margin:4px 2px 8px"><div class="ct" style="margin:0;font-size:12px">Команды агентства</div><span class="badge blue">только просмотр</span></div>
       ${visibleTeams.map(renderTeamleadOverviewCardV2).join("") || `<div class="card"><div class="small muted">Команд пока нет</div></div>`}`);
     return;
   }
 
-  const team = assigned.find(t=>String(t.id)===String(selectedId)) || assigned[0];
+  const resolvedSelectedId = resolveTeamleadSelectedTeamId(editable);
+  const team = assigned.find(t=>String(t.id)===String(resolvedSelectedId)) || assigned[0];
+  const otherAssigned = assigned.filter(t=>String(t.id)!==String(team.id));
+  const foreignTeams = canBrowseTeams
+    ? visibleTeams.filter(t=>!editable.includes(String(t.id)))
+    : [];
   S.ownerSelectedTeamId = team.id;
-  el.innerHTML = teamleadTeamShellV3(renderTeamleadSelectedTeamV2(team));
-  renderStage4Panels("stage4-owner-team-panels", "team", team.id);
+  const freeCountLead = Number(d.free_operators_count || 0);
+  const rosterCountLead = Array.isArray(S.teamRosterEvents) ? S.teamRosterEvents.length : 0;
+  const archiveCountLead = Array.isArray(S.teamArchive) ? S.teamArchive.length : 0;
+  const leadToolbar = (freeCountLead > 0 || canBrowseTeams)
+    ? renderTeamsToolbarV3({ archiveCount: archiveCountLead, rosterCount: rosterCountLead, freeCount: freeCountLead, canCreate:false, showJournal: canBrowseTeams })
+    : "";
+  const switcher = renderTeamleadTeamSwitcher(assigned, team.id);
+  const otherAssignedBlock = otherAssigned.length
+    ? `<div class="between" style="margin:12px 2px 8px"><div class="ct" style="margin:0">Мои команды</div></div>${otherAssigned.map(renderTeamleadOverviewCardV2).join("")}`
+    : "";
+  const foreignBlock = foreignTeams.length
+    ? `<div class="between" style="margin:12px 2px 8px"><div class="ct" style="margin:0">Другие команды</div><span class="badge blue">только просмотр</span></div>${foreignTeams.map(renderTeamleadOverviewCardV2).join("")}`
+    : "";
+  el.innerHTML = teamleadTeamShellV3(`${leadToolbar}${switcher}${renderTeamleadSelectedTeamV2(team)}
+    ${otherAssignedBlock}${foreignBlock}`);
+  renderInsightBannersForStats("insight-banners-team", "team", team.id);
+  setTimeout(()=>drawOwnerTeamPeriodChart(team), 50);
 }
 function showTeamleadTeamSheetV2(teamId){
   const d=getLoadedTeamDashboard();
@@ -543,14 +1212,17 @@ function renderTeamleadTeamSheetV2(){
     return;
   }
   const all=(dashboard.operators||[]);
-  const filtered=all.filter(o=>{
-    const currentTeamId = String(o.current_team_id || "");
-    const matchesTeam = currentTeamId === String(draft.id);
-    const isFree = !currentTeamId;
-    const allowByFilter = draft.filter === "free" ? isFree : (isFree || matchesTeam);
-    const matchesSearch = String(o.name||"").toLowerCase().includes(String(draft.q||"").toLowerCase());
-    return allowByFilter && matchesSearch;
-  });
+  const filtered=sortOperatorsForTeamPicker(
+    all.filter(o=>{
+      const currentTeamId = String(o.current_team_id || "");
+      const matchesTeam = currentTeamId === String(draft.id);
+      const isFree = !currentTeamId;
+      const allowByFilter = draft.filter === "free" ? isFree : (isFree || matchesTeam);
+      const matchesSearch = String(o.name||"").toLowerCase().includes(String(draft.q||"").toLowerCase());
+      return allowByFilter && matchesSearch;
+    }),
+    draft.id
+  );
   const perPage=6;
   const totalPages=Math.max(1, Math.ceil(filtered.length / perPage));
   draft.page=Math.min(Math.max(draft.page||0,0), totalPages - 1);
@@ -560,14 +1232,15 @@ function renderTeamleadTeamSheetV2(){
     <div class="card" style="padding:11px;margin-bottom:10px;background:rgba(255,255,255,.035)"><div class="small muted">Тимлид управляет только составом. Название и настройки команды меняет owner.</div></div>
     <div class="split" style="margin:10px 0"><button class="btn dark" onclick="S.teamleadTeamDraftV2.filter='all';S.teamleadTeamDraftV2.page=0;renderTeamleadTeamSheetV2()">Все</button><button class="btn dark" onclick="S.teamleadTeamDraftV2.filter='free';S.teamleadTeamDraftV2.page=0;renderTeamleadTeamSheetV2()">Без команды</button></div>
     <input class="input" placeholder="Поиск оператора" value="${draft.q}" oninput="S.teamleadTeamDraftV2.q=this.value;S.teamleadTeamDraftV2.page=0;renderTeamleadTeamSheetV2()" style="margin-bottom:8px">
-    ${pageOps.map(o=>`<div class="operator-row ${draft.members.has(String(o.operator_id))?'selected':''}" style="--draft-color:${ownerTeamColorV2(team)}" onclick="toggleTeamleadDraftMemberV2('${o.operator_id}')"><div class="check">${draft.members.has(String(o.operator_id))?'✓':''}</div><div style="flex:1"><b>${o.name}</b><div class="mini muted">${o.current_team_name?`Сейчас: ${o.current_team_name}`:'без команды'}</div></div>${o.current_team_name&&String(o.current_team_id)!==String(team.id)?'<span class="badge orange">занят</span>':''}</div>`).join("") || `<div class="card"><div class="small muted">Операторы не найдены.</div></div>`}
+    ${pageOps.map(o=>{const busy=o.current_team_name&&String(o.current_team_id)!==String(team.id); return `<div class="operator-row ${draft.members.has(String(o.operator_id))?'selected':''} ${busy?'disabled':''}" style="--draft-color:${ownerTeamColorV2(team)}" onclick="toggleTeamleadDraftMemberV2('${o.operator_id}', ${busy?'true':'false'})"><div class="check">${draft.members.has(String(o.operator_id))?'✓':''}</div><div style="flex:1"><b>${o.name}</b><div class="mini muted">${o.current_team_name?`Сейчас: ${o.current_team_name}`:'без команды'}</div></div>${busy?'<span class="badge orange">занят</span>':''}</div>`}).join("") || `<div class="card"><div class="small muted">Операторы не найдены.</div></div>`}
     <div class="between" style="margin:8px 0 10px"><button class="btn dark" onclick="S.teamleadTeamDraftV2.page=Math.max(0,(S.teamleadTeamDraftV2.page||0)-1);renderTeamleadTeamSheetV2()" style="width:72px;padding:8px">&larr;</button><div class="badge blue">${draft.page+1}/${totalPages}</div><button class="btn dark" onclick="S.teamleadTeamDraftV2.page=Math.min(${totalPages-1},(S.teamleadTeamDraftV2.page||0)+1);renderTeamleadTeamSheetV2()" style="width:72px;padding:8px">&rarr;</button></div>
     <button class="btn green" onclick="saveTeamleadTeamFormV2()">Сохранить состав</button><button class="btn dark" onclick="closeSheet()" style="margin-top:8px">Отмена</button></div>`, {fullscreen:true});
 }
 
-function toggleTeamleadDraftMemberV2(id){
+function toggleTeamleadDraftMemberV2(id,busy=false){
   const draft=S.teamleadTeamDraftV2;
   if(!draft) return;
+  if(busy){ toast("Оператор уже занят в другой команде"); return; }
   const opId=String(id||"");
   if(!opId) return;
   draft.members.has(opId) ? draft.members.delete(opId) : draft.members.add(opId);
@@ -592,19 +1265,20 @@ async function saveTeamleadTeamFormV2(){
   S.teamDashboard=d;
   S.teamDashboardLoaded=true;
   S.ownerSelectedTeamId=d.saved_team_id || draft.id;
+  await _afterTeamRosterSave(d);
   closeSheet();
   renderTeamleadStatsPage();
 }
 
-function renderStats(){
-  if(S.statsOp) { renderOpStats(); return; }
+async function renderStats(){
+  if(S.statsOp && !(typeof isSubpageStackActive==="function" && isSubpageStackActive())) { renderOpStats(); return; }
   if(!S.teamDashboardLoaded){
     renderTeamRoleLoading();
-    loadTeamDashboard(false)
+    loadTeamDashboard(true)
       .then(()=>renderStats())
       .catch(()=>{
         if(S.isAdmin) renderAdminStats();
-        else renderOpGoalPage();
+        else void renderOpGoalPage();
       });
     return;
   }
@@ -614,6 +1288,11 @@ function renderStats(){
     return;
   }
   if(role === "teamlead"){
+    const d = S.teamDashboard || {};
+    if(d.can_view_all_teams){
+      Promise.all([loadTeamRosterEvents(false), loadTeamArchive(false)]).finally(() => renderTeamleadStatsPage());
+      return;
+    }
     renderTeamleadStatsPage();
     return;
   }
@@ -621,14 +1300,19 @@ function renderStats(){
     renderAdminStats();
     return;
   }
-  renderOpGoalPage();
+  await renderOpGoalPage();
 }
 
 // OPERATOR: goals page
-function renderOpGoalPage(){
+async function renderOpGoalPage(){
   const op=getCurrentOperator();
   const el=document.getElementById("page-stats");
+  if(!el) return;
   const t=S.opGoalTab;
+  el.innerHTML=`<div class="goal-cards-scope"><div class="card"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка целей...</div></div></div>`;
+  try{
+    await Promise.all([loadTeamDashboard(true), loadAgencyGoal(), loadTeamGoalProgress()]);
+  }catch(_e){}
 
   const tabs=`<div class="tabs" style="margin-bottom:14px">
     <button class="tab ${t==="team"?"active":""}" onclick="S.opGoalTab='team';renderStats()">⭐ Мои успехи</button>
@@ -639,7 +1323,7 @@ function renderOpGoalPage(){
   if(t==="team") body=_renderOpTeamTab(op);
   if(t==="kpi")  body=_renderOpGoalsTab(op);
 
-  el.innerHTML=tabs+body;
+  el.innerHTML=`<div class="goal-cards-scope">${tabs}${body}</div>`;
 
   requestAnimationFrame(()=>{
     if(t==="team") _drawOpTeamChart(op);
@@ -832,8 +1516,8 @@ function renderAdminStats(){
     </div>`;
   }).join("");
 
-  el.innerHTML=`${renderAgencyGoalCard()}${teamGoalCard}${statsGrid}${chartHtml}${opsHtml}<div id="stage4-admin-panels"></div>`;
-  renderAdminStage4Panels();
+  el.innerHTML=`${renderAgencyGoalCard()}${teamGoalCard}${statsGrid}${chartHtml}${opsHtml}<div id="insight-banners-admin" class="insight-banners-stack"></div>`;
+  renderAdminInsightBanners();
 
   // Рисуем график
   if(_dailyChartInst){ _dailyChartInst.destroy(); _dailyChartInst=null; }
@@ -1009,9 +1693,10 @@ async function loadMyPayroll(){
     MY_PAYOUTS = d.payouts || [];
     const op=getCurrentOperator();
     if(op && MY_PAYROLL){
-      op.salary = Number(MY_PAYROLL.total_amount || 0);
+      const visible = Number(MY_PAYROLL.operator_visible_amount ?? MY_PAYROLL.base_amount ?? MY_PAYROLL.total_amount ?? 0);
+      op.salary = visible;
       op.bonus = 0;
-      op.owed = Number(MY_PAYROLL.total_amount || 0);
+      op.owed = visible;
       op.payrollRevenue = Number(MY_PAYROLL.revenue_amount || 0);
       op.payrollGoal = Number(MY_PAYROLL.goal_amount || 0);
       op.payrollGoalReached = !!MY_PAYROLL.goal_reached;
@@ -1024,7 +1709,7 @@ async function loadMyPayroll(){
         status: p.status || "pending",
         date: p.created_at ? new Date(p.created_at).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",year:"2-digit",hour:"2-digit",minute:"2-digit"}) : "",
         revenue: Number(p.revenue_amount || 0),
-        amt: Number(p.total_amount || 0),
+        amt: Number(p.operator_visible_amount ?? p.display_amount ?? p.base_amount ?? 0),
       }));
     }
   }catch(e){
@@ -1047,6 +1732,7 @@ async function loadModelPayroll(){
 
 async function loadPayroll(){
   if(!S.isAdmin) return;
+  await Promise.resolve(loadRealData?.()).catch(()=>null);
   await Promise.all([loadOperatorPayroll(), loadModelPayroll()]);
 }
 
@@ -1191,9 +1877,12 @@ async function showTeamGoalHistorySheet(){
       </div>
     </div>`;
   }).join("");
-  showSheet(`<h3>История целей команды</h3>
-    ${items.length ? cards : `<div style="font-size:12px;color:var(--hint);padding:14px 0;text-align:center">История пуста — пока ни одна цель не зафиксирована</div>`}
-    <button class="sheetbtn cancel" onclick="closeSheet()">Закрыть</button>`, {fullscreen:true});
+  openJournalSubpage("team-goal-history", () => `<div class="journal-shell">
+    <div class="journal-header">
+      <div style="font-size:14px;font-weight:900">История целей команды</div>
+    </div>
+    <div class="journal-list">${items.length ? cards : `<div style="font-size:12px;color:var(--hint);padding:14px 0;text-align:center">История пуста — пока ни одна цель не зафиксирована</div>`}</div>
+  </div>`);
 }
 
 async function saveAllKpiGoals(keepSheet=false){
@@ -1278,11 +1967,10 @@ function showDayStatsSheet(dayNum, yearArg=null, monthArg=null){
     </div>`;
   }).join("")||`<div class="empty"><div class="empty-icon">📭</div><div>Нет подтвержденных данных за этот день</div></div>`;
 
-  showSheet(`<div class="journal-shell">
+  openJournalSubpage(`stats-day-${dayNum}`, () => `<div class="journal-shell">
     <div class="journal-header">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
         <div style="font-size:14px;font-weight:900">📅 ${dayNum} ${mn} ${y}</div>
-        <button onclick="closeSheet()" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--hint);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">Закрыть</button>
       </div>
       <div style="background:rgba(37,99,235,.12);border:1px solid rgba(37,99,235,.25);border-radius:12px;padding:12px 14px">
         <div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Общий доход</div>
@@ -1291,7 +1979,7 @@ function showDayStatsSheet(dayNum, yearArg=null, monthArg=null){
       </div>
     </div>
     <div class="journal-list">${rowsHtml}</div>
-  </div>`, { fullscreen:true });
+  </div>`, { replace: false });
 }
 
 function showAllDaysSheet(){
@@ -1301,7 +1989,7 @@ function showAllDaysSheet(){
     const d=i+1;
     const ds=`${d<10?"0"+d:d} ${mn}`;
     const isBest=i===_bestDayIdx, isWorst=i===_worstDayIdx;
-    return `<div onclick="closeSheet();setTimeout(()=>showDayStatsSheet(${d}),200)" style="display:flex;justify-content:space-between;align-items:center;padding:10px 8px;border-radius:10px;cursor:pointer;border-bottom:1px solid rgba(255,255,255,.04)" ontouchstart="this.style.background='rgba(255,255,255,.06)'" ontouchend="this.style.background='transparent'">
+    return `<div onclick="showDayStatsSheet(${d})" style="display:flex;justify-content:space-between;align-items:center;padding:10px 8px;border-radius:10px;cursor:pointer;border-bottom:1px solid rgba(255,255,255,.04)" ontouchstart="this.style.background='rgba(255,255,255,.06)'" ontouchend="this.style.background='transparent'">
       <div style="font-size:13px;color:var(--hint)">${ds}${isBest?" 🔥":isWorst?" 📉":""}</div>
       <div style="display:flex;align-items:center;gap:8px">
         <div style="font-size:14px;font-weight:700;color:var(--blue)">${fmtA(total)}</div>
@@ -1310,11 +1998,10 @@ function showAllDaysSheet(){
     </div>`;
   }).join("");
 
-  showSheet(`<div class="journal-shell">
+  openJournalSubpage("stats-all-days", () => `<div class="journal-shell">
     <div class="journal-header">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
         <div style="font-size:14px;font-weight:900">📆 Все дни</div>
-        <button onclick="closeSheet()" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--hint);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">Закрыть</button>
       </div>
       <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--hint)">
         <span>${DAY_OF_MONTH} дней данных</span>
@@ -1322,7 +2009,7 @@ function showAllDaysSheet(){
       </div>
     </div>
     <div class="journal-list">${rows}</div>
-  </div>`, { fullscreen:true });
+  </div>`);
 }
 
 
@@ -1334,7 +2021,12 @@ let _opBarInst=null;
 function openTeamOpStats(tg, teamId, operatorId){
   setStatsOperatorContext({ scope: "team", teamId: String(teamId || ""), operatorId: String(operatorId || "") });
   S.statsOp=tg;
-  renderOpStats();
+  pushSubpage({
+    key:"team-op:"+tg,
+    render:()=>buildOpStatsHtml({ showBack:false }),
+    afterRender:()=>mountOpStatsCharts(),
+    onClose:()=>{ clearStatsOperatorContext(); S.statsOp=null; },
+  });
 }
 
 function openOpStats(tg){
@@ -1343,12 +2035,25 @@ function openOpStats(tg){
   renderOpStats();
 }
 
-function renderOpStats(){
+let _opStatsVm=null;
+function resolveActiveCtxTeam(teamId, operatorId){
+  const teams=(getLoadedTeamDashboard().teams||[]);
+  if(teamId){
+    const direct=teams.find(t=>String(t.id)===String(teamId));
+    if(direct) return direct;
+  }
+  if(operatorId){
+    return teams.find(t=>(t.members||[]).some(m=>String(m.operator_id||"")===String(operatorId)))||null;
+  }
+  return null;
+}
+function collectOpStatsViewModel(){
   const op=OPS.find(o=>o.tg===S.statsOp);
-  if(!op) return;
-  const el=document.getElementById("page-stats");
+  if(!op) return null;
   const ctx = S.statsOpContext || null;
-  const ctxTeam = ctx && ctx.scope === "team" ? (getLoadedTeamDashboard().teams || []).find(t=>String(t.id)===String(ctx.teamId || "")) : null;
+  const ctxTeam = ctx && ctx.scope === "team"
+    ? resolveActiveCtxTeam(ctx.teamId, ctx.operatorId || op._uuid)
+    : null;
   const ctxMember = ctxTeam ? (ctxTeam.members || []).find(m=>String(m.operator_id||"")===String(ctx.operatorId||"")) : null;
   const targetInfo=getTeamOperatorTarget(op);
   const opGoal=ctxMember ? Number(ctxMember.target_amount || 0) : Number(targetInfo.targetAmount||op.goal||0);
@@ -1369,37 +2074,45 @@ function renderOpStats(){
   const opChange=changePct(op.earned, op.prev_earned);
   const opChangeBadge=`<span style="background:${opChange===null?"rgba(255,255,255,.06)":opChange>=0?"rgba(74,222,128,.15)":"rgba(248,113,113,.15)"};color:${changeBadgeColor(opChange)};font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px">${changeBadgeText(opChange)}</span>`;
 
-  const today=DAY_OF_MONTH;
-  const dLabels=Array.from({length:today},(_,i)=>i+1);
-  const dData=dLabels.map(d=>op.spark[d-1]||0);
-  const avgVal=Math.round(opEarned/Math.max(today,1));
-  const avgLine=dLabels.map(()=>avgVal);
-  const opApprovedEntries = getApprovedEntries({ opTg: op.tg });
-
-  const kpiMap = new Map();
-  opApprovedEntries.filter(e=>(e.typeId||"")==="kpi").forEach(e=>{
-    const key = (e.subtype || "Без подтипа").trim();
-    kpiMap.set(key, (kpiMap.get(key) || 0) + 1);
-  });
-  const opKpiGoals = KPI_GOALS[String(op._uuid)] || {};
-  Object.keys(opKpiGoals).forEach(type=>{
-    if(!kpiMap.has(type)) kpiMap.set(type, 0);
-  });
-  const kpiBreakdown = Array.from(kpiMap.entries())
-    .sort((a,b)=>(opKpiGoals[b[0]]||0)-(opKpiGoals[a[0]]||0) || b[1]-a[1])
-    .map(([type, done], idx)=>({
-      type,
-      done,
-      target: parseInt(opKpiGoals[type] || 0, 10) || 0,
-      color: MODEL_COLOR_POOL[idx % MODEL_COLOR_POOL.length],
-    }));
+  const opApprovedEntries = ctxTeam && goalInfo
+    ? getApprovedEntriesByRange(goalInfo.from, goalInfo.to, { opTg: op.tg })
+    : getApprovedEntries({ opTg: op.tg });
+  const kpiPack = ctxMember
+    ? buildKpiRowsForMember(ctxMember, op, goalInfo)
+    : { hasGoal: false, rows: [], totalDone: 0, totalTarget: 0 };
+  const kpiBreakdown = kpiPack.hasGoal
+    ? kpiPack.rows.map((row, idx)=>({
+        type: row.name,
+        done: row.count,
+        target: row.target,
+        color: MODEL_COLOR_POOL[idx % MODEL_COLOR_POOL.length],
+      }))
+    : [];
+  const kpiAssignBtn = ctxTeam && canEditTeam(ctxTeam)
+    ? `<button class="btn dark" style="margin-top:10px;padding:8px 12px;font-size:12px" onclick="showOwnerTeamGoalSheetV2('${ctxTeam.id}')">Задать KPI</button>`
+    : "";
 
   // По типам/моделям — только реальные approved записи из БД
   const incomeTypes = buildTypeBreakdown(opApprovedEntries, opEarned).slice(0,6);
   const modelShare = buildModelBreakdown(opApprovedEntries, opEarned).slice(0,6);
-
-  el.innerHTML=`
-    <button class="backbtn" onclick="clearStatsOperatorContext();S.statsOp=null;renderStats()">← Все операторы</button>
+  return {
+    op, ctxTeam, goalInfo, opGoal, opEarned, opDaysLeft, pct, goalReached, goalTargetColor,
+    tClass, tIcon, tText, opChangeBadge, kpiPack, kpiBreakdown, kpiAssignBtn, incomeTypes, modelShare,
+  };
+}
+function buildOpStatsHtml(opts){
+  const vm=collectOpStatsViewModel();
+  if(!vm) return `<div class="card"><div class="small muted">Оператор не найден</div></div>`;
+  _opStatsVm=vm;
+  const showBack=!(opts&&opts.showBack===false);
+  const {
+    op, goalInfo, opGoal, opEarned, opDaysLeft, pct, goalReached, goalTargetColor,
+    tClass, tIcon, tText, opChangeBadge, kpiPack, kpiBreakdown, kpiAssignBtn, incomeTypes, modelShare,
+  }=vm;
+  const backBtn=showBack
+    ? `<button class="backbtn" onclick="clearStatsOperatorContext();S.statsOp=null;renderStats()">← Все операторы</button>`
+    : "";
+  return `${backBtn}
     <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px">
       ${opAva(op,44)}
       <div>
@@ -1442,19 +2155,38 @@ function renderOpStats(){
     </div>
 
     <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
-        <div class="ct" style="margin-bottom:0">По дням</div>
+      <div class="ct">По моделям</div>
+      ${modelShare.length ? modelShare.map(m=>{
+        const amt=Math.round(m.amount||0);
+        const pctL=Math.round((m.pct||0)*100);
+        const typeLines=(m.types||[]).map(([label,p])=>`<div style="display:flex;justify-content:space-between;font-size:10px;color:var(--hint);padding:2px 0"><span>${escapeHtml(label)}</span><span>${p}% · ${fmtA(Math.round(amt*p/100))}</span></div>`).join("");
+        return `<div style="margin-bottom:10px">
+          <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px">
+            <span>${escapeHtml(m.name)}</span>
+            <span style="font-weight:700">${fmtA(amt)} <span style="color:var(--hint);font-weight:400">(${pctL}%)</span></span>
+          </div>
+          <div style="height:5px;background:rgba(255,255,255,.08);border-radius:3px;overflow:hidden;margin-bottom:4px">
+            <div style="height:100%;width:${Math.max(4,pctL)}%;background:${m.color||'var(--btn)'};border-radius:3px"></div>
+          </div>
+          ${typeLines}
+        </div>`;
+      }).join("") : `<div style="font-size:12px;color:var(--hint)">Нет данных</div>`}
+    </div>
+
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <div class="ct" style="margin-bottom:0;text-transform:uppercase;font-size:11px;color:var(--hint);letter-spacing:.4px">По дням</div>
         <div style="font-size:11px;color:var(--hint)">Дней осталось <b style="color:var(--text)">${opDaysLeft}</b></div>
       </div>
-      <div style="position:relative;height:130px;width:100%;overflow:hidden"><canvas id="op-chart"></canvas></div>
+      <div style="position:relative;height:150px;width:100%;overflow:hidden"><canvas id="op-chart"></canvas></div>
     </div>
 
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-        <div class="ct" style="margin-bottom:0">KPI Выполнение</div>
-        <span style="font-size:11px;color:var(--hint)">план админа / факт</span>
+        <div class="ct" style="margin-bottom:0">KPI выполнение</div>
+        ${kpiPack.hasGoal ? `<span style="font-size:12px;font-weight:900;color:var(--green)">${kpiPack.totalDone}/${kpiPack.totalTarget}</span>` : ""}
       </div>
-      ${(kpiBreakdown.length?kpiBreakdown:[{type:"Нет KPI",done:0,target:0,color:"#64748b"}]).map(k=>{
+      ${kpiPack.hasGoal ? kpiBreakdown.map(k=>{
         const maxDots=Math.max(k.target,k.done,1);
         const dots=Array.from({length:maxDots},(_,i)=>
           `<span style="width:13px;height:13px;border-radius:50%;display:inline-block;flex-shrink:0;background:${i<k.done?k.color:"rgba(255,255,255,.1)"}"></span>`
@@ -1462,66 +2194,36 @@ function renderOpStats(){
         return `<div style="display:flex;align-items:center;gap:8px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.05)">
           <span style="background:${k.color}22;color:${k.color};font-size:11px;padding:3px 8px;border-radius:6px;min-width:72px;text-align:center;font-weight:600;flex-shrink:0">${k.type}</span>
           <div style="flex:1;display:flex;gap:3px;flex-wrap:wrap">${dots}</div>
-          <div style="font-size:12px;font-weight:700;color:${k.target>0&&k.done>=k.target?"var(--green)":"var(--hint)"};min-width:28px;text-align:right">${k.done}/${k.target||"—"}</div>
+          <div style="font-size:12px;font-weight:700;color:${k.target>0&&k.done>=k.target?"var(--green)":"var(--hint)"};min-width:28px;text-align:right">${k.done}/${k.target}</div>
         </div>`;
-      }).join("")}
+      }).join("") : `<div style="font-size:12px;color:var(--hint);line-height:1.45">KPI цели не заданы.</div>${kpiAssignBtn}`}
     </div>
 
-    <div class="card">
-      <div class="ct">По типам дохода</div>
-      <div style="display:flex;align-items:center;gap:16px">
-        <div style="position:relative;width:90px;height:90px;flex-shrink:0;overflow:hidden">
-          <canvas id="income-donut" width="90" height="90"></canvas>
-        </div>
-        <div style="flex:1">
-          ${incomeTypes.map(t=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:3px 0">
-            <div style="display:flex;align-items:center;gap:6px">
-              <span style="width:9px;height:9px;border-radius:50%;background:${t.color};display:inline-block;flex-shrink:0"></span>
-              <span style="font-size:12px">${t.name}</span>
-            </div>
-            <span style="font-size:12px;font-weight:700">${t.pct}%</span>
-          </div>`).join("")}
-        </div>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="ct">По моделям</div>
-      ${modelShare.map(m=>{
-        const amt=Math.round(m.amount||0);
-        const pctL=Math.round((m.pct||0)*100);
-        return `<div style="margin-bottom:10px">
-          <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px">
-            <span>${m.name}</span>
-            <span style="font-weight:700">${fmtA(amt)} <span style="color:var(--hint);font-weight:400">(${pctL}%)</span></span>
-          </div>
-          <div style="height:5px;background:rgba(255,255,255,.08);border-radius:3px;overflow:hidden">
-            <div style="height:100%;width:${Math.max(4,pctL)}%;background:${m.color||'var(--btn)'};border-radius:3px;transition:width .5s"></div>
-          </div>
-        </div>`;
-      }).join("")}
     </div>`;
-
-  // Пончик цели
+}
+function mountOpStatsCharts(){
+  const vm=_opStatsVm;
+  if(!vm) return;
+  const { op, ctxTeam, goalInfo, opGoal, opEarned, pct }=vm;
   if(_donutInst){_donutInst.destroy();_donutInst=null;}
   const dc2=document.getElementById("dc2");
   if(dc2) _donutInst=new Chart(dc2,{type:"doughnut",data:{datasets:[{data:[pct,100-pct],backgroundColor:[pct>=100?"#4ade80":op.color,"rgba(255,255,255,.06)"],borderWidth:0}]},options:{cutout:"72%",plugins:{legend:{display:false},tooltip:{enabled:false}},animation:{duration:400}}});
-
-  // Барчарт по дням (оранжевый)
-  if(_opBarInst){_opBarInst.destroy();_opBarInst=null;}
-  const oc=document.getElementById("op-chart");
-  if(oc) _opBarInst=new Chart(oc,{type:"bar",data:{labels:dLabels,datasets:[
-    {label:"Факт",data:dData,backgroundColor:"rgba(251,146,60,.55)",borderColor:"#fb923c",borderWidth:1,borderRadius:3},
-    {label:"Среднее",data:avgLine,type:"line",borderColor:"rgba(255,255,255,.3)",borderDash:[4,3],borderWidth:1.5,fill:false,pointRadius:0},
-  ]},options:{responsive:true,maintainAspectRatio:false,animation:{duration:300},plugins:{legend:{display:false}},scales:{
-    x:{grid:{display:false},ticks:{color:"rgba(255,255,255,.3)",font:{size:9},maxTicksLimit:10}},
-    y:{grid:{color:"rgba(255,255,255,.04)"},ticks:{color:"rgba(255,255,255,.3)",font:{size:9},callback:v=>"$"+v}}
-  }}});
-
-  // Пончик по типам дохода
-  if(_incomeDonutInst){_incomeDonutInst.destroy();_incomeDonutInst=null;}
-  const idc=document.getElementById("income-donut");
-  if(idc) _incomeDonutInst=new Chart(idc,{type:"doughnut",data:{datasets:[{data:incomeTypes.map(t=>t.pct),backgroundColor:incomeTypes.map(t=>t.color),borderWidth:0,borderRadius:2}]},options:{cutout:"60%",plugins:{legend:{display:false},tooltip:{enabled:false}},animation:{duration:500}}});
+  setTimeout(()=>{
+    if(ctxTeam && goalInfo){
+      drawGoalPeriodBarChart("op-chart", buildOperatorGoalPeriodDailySeries(op, goalInfo), opEarned);
+      return;
+    }
+    const today=DAY_OF_MONTH;
+    const dLabels=Array.from({length:today},(_,i)=>i+1);
+    const dData=dLabels.map(d=>op.spark[d-1]||0);
+    drawGoalPeriodBarChart("op-chart", { labels: dLabels, totals: dData }, op.earned);
+  }, 50);
+}
+function renderOpStats(){
+  const el=document.getElementById("page-stats");
+  if(!el) return;
+  el.innerHTML=buildOpStatsHtml({ showBack:true });
+  mountOpStatsCharts();
 }
 
 

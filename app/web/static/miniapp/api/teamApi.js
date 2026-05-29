@@ -26,6 +26,28 @@
     });
   }
 
+  function closeTeamGoal(teamId) {
+    return global.MiniAppApi.request(`/api/miniapp/teams/${teamId}/goal/close`, {
+      method: "POST",
+    });
+  }
+
+  function disbandTeam(teamId, payload) {
+    return global.MiniAppApi.request(`/api/miniapp/teams/${teamId}/disband`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload || {}),
+    });
+  }
+
+  function listTeamArchive() {
+    return global.MiniAppApi.request(`/api/miniapp/teams/archive?_ts=${Date.now()}`, { cache: "no-store" });
+  }
+
+  function listTeamRosterEvents() {
+    return global.MiniAppApi.request(`/api/miniapp/teams/roster-events?_ts=${Date.now()}`, { cache: "no-store" });
+  }
+
   function updateAgencySettings(payload) {
     return global.MiniAppApi.request("/api/miniapp/agency-settings", {
       method: "PUT",
@@ -43,12 +65,34 @@
     return global.MiniAppApi.request(`/api/miniapp/leaderboard?${q.toString()}`, { cache: "no-store" });
   }
 
-  function activityFeed(teamId, limit) {
+  function activityFeed(teamIdOrOpts, limit) {
     const q = new URLSearchParams();
+    let teamId = teamIdOrOpts;
+    let lim = limit;
+    let scope = null;
+    let since = null;
+    if (teamIdOrOpts && typeof teamIdOrOpts === "object") {
+      teamId = teamIdOrOpts.teamId;
+      lim = teamIdOrOpts.limit;
+      scope = teamIdOrOpts.scope;
+      since = teamIdOrOpts.since;
+    }
     if (teamId) q.set("team_id", String(teamId));
-    if (limit) q.set("limit", String(limit));
+    if (lim) q.set("limit", String(lim));
+    if (scope) q.set("scope", String(scope));
+    if (since) q.set("since", String(since));
     q.set("_ts", String(Date.now()));
     return global.MiniAppApi.request(`/api/miniapp/activity/feed?${q.toString()}`, { cache: "no-store" });
+  }
+
+  function bestChecks(opts) {
+    const q = new URLSearchParams();
+    const teamId = opts && opts.teamId;
+    const scopes = opts && opts.scopes;
+    if (teamId) q.set("team_id", String(teamId));
+    if (scopes) q.set("scopes", String(scopes));
+    q.set("_ts", String(Date.now()));
+    return global.MiniAppApi.request(`/api/miniapp/insights/best-checks?${q.toString()}`, { cache: "no-store" });
   }
 
   function riskSummary(teamId) {
@@ -161,9 +205,14 @@
     teamDashboard: teamDashboard,
     saveTeam: saveTeam,
     saveTeamGoal: saveTeamGoal,
+    closeTeamGoal: closeTeamGoal,
+    disbandTeam: disbandTeam,
+    listTeamArchive: listTeamArchive,
+    listTeamRosterEvents: listTeamRosterEvents,
     updateAgencySettings: updateAgencySettings,
     leaderboard: leaderboard,
     activityFeed: activityFeed,
+    bestChecks: bestChecks,
     riskSummary: riskSummary,
     stage4Analytics: stage4Analytics,
     listOperators: listOperators,

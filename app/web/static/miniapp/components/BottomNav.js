@@ -38,6 +38,10 @@ function buildNav(){
   }).join("");
 }
 async function goPage(p){
+  if(p!=="income" && S.operatorRequisitesOpen && typeof closeOperatorCryptoRequisites==="function"){
+    closeOperatorCryptoRequisites();
+  }
+  if(typeof clearSubpageStack==="function") clearSubpageStack();
   S.page=p;
   window.MiniAppUiStore?.bind(S);
   if(!S.isAdmin && p==="profile"){
@@ -59,7 +63,10 @@ async function goPage(p){
     await loadPayroll();
     renderSalary();
   }
-  if(p==="project")   renderProject();
+  if(p==="project"){
+    await loadRealData();
+    renderProject();
+  }
   if(p==="profile"){
     if(!S.isAdmin) await loadMyPayroll();
     renderProfile();

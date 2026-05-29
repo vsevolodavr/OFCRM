@@ -55,7 +55,9 @@ def risk_summary_payload(scope, team_id: str | None = None):
             {
                 "operator_id": op_id,
                 "operator_name": name,
+                "telegram_id": int(p.get("telegram_id") or 0) or None,
                 "team_id": str(p.get("team_id")) if p.get("team_id") else None,
+                "team_name": p.get("team_name") or "",
                 "target_amount": round(target, 2),
                 "done_amount": round(done, 2),
                 "flags": flags,

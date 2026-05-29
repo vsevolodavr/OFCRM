@@ -8,6 +8,19 @@ from app.services import access, team_service
 class TeamServiceTests(unittest.TestCase):
     @patch("app.services.access.get_admin_permissions", return_value={})
     @patch("app.services.access.pg_one", return_value=None)
+    @patch("app.services.access.teams_repo.list_team_ids_for_teamlead_user", return_value=("team-1", "team-2"))
+    @patch("app.services.access._resolve_memberships", return_value=((), ()))
+    @patch("app.services.access._active_team_ids", return_value=("team-1", "team-2"))
+    def test_resolve_scope_multi_team_teamlead(self, *_mocks):
+        scope = access.resolve_scope({"id": "admin-2", "telegram_id": 1918341417, "role": "admin"}, None)
+
+        self.assertEqual(scope.role, "teamlead")
+        self.assertIn("team-1", scope.editable_team_ids)
+        self.assertIn("team-2", scope.editable_team_ids)
+        self.assertEqual(len(scope.editable_team_ids), 2)
+
+    @patch("app.services.access.get_admin_permissions", return_value={})
+    @patch("app.services.access.pg_one", return_value=None)
     @patch("app.services.access.teams_repo.list_team_ids_for_teamlead_user", return_value=())
     @patch("app.services.access._resolve_memberships", return_value=((), ()))
     @patch("app.services.access._active_team_ids", return_value=("team-1", "team-2"))
@@ -69,6 +82,116 @@ class TeamServiceTests(unittest.TestCase):
         self.assertEqual(payload["role"], "teamlead")
         self.assertEqual(payload["manageable_team_ids"], [team_id])
         self.assertEqual([operator["operator_id"] for operator in payload["operators"]], ["op-free", "op-own"])
+
+    @patch("app.services.team_service.teams_repo.list_operator_period_metrics", return_value=[])
+    @patch("app.services.team_service.teams_repo.list_team_period_metrics", return_value=[])
+    @patch("app.services.team_service.teams_repo.list_goal_targets", return_value=[])
+    @patch("app.services.team_service.teams_repo.list_team_members", return_value=[])
+    @patch("app.services.team_service.teams_repo.list_active_teamlead_users", return_value=[])
+    @patch("app.services.team_service.teams_repo.list_active_goals", return_value=[])
+    @patch("app.services.team_service.teams_repo.current_month_bounds", return_value=("2026-05-01", "2026-05-31"))
+    @patch("app.services.team_service.miniapp_meta_repo.get_meta_value", return_value="OFBOT")
+    @patch("app.services.team_service.teams_repo.list_active_operators_for_team_builder", return_value=[])
+    @patch("app.services.team_service.teams_repo.list_active_teams")
+    def test_teams_overview_includes_all_assigned_teams(
+        self,
+        mock_list_active_teams,
+        *_args,
+    ):
+        mock_list_active_teams.return_value = [
+            {"id": "team-1", "name": "Alpha", "color": "#2563eb", "avatar": "", "sort_order": 1, "payload_json": {}},
+            {"id": "team-2", "name": "Beta", "color": "#ef4444", "avatar": "", "sort_order": 2, "payload_json": {}},
+        ]
+        scope = SimpleNamespace(
+            is_owner=False,
+            is_admin=True,
+            is_teamlead=True,
+            can_view_all_teams=False,
+            can_edit_all_teams=False,
+            visible_team_ids=("team-1", "team-2"),
+            editable_team_ids=("team-1", "team-2"),
+            operator_id=None,
+        )
+
+        payload, status = team_service.teams_overview_payload(scope)
+
+        self.assertEqual(status, 200)
+        self.assertEqual(sorted(t["id"] for t in payload["teams"]), ["team-1", "team-2"])
+        self.assertEqual(payload["my_assigned_team_ids"], ["team-1", "team-2"])
+
+    @patch("app.services.team_service.teams_overview_payload", return_value=({"ok": True, "teams": []}, 200))
+    @patch("app.services.team_service.teams_repo.ensure_goal_targets_for_members")
+    @patch("app.services.team_service._replace_team_members_with_roster_events", return_value=[])
+    @patch("app.services.team_service.teams_repo.list_active_operators_for_team_builder", return_value=[])
+    @patch("app.services.team_service.teams_repo.list_active_teamlead_users", return_value=[{"id": "lead-user", "display_name": "Lead"}])
+    @patch("app.services.team_service.teams_repo.update_team")
+    def test_save_team_allows_same_teamlead_on_second_team(
+        self,
+        mock_update_team,
+        *_args,
+    ):
+        mock_update_team.return_value = {"id": "team-2", "name": "Beta", "payload_json": {}}
+        scope = SimpleNamespace(
+            is_owner=True,
+            is_admin=True,
+            can_edit_all_teams=True,
+            editable_team_ids=("team-1", "team-2"),
+        )
+
+        payload, status = team_service.save_team_payload(
+            {
+                "id": "team-2",
+                "name": "Beta",
+                "teamlead_user_id": "lead-user",
+                "operator_ids": [],
+            },
+            scope,
+            "owner-user",
+        )
+
+        self.assertEqual(status, 200)
+        self.assertTrue(payload.get("ok"))
+        mock_update_team.assert_called_once()
+        self.assertEqual(mock_update_team.call_args[0][6], "lead-user")
+
+    @patch("app.services.team_service.teams_repo.list_operator_period_metrics", return_value=[])
+    @patch("app.services.team_service.teams_repo.list_team_period_metrics", return_value=[])
+    @patch("app.services.team_service.teams_repo.list_goal_targets", return_value=[])
+    @patch("app.services.team_service.teams_repo.list_team_members", return_value=[])
+    @patch("app.services.team_service.teams_repo.list_active_teamlead_users", return_value=[{"id": "lead-user", "display_name": "Lead", "telegram_id": 123}])
+    @patch("app.services.team_service.teams_repo.list_active_goals", return_value=[])
+    @patch("app.services.team_service.teams_repo.current_month_bounds", return_value=("2026-05-01", "2026-05-31"))
+    @patch("app.services.team_service.miniapp_meta_repo.get_meta_value", return_value="OFBOT")
+    @patch("app.services.team_service.teams_repo.list_active_operators_for_team_builder", return_value=[])
+    @patch("app.services.team_service.teams_repo.list_active_teams")
+    def test_teamleads_payload_includes_assignments(self, mock_list_active_teams, *_args):
+        mock_list_active_teams.side_effect = [
+            [
+                {"id": "team-1", "name": "Alpha", "payload_json": {"teamlead_user_id": "lead-user"}},
+                {"id": "team-2", "name": "Beta", "payload_json": {"teamlead_user_id": "lead-user"}},
+            ],
+            [
+                {"id": "team-1", "name": "Alpha", "payload_json": {"teamlead_user_id": "lead-user"}},
+                {"id": "team-2", "name": "Beta", "payload_json": {"teamlead_user_id": "lead-user"}},
+            ],
+        ]
+        scope = SimpleNamespace(
+            is_owner=True,
+            is_admin=True,
+            is_teamlead=False,
+            can_view_all_teams=True,
+            can_edit_all_teams=True,
+            visible_team_ids=("team-1", "team-2"),
+            editable_team_ids=("team-1", "team-2"),
+            operator_id=None,
+        )
+
+        payload, status = team_service.teams_overview_payload(scope)
+
+        self.assertEqual(status, 200)
+        lead = payload["teamleads"][0]
+        self.assertEqual(lead["assigned_team_count"], 2)
+        self.assertEqual(sorted(lead["assigned_team_ids"]), ["team-1", "team-2"])
 
     @patch("app.services.team_service.teams_repo.replace_team_members")
     @patch("app.services.team_service.teams_repo.list_active_operators_for_team_builder")

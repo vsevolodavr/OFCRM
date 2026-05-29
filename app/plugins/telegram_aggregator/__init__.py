@@ -1,1 +1,0 @@
-"""Telegram Aggregator plugin package."""

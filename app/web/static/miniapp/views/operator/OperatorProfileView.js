@@ -8,7 +8,9 @@ function renderOpProfile(){
   const el=document.getElementById("page-profile");
   const currentPay = MY_PAYROLL || {};
   const revenuePay = Number(currentPay.revenue_amount ?? op.earned ?? 0);
-  const totalPay = Number(currentPay.total_amount ?? op.salary ?? 0);
+  const totalPay = Number(
+    currentPay.operator_visible_amount ?? currentPay.display_amount ?? currentPay.base_amount ?? currentPay.total_amount ?? op.salary ?? 0
+  );
   const lastPaidAt = currentPay.last_payout?.created_at || "";
   const payRows=(MY_PAYOUTS.length ? MY_PAYOUTS : (op.paid_history||[])).slice(0,10).map(p=>{
     const total = Number(p.total_amount ?? p.amt ?? 0);
@@ -76,6 +78,11 @@ function renderOpProfile(){
   const opNotifs = (S.operatorNotifications||[]);
   const opNewCount = opNotifs.filter(n=>n.status==="new").length;
   const opRecent = opNotifs.filter(n=>n.status==="new").slice(0,10);
+  const topActions = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">
+      <button onclick="openOperatorJournal('all')" style="background:rgba(245,158,11,.16);border:1px solid rgba(245,158,11,.36);color:#fbbf24;font-size:12px;font-weight:900;padding:10px 8px;border-radius:10px;cursor:pointer">📒 Журнал</button>
+      <button onclick="showOperatorNotificationsHistory()" style="background:rgba(37,99,235,.12);border:1px solid rgba(37,99,235,.28);color:var(--blue);font-size:11px;font-weight:700;padding:10px 8px;border-radius:10px;cursor:pointer">История</button>
+    </div>`;
+
   const notifCard = `<div class="card" style="margin-bottom:12px">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px">
       <div class="ct" style="margin-bottom:0">Уведомления</div>
@@ -92,7 +99,9 @@ function renderOpProfile(){
       const shiftChips = n.isShift && (n.shiftDates||[]).length
         ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px">${n.shiftDates.map(ds=>`<span style="font-size:10px;font-weight:700;color:var(--blue);background:rgba(37,99,235,.14);border:1px solid rgba(37,99,235,.24);padding:2px 7px;border-radius:999px">${ds}</span>`).join("")}</div>`
         : "";
-      return `<div style="background:${n.kind.includes('rejected')?'rgba(248,113,113,.06)':n.kind.includes('approved')?'rgba(74,222,128,.06)':'rgba(255,255,255,.03)'};border:1px solid ${n.kind.includes('rejected')?'rgba(248,113,113,.2)':n.kind.includes('approved')?'rgba(74,222,128,.2)':'rgba(255,255,255,.07)'};border-radius:11px;padding:8px 9px;margin-bottom:6px">
+      const isPayrollPaid=(n.kind||"").includes("payroll_paid");
+      const isPositive=(n.kind||"").includes("approved")||isPayrollPaid;
+      return `<div style="background:${n.kind.includes('rejected')?'rgba(248,113,113,.06)':isPositive?'rgba(74,222,128,.06)':'rgba(255,255,255,.03)'};border:1px solid ${n.kind.includes('rejected')?'rgba(248,113,113,.2)':isPositive?'rgba(74,222,128,.2)':'rgba(255,255,255,.07)'};border-radius:11px;padding:8px 9px;margin-bottom:6px">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
         <div style="font-size:12px;font-weight:700">${n.title||"Уведомление"}</div>
         <span style="font-size:10px;color:${n.status==='new'?'var(--blue)':'var(--hint)'}">${n.status==='new'?'новое':'прочитано'}</span>
@@ -107,23 +116,28 @@ function renderOpProfile(){
         ${n.operatorTgId?`<button onclick="openTelegramChat(${n.operatorTgId||0},'')" style="background:rgba(14,165,233,.16);border:1px solid rgba(14,165,233,.3);color:#38bdf8;font-size:10px;font-weight:700;padding:6px 9px;border-radius:9px;cursor:pointer">✈ Telegram</button>`:""}
       </div>
     </div>`;}).join(""):`<div style="font-size:12px;color:var(--hint);padding:8px 0">Пока нет уведомлений</div>`}
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-      <button onclick="openOperatorJournal('all')" style="width:100%;background:rgba(245,158,11,.16);border:1px solid rgba(245,158,11,.36);color:#fbbf24;font-size:12px;font-weight:900;padding:9px 10px;border-radius:11px;cursor:pointer">📒 Журнал</button>
-      <button onclick="showOperatorNotificationsHistory()" style="width:100%;background:rgba(37,99,235,.12);border:1px solid rgba(37,99,235,.28);color:var(--blue);font-size:12px;font-weight:700;padding:9px 10px;border-radius:11px;cursor:pointer">История уведомлений</button>
-    </div>
   </div>`;
 
-  el.innerHTML=header+payCard+notifCard+renderOperatorKpiExecutionCard(op)+`<div id="shift-cal-container" style="margin-bottom:12px;max-width:100%;overflow:hidden">${buildShiftCalHTML()}</div>`;
+  el.innerHTML=header+payCard+topActions+notifCard+renderOperatorKpiExecutionCard(op)+`<div id="shift-cal-container" style="margin-bottom:12px;max-width:100%;overflow:hidden">${buildShiftCalHTML()}</div>`;
   schedulePersist();
 }
 
 // ── TAB: МОИ УСПЕХИ ──────────────────────────────────────────
 function getOperatorTeamContext(op){
-  const teams = (S.teamDashboard && Array.isArray(S.teamDashboard.teams)) ? S.teamDashboard.teams : [];
-  const ownTeam = teams.find(team => (team.members || []).some(member =>
-    String(member.operator_id || "") === String(op?._uuid || "") ||
-    String(member.telegram_id || "") === String(op?.tg || "")
-  )) || null;
+  const ctx = typeof getOperatorTeamMember === "function" ? getOperatorTeamMember(op) : null;
+  if(ctx && ctx.team){
+    const goalInfo = getGoalPeriodInfoFromDates(ctx.team.goal?.date_from, ctx.team.goal?.date_to);
+    return { ownTeam: ctx.team, goalInfo };
+  }
+  const dash = S.teamDashboard || {};
+  const teams = Array.isArray(dash.teams) ? dash.teams : [];
+  let ownTeam = null;
+  if(dash.primary_team_id){
+    ownTeam = teams.find(t => String(t.id) === String(dash.primary_team_id)) || null;
+  }
+  if(!ownTeam && teams.length === 1){
+    ownTeam = teams[0];
+  }
   const goalInfo = ownTeam
     ? getGoalPeriodInfoFromDates(ownTeam.goal?.date_from, ownTeam.goal?.date_to)
     : getTeamGoalPeriodInfo();
@@ -139,6 +153,53 @@ function buildOperatorGoalPeriodDailySeries(op, goalInfo){
     labels: rows.map(row => row.date.getDate()),
     totals: rows.map(row => Math.round(Number(row.value || 0))),
   };
+}
+
+function operatorTeamRankTone(rank){
+  if (rank === 1) return "gold";
+  if (rank === 2) return "silver";
+  if (rank === 3) return "bronze";
+  if (rank <= 7) return "green";
+  return "red";
+}
+
+function resolveOperatorTeamRank(op, ownTeam, totalsByTg){
+  const teamMembers = ownTeam && Array.isArray(ownTeam.members) && ownTeam.members.length
+    ? ownTeam.members
+    : OPS;
+  const ranked = (teamMembers || [])
+    .filter(member => member && member.is_active !== false)
+    .map((member) => {
+      const telegramId = String(member.telegram_id || member.tg || "");
+      const operatorId = String(member.operator_id || member._uuid || "");
+      const earned = totalsByTg.has(telegramId)
+        ? totalsByTg.get(telegramId)
+        : Number(member.earned || 0);
+      return {
+        telegramId,
+        operatorId,
+        name: String(member.name || ""),
+        earned,
+      };
+    })
+    .sort((a, b) => (
+      (b.earned - a.earned) ||
+      a.name.localeCompare(b.name, "ru") ||
+      a.telegramId.localeCompare(b.telegramId)
+    ));
+  const rank = ranked.findIndex(member =>
+    member.telegramId === String(op.tg || "") ||
+    member.operatorId === String(op._uuid || "")
+  ) + 1;
+  return {
+    rank: Math.max(rank, 1),
+    total: Math.max(ranked.length, 1),
+  };
+}
+
+function renderOperatorTeamRankBadge(rank, total){
+  const tone = operatorTeamRankTone(rank);
+  return `<span class="goal-rank-badge goal-rank-badge--${tone}">#${rank} из ${total}</span>`;
 }
 
 function _renderOpTeamTab(op){
@@ -158,56 +219,28 @@ function _renderOpTeamTab(op){
   const opGoalReached=opPersonalGoal>0 && opPeriodEarned>=opPersonalGoal;
   const opGoalTargetColor=opGoalReached?"var(--green)":"var(--orange)";
   const totalsByTg = new Map((TEAM_OPERATOR_PERIOD_TOTALS||[]).map(x=>[String(x.telegram_id||""), Number(x.total||0)]));
-  const sorted=[...OPS]
-    .map(o=>({...o, earned: totalsByTg.has(String(o.tg)) ? totalsByTg.get(String(o.tg)) : o.earned}))
-    .sort((a,b)=>b.earned-a.earned);
-  const rank=sorted.findIndex(o=>o.tg===op.tg)+1;
+  const rankInfo = resolveOperatorTeamRank(op, ownTeam, totalsByTg);
+  const rankBadge = renderOperatorTeamRankBadge(rankInfo.rank, rankInfo.total);
 
-  // Командная цель (без темп-бэджа)
-  const teamCard=`<div style="background:rgba(37,99,235,.1);border:1px solid rgba(37,99,235,.22);border-radius:14px;padding:12px 14px;margin-bottom:10px">
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-      <span style="font-size:12px;font-weight:700">🏆 Цель команды</span>
-      <span style="font-size:11px;color:var(--hint)">${goalInfo.daysLeft} дн. осталось</span>
-    </div>
-    <div style="font-size:22px;font-weight:800;color:var(--blue);margin-bottom:6px">${fmtA(teamTotal)} <span style="font-size:13px;color:var(--hint);font-weight:400">/ ${fmtA(teamGoal)}</span></div>
-    <div style="height:6px;background:rgba(255,255,255,.08);border-radius:3px;overflow:hidden;margin-bottom:6px">
-      <div style="height:100%;width:${teamPct}%;background:linear-gradient(90deg,#2563eb,#60a5fa);border-radius:3px"></div>
-    </div>
-    <div style="display:flex;justify-content:space-between;align-items:center">
-      <span style="font-size:11px;color:var(--hint)">Осталось ${fmtA(teamRemaining)}</span>
-      <div style="display:flex;gap:8px;align-items:center">
-        <span style="font-size:11px;color:var(--hint)">Моё место:</span>
-        <span style="background:rgba(37,99,235,.25);color:var(--blue);font-size:12px;font-weight:700;padding:2px 10px;border-radius:8px">${rank} из ${OPS.length}</span>
-      </div>
-    </div>
-  </div>`;
+  const teamCard=ownTeam
+    ? renderTeamGoalCardV3(ownTeam, { canEdit:false, showEdit:false, showClose:false, hideWarn:true, hideMetrics:true, headExtra:rankBadge })
+    : `<div class="goal-card-v3 team" style="--team-color:var(--blue)">
+      <div class="goal-v3-head"><div class="goal-v3-head-main"><div class="goal-v3-head-text"><div class="goal-v3-title">🏆 Цель команды</div></div></div><div class="goal-v3-actions">${rankBadge}<div class="goal-v3-period">${goalInfo.daysLeft} дн. осталось</div></div></div>
+      <div class="goal-v3-body"><div><div class="goal-v3-label">Прогресс</div><div class="goal-v3-target">${fmtA(teamTotal)}</div></div><div class="goal-v3-percent">${teamPct}%</div></div>
+      ${renderGoalProgressBlock(`Внесено ${fmtA(teamTotal)}`, `Цель ${fmtA(teamGoal)}`, Math.min(100,teamPct))}
+      <div class="goal-v3-meta"><span>Осталось ${fmtA(teamRemaining)}</span></div>
+    </div>`;
 
-  // Моя цель — донат
-  const donutId="op-prof-donut";
-  const goalCard=`<div class="card">
-    <div class="ct">Моя цель</div>
-    <div class="gwrap">
-      <div class="dwrap" style="overflow:hidden">
-        <canvas id="${donutId}"></canvas>
-        <div class="dpct" style="color:${pct>=100?"var(--green)":"var(--text)"}">${pct}%</div>
-      </div>
-      <div style="flex:1">
-        <div class="goal-metric-grid">
-          <div class="goal-metric-card ${opGoalReached?"":"warn"}">
-            <div class="goal-metric-label" style="color:${opGoalTargetColor}">Цель</div>
-            <div class="goal-metric-value ${opGoalReached?"green":"orange"}">${fmtA(opPersonalGoal)}</div>
-          </div>
-          <div class="goal-metric-card">
-            <div class="goal-metric-label" style="color:var(--green)">Заработано</div>
-            <div class="goal-metric-value green">${fmtA(opPeriodEarned)}</div>
-          </div>
-        </div>
-        <div class="grow"><span>Осталось</span><span style="color:${opRemaining<=0?"var(--green)":"var(--red)"}">${fmtA(opRemaining)}</span></div>
-        <div class="grow"><span>В смену нужно</span><span style="color:var(--orange)">${opShiftDaysLeft?fmtA(opDailyNeed):"нет смен"}</span></div>
-        <div class="grow"><span>Смен осталось</span><span>${opShiftDaysLeft}</span></div>
-      </div>
-    </div>
-  </div>`;
+  const goalCard=renderOperatorPersonalGoalV3(op, {
+    goal: opPersonalGoal,
+    earned: opPeriodEarned,
+    pct,
+    reached: opGoalReached,
+    daysLeft: goalInfo.daysLeft,
+    shiftDaysLeft: opShiftDaysLeft,
+    dailyNeed: opDailyNeed,
+    color: op.color || "var(--blue)",
+  });
 
   // Одна длинная плашка — ср/лучший/худший
   const dData=dailySeries.totals;
@@ -219,24 +252,13 @@ function _renderOpTeamTab(op){
   const worstDay=dData.indexOf(worstVal)+1;
   const mn=NOW.toLocaleString("ru",{month:"long"});
 
-  const statStrip=`<div class="card" style="margin-bottom:10px">
-    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0;text-align:center">
-      <div style="padding:8px 4px;border-right:1px solid rgba(255,255,255,.07)">
-        <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:5px">📊 СР. В ДЕНЬ</div>
-        <div style="font-size:17px;font-weight:700;color:var(--blue)">${fmtA(avgDay)}</div>
-      </div>
-      <div style="padding:8px 4px;border-right:1px solid rgba(255,255,255,.07)">
-        <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:5px">🔥 ЛУЧШИЙ</div>
-        <div style="font-size:17px;font-weight:700;color:var(--green)">${fmtA(bestVal)}</div>
-        <div style="font-size:9px;color:var(--hint);margin-top:2px">${bestDay} ${mn}</div>
-      </div>
-      <div style="padding:8px 4px">
-        <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:5px">📉 ХУДШИЙ</div>
-        <div style="font-size:17px;font-weight:700;color:var(--red)">${fmtA(worstVal)}</div>
-        <div style="font-size:9px;color:var(--hint);margin-top:2px">${worstDay} ${mn}</div>
-      </div>
-    </div>
-  </div>`;
+  const statStrip=renderPeriodStatsStrip({
+    avg: avgDay,
+    best: bestVal,
+    bestDate: bestDay > 0 ? `${bestDay} ${mn}` : "",
+    worst: worstVal,
+    worstDate: worstDay > 0 ? `${worstDay} ${mn}` : "",
+  });
 
   // График по дням + кнопка Детали
   const chartCard=`<div class="card" style="margin-bottom:10px">
@@ -249,38 +271,25 @@ function _renderOpTeamTab(op){
 
   const opMonthEntries = getApprovedEntriesByRange(goalInfo.from, goalInfo.to, { opTg: op.tg });
 
-  const kpiCounts = new Map();
-  opMonthEntries.filter(e=>(e.typeId||"")==="kpi").forEach(e=>{
-    const key = (e.subtype || "Без подтипа").trim();
-    kpiCounts.set(key, (kpiCounts.get(key) || 0) + 1);
-  });
-  const opKpiGoals = KPI_GOALS[String(op._uuid)] || {};
-  Object.keys(opKpiGoals).forEach(name=>{
-    if(!kpiCounts.has(name)) kpiCounts.set(name, 0);
-  });
-  const kpiRows = Array.from(kpiCounts.entries())
-    .map(([name,count])=>({name,count,target:parseInt(opKpiGoals[name]||0,10)||0}))
-    .sort((a,b)=>b.target-a.target || b.count-a.count || a.name.localeCompare(b.name));
-  const kpiTotalDone = kpiRows.reduce((s,x)=>s+x.count,0);
-  const kpiTotalTarget = kpiRows.reduce((s,x)=>s+x.target,0);
-  const hasKpiGoal = kpiTotalTarget > 0;
+  const teamMemberCtx = getOperatorTeamMember(op);
+  const kpiPack = buildKpiRowsForMember(teamMemberCtx?.member, op, goalInfo);
   const kpiCard=`<div class="card" style="margin-bottom:10px">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
       <span style="font-size:13px;font-weight:700">🎯 KPI периода цели</span>
-      <span style="font-size:13px;font-weight:800;color:${hasKpiGoal?"var(--green)":"var(--hint)"}">${hasKpiGoal?`${kpiTotalDone}/${kpiTotalTarget}`:"цель не задана"}</span>
+      <span style="font-size:13px;font-weight:800;color:${kpiPack.hasGoal?"var(--green)":"var(--hint)"}">${kpiPack.hasGoal?`${kpiPack.totalDone}/${kpiPack.totalTarget}`:"KPI цели не заданы"}</span>
     </div>
-    ${kpiRows.length ? kpiRows.map(row=>{
-      const reached=row.target>0 && row.count>=row.target;
+    ${kpiPack.hasGoal ? kpiPack.rows.map(row=>{
+      const reached=row.count>=row.target;
       return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.05)">
       <span style="font-size:12px;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${row.name}</span>
-      <span style="flex-shrink:0;background:${row.target>0?(reached?"rgba(34,197,94,.18)":"rgba(34,197,94,.1)"):"rgba(255,255,255,.06)"};border:1px solid ${row.target>0?"rgba(34,197,94,.35)":"rgba(255,255,255,.1)"};color:${row.target>0?"var(--green)":"var(--hint)"};font-size:12px;font-weight:900;padding:5px 10px;border-radius:9px">${row.target>0?`${row.count}/${row.target}`:"цель не задана"}</span>
+      <span style="flex-shrink:0;background:${reached?"rgba(34,197,94,.18)":"rgba(34,197,94,.1)"};border:1px solid ${reached?"rgba(34,197,94,.35)":"rgba(34,197,94,.1)"};color:var(--green);font-size:12px;font-weight:900;padding:5px 10px;border-radius:9px">${row.count}/${row.target}</span>
     </div>`;
-    }).join("") : `<div style="font-size:12px;color:var(--hint)">KPI за период цели нет</div>`}
+    }).join("") : `<div style="font-size:12px;color:var(--hint);line-height:1.45">KPI цели не заданы. Попросите тимлида или овнера задать KPI в цели вашей команды.</div>`}
   </div>`;
 
   const altMap = new Map();
   opMonthEntries.filter(e=>(e.typeId||"")==="alt").forEach(e=>{
-    const key = (e.subtype || "Реквизиты").trim() || "Реквизиты";
+    const key = (e.subtype || "Crypto").trim() || "Crypto";
     altMap.set(key, (altMap.get(key) || 0) + Math.max(0, Number(e.amt || 0)));
   });
   const altPay = Array.from(altMap.entries())
@@ -304,23 +313,19 @@ function _renderOpTeamTab(op){
     }).join("") : `<div style="font-size:12px;color:var(--hint)">Альтернативных платежей нет</div>`}
   </div>`;
 
-  return `${renderAgencyGoalCard()}${teamCard}${goalCard}${statStrip}${chartCard}${kpiCard}${altCard}`;
+  const agencyCard = typeof ownerAgencyGoalV3 === "function" ? ownerAgencyGoalV3() : renderAgencyGoalCard();
+  return `<div class="goal-cards-scope">${agencyCard}${teamCard}${goalCard}${statStrip}${chartCard}${kpiCard}${altCard}</div>`;
 }
 
 function _drawOpTeamChart(op){
   if(_opProfDonut){_opProfDonut.destroy();_opProfDonut=null;}
-  const dc=document.getElementById("op-prof-donut");
-  const targetInfo=getTeamOperatorTarget(op);
-  const { goalInfo } = getOperatorTeamContext(op);
-  const dailySeries = buildOperatorGoalPeriodDailySeries(op, goalInfo);
-  const goal=Number(targetInfo.targetAmount||op.goal||0);
-  const earned=Number(targetInfo.total || dailySeries.totals.reduce((sum, value)=>sum + value, 0) || op.earned || 0);
-  const pct=goal>0?Math.min(Math.round(earned/goal*100),100):0;
-  if(dc) _opProfDonut=new Chart(dc,{type:"doughnut",data:{datasets:[{data:[pct,100-pct],backgroundColor:[pct>=100?"#4ade80":op.color,"rgba(255,255,255,.06)"],borderWidth:0}]},options:{cutout:"72%",plugins:{legend:{display:false},tooltip:{enabled:false}},animation:{duration:400}}});
-
   if(_opProfChart){_opProfChart.destroy();_opProfChart=null;}
   const cc=document.getElementById("op-prof-chart");
   if(!cc) return;
+  const targetInfo=getTeamOperatorTarget(op);
+  const { goalInfo } = getOperatorTeamContext(op);
+  const dailySeries = buildOperatorGoalPeriodDailySeries(op, goalInfo);
+  const earned=Number(targetInfo.total || dailySeries.totals.reduce((sum, value)=>sum + value, 0) || op.earned || 0);
   const dLabels=dailySeries.labels;
   const dData=dailySeries.totals;
   const avgVal=Math.round(earned/Math.max(dLabels.length,1));
@@ -346,7 +351,7 @@ function showOpAllDaysSheet(){
     const d=i+1;
     const isBest=total===bestVal&&total>0;
     const isWorst=total===worstVal&&total>0;
-    return `<div onclick="closeSheet();setTimeout(()=>showOpDayDetailSheet(${d}),200)"
+    return `<div onclick="showOpDayDetailSheet(${d})"
       style="display:flex;justify-content:space-between;align-items:center;padding:10px 8px;border-radius:10px;cursor:pointer;border-bottom:1px solid rgba(255,255,255,.04)"
       ontouchstart="this.style.background='rgba(255,255,255,.06)'" ontouchend="this.style.background='transparent'">
       <div style="font-size:13px;color:var(--hint)">${d<10?"0"+d:d} ${mn}${isBest?" 🔥":isWorst?" 📉":""}</div>
@@ -357,11 +362,10 @@ function showOpAllDaysSheet(){
     </div>`;
   }).join("");
   const myTotal=dData.reduce((a,b)=>a+b,0);
-  showSheet(`<div class="journal-shell">
+  openJournalSubpage("op-all-days", () => `<div class="journal-shell">
     <div class="journal-header">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
         <div style="font-size:14px;font-weight:900">📅 Мои дни — ${mn}</div>
-        <button onclick="closeSheet()" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--hint);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">Закрыть</button>
       </div>
       <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--hint)">
         <span>${DAY_OF_MONTH} дней данных</span>
@@ -369,7 +373,7 @@ function showOpAllDaysSheet(){
       </div>
     </div>
     <div class="journal-list">${rows}</div>
-  </div>`, { fullscreen:true });
+  </div>`);
 }
 
 function showOpDayDetailSheet(dayNum){
@@ -395,11 +399,10 @@ function showOpDayDetailSheet(dayNum){
       <span style="font-size:12px;font-weight:700;color:var(--hint)">ИТОГО</span>
       <span style="font-size:16px;font-weight:800;color:var(--blue)">${fmtA(dayAmt)}</span>
     </div>`;
-  showSheet(`<div class="journal-shell">
+  openJournalSubpage(`op-day-${dayNum}`, () => `<div class="journal-shell">
     <div class="journal-header">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
         <div style="font-size:14px;font-weight:900">📅 ${dayNum} ${mn} — мои данные</div>
-        <button onclick="closeSheet()" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--hint);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">Закрыть</button>
       </div>
       <div style="background:rgba(37,99,235,.1);border:1px solid rgba(37,99,235,.22);border-radius:12px;padding:12px 14px">
         <div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Мой доход за день</div>
@@ -407,7 +410,7 @@ function showOpDayDetailSheet(dayNum){
       </div>
     </div>
     <div class="journal-list">${listRows}</div>
-  </div>`, { fullscreen:true });
+  </div>`, { replace: false });
 }
 
 function _opStatsDateToKey(d){
@@ -508,22 +511,32 @@ function buildOpStatsSummary(op){
 }
 function renderOperatorKpiExecutionCard(op){
   if(!op) return "";
-  const goalInfo=getTeamGoalPeriodInfo();
+  const { goalInfo } = getOperatorTeamContext(op);
   const entries=getApprovedEntriesByRange(goalInfo.from, goalInfo.to, {opTg:op.tg});
   const counts=new Map();
   entries.filter(e=>(e.typeId||"")==="kpi").forEach(e=>{
     const key=(e.subtype||"Без подтипа").trim();
     counts.set(key,(counts.get(key)||0)+1);
   });
-  const goals=KPI_GOALS[String(op._uuid)] || {};
-  Object.keys(goals).forEach(k=>{ if(!counts.has(k)) counts.set(k,0); });
+  const teamMemberCtx = getOperatorTeamMember(op);
+  const kpiPack = buildKpiRowsForMember(teamMemberCtx?.member, op, goalInfo);
+  if(!kpiPack.hasGoal){
+    return `<div class="card" style="margin-bottom:10px">
+      <div class="ct" style="margin-bottom:0">KPI выполнение</div>
+      <div style="font-size:12px;color:var(--hint);margin-top:8px;line-height:1.45">KPI цели не заданы.</div>
+    </div>`;
+  }
+  kpiPack.rows.forEach(row=>{ counts.set(row.name, row.count); });
   const rows=Array.from(counts.entries())
-    .map(([name,done],idx)=>({
-      name,
-      done,
-      target:parseInt(goals[name]||0,10)||0,
-      color:MODEL_COLOR_POOL[idx % MODEL_COLOR_POOL.length],
-    }))
+    .map(([name,done],idx)=>{
+      const row = kpiPack.rows.find(r=>r.name===name);
+      return {
+        name,
+        done,
+        target: row ? row.target : 0,
+        color:MODEL_COLOR_POOL[idx % MODEL_COLOR_POOL.length],
+      };
+    })
     .sort((a,b)=>b.target-a.target || b.done-a.done || a.name.localeCompare(b.name));
   const totalDone=rows.reduce((s,r)=>s+r.done,0);
   const totalTarget=rows.reduce((s,r)=>s+r.target,0);
@@ -547,40 +560,39 @@ function renderOperatorKpiExecutionCard(op){
 }
 
 function _renderOpGoalsTab(op){
-  const monthFrom = new Date(NOW.getFullYear(), NOW.getMonth(), 1);
-  const monthTo = new Date(NOW.getFullYear(), NOW.getMonth()+1, 0);
-  const opMonthEntries = getApprovedEntriesByRange(monthFrom, monthTo, { opTg: op.tg });
+  const { goalInfo } = getOperatorTeamContext(op);
+  const opMonthEntries = getApprovedEntriesByRange(goalInfo.from, goalInfo.to, { opTg: op.tg });
   const kpiMap = new Map();
   opMonthEntries.filter(e=>(e.typeId||"")==="kpi").forEach(e=>{
     const key = (e.subtype || "Без подтипа").trim();
     kpiMap.set(key, (kpiMap.get(key) || 0) + 1);
   });
-  const opKpiGoals = KPI_GOALS[String(op._uuid)] || {};
-  Object.keys(opKpiGoals).forEach(type=>{
-    if(!kpiMap.has(type)) kpiMap.set(type, 0);
-  });
-  const kpi = Array.from(kpiMap.entries()).sort((a,b)=>(opKpiGoals[b[0]]||0)-(opKpiGoals[a[0]]||0) || b[1]-a[1]).map(([type, done], idx)=>({
-    type,
-    done,
-    target: parseInt(opKpiGoals[type] || 0, 10) || 0,
-    color: MODEL_COLOR_POOL[idx % MODEL_COLOR_POOL.length],
-  }));
+  const teamMemberCtx = getOperatorTeamMember(op);
+  const kpiPack = buildKpiRowsForMember(teamMemberCtx?.member, op, goalInfo);
+  const kpi = kpiPack.hasGoal
+    ? kpiPack.rows.map((row, idx)=>({
+        type: row.name,
+        done: row.count,
+        target: row.target,
+        color: MODEL_COLOR_POOL[idx % MODEL_COLOR_POOL.length],
+      }))
+    : [];
   const totalDone=kpi.reduce((s,k)=>s+k.done,0);
-  const totalTarget=Math.max(kpi.reduce((s,k)=>s+(k.target||0),0),1);
-  const overallPct=Math.min(Math.round(totalDone/totalTarget*100),100);
+  const totalTarget=kpi.reduce((s,k)=>s+(k.target||0),0);
+  const overallPct=totalTarget>0?Math.min(Math.round(totalDone/totalTarget*100),100):0;
 
-  const overallCard=`<div style="background:rgba(37,99,235,.1);border:1px solid rgba(37,99,235,.22);border-radius:14px;padding:12px 14px;margin-bottom:10px">
+  const overallCard=kpiPack.hasGoal?`<div style="background:rgba(37,99,235,.1);border:1px solid rgba(37,99,235,.22);border-radius:14px;padding:12px 14px;margin-bottom:10px">
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-      <span style="font-size:13px;font-weight:700">🎯 KPI месяца</span>
+      <span style="font-size:13px;font-weight:700">🎯 KPI периода цели</span>
       <span style="font-size:14px;font-weight:700;color:${overallPct>=100?"var(--green)":"var(--blue)"}">${overallPct}%</span>
     </div>
     <div style="height:7px;background:rgba(255,255,255,.08);border-radius:4px;overflow:hidden;margin-bottom:6px">
       <div style="height:100%;width:${Math.min(overallPct,100)}%;background:${overallPct>=100?"var(--green)":"var(--btn)"};border-radius:4px;transition:width .5s"></div>
     </div>
     <div style="font-size:11px;color:var(--hint)">Выполнено ${totalDone} из ${totalTarget} KPI-событий</div>
-  </div>`;
+  </div>`:`<div class="card" style="margin-bottom:10px"><div class="ct" style="margin-bottom:0">🎯 KPI периода цели</div><div style="font-size:12px;color:var(--hint);margin-top:8px;line-height:1.45">KPI цели не заданы.</div></div>`;
 
-  const kpiRows=(kpi.length?kpi:[{type:"Нет KPI за месяц",done:0,target:0,color:"#64748b"}]).map(k=>{
+  const kpiRows=kpiPack.hasGoal?kpi.map(k=>{
     const maxDots=Math.max(k.target,k.done,1);
     const dots=Array.from({length:maxDots},(_,i)=>
       `<span style="width:14px;height:14px;border-radius:50%;display:inline-block;flex-shrink:0;background:${i<k.done?k.color:"rgba(255,255,255,.1)"}"></span>`
@@ -592,12 +604,12 @@ function _renderOpGoalsTab(op){
       <span style="font-size:13px;font-weight:700;color:${done?"var(--green)":"var(--hint)"};min-width:32px;text-align:right">${k.done}/${k.target||"—"}</span>
       ${done?`<span style="font-size:13px">✅</span>`:`<span style="font-size:11px;color:var(--hint)">⏳</span>`}
     </div>`;
-  }).join("");
+  }).join(""):"";
 
-  const legend=`<div style="margin-top:12px;font-size:12px;color:var(--hint);display:flex;gap:14px;flex-wrap:wrap">
+  const legend=kpiPack.hasGoal?`<div style="margin-top:12px;font-size:12px;color:var(--hint);display:flex;gap:14px;flex-wrap:wrap">
     <span style="display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:50%;background:var(--green);display:inline-block"></span>Выполнено</span>
     <span style="display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:50%;background:rgba(255,255,255,.1);display:inline-block"></span>Осталось</span>
-  </div>`;
+  </div>`:"";
 
   // ── Статистика ──
   const stat=buildOpStatsSummary(op);
@@ -621,24 +633,13 @@ function _renderOpGoalsTab(op){
     </div>
   </div>`;
 
-  const statStrip=`<div class="card" style="margin-bottom:10px">
-    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0;text-align:center">
-      <div style="padding:8px 4px;border-right:1px solid rgba(255,255,255,.07)">
-        <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:5px">📊 СР. В ДЕНЬ</div>
-        <div style="font-size:16px;font-weight:700;color:var(--blue)">${fmtA(avgDay)}</div>
-      </div>
-      <div style="padding:8px 4px;border-right:1px solid rgba(255,255,255,.07)">
-        <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:5px">🔥 ЛУЧШИЙ</div>
-        <div style="font-size:16px;font-weight:700;color:var(--green)">${fmtA(bestVal)}</div>
-        <div style="font-size:9px;color:var(--hint);margin-top:2px">${bestDayLabel}</div>
-      </div>
-      <div style="padding:8px 4px">
-        <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:5px">📉 ХУДШИЙ</div>
-        <div style="font-size:16px;font-weight:700;color:var(--red)">${fmtA(worstVal)}</div>
-        <div style="font-size:9px;color:var(--hint);margin-top:2px">${worstDayLabel}</div>
-      </div>
-    </div>
-  </div>`;
+  const statStrip=renderPeriodStatsStrip({
+    avg: avgDay,
+    best: bestVal,
+    bestDate: bestDayLabel !== "—" ? bestDayLabel : "",
+    worst: worstVal,
+    worstDate: worstDayLabel !== "—" ? worstDayLabel : "",
+  });
 
   const _entriesByPeriod = stat.entries;
   const incomeTypes=buildTypeBreakdown(_entriesByPeriod, total);
@@ -891,7 +892,11 @@ function applyOpCustomPeriod(){
     S.opStatsPeriodCustomTo = S.opStatsPeriodCustomFrom;
   }
   S.opStatsPeriod = "custom";
-  closeSheet();
+  if(typeof isSubpageStackActive==="function" && isSubpageStackActive() && typeof popSubpage==="function"){
+    popSubpage();
+  }else{
+    closeSheet();
+  }
   if(S.opStatsCustomSurface==="profile") renderProfile();
   else renderStats();
 }
@@ -924,25 +929,30 @@ function showOpCustomPeriodSheet(surface="stats"){
   const rangeTxt = S.opStatsPeriodCustomFrom
     ? `${_opStatsFormatDate(_opStatsDateFromKey(S.opStatsPeriodCustomFrom))}${S.opStatsPeriodCustomTo?` — ${_opStatsFormatDate(_opStatsDateFromKey(S.opStatsPeriodCustomTo))}`:""}`
     : "Не выбран";
-  showSheet(`<h3>📅 Период — моя статистика</h3>
-    <div style="font-size:12px;color:var(--hint);margin-bottom:8px">Выберите диапазон дат</div>
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;padding:8px 10px;background:rgba(37,99,235,.08);border:1px solid rgba(37,99,235,.2);border-radius:10px">
-      <span style="font-size:11px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px">Период</span>
-      <span style="font-size:12px;font-weight:800;color:var(--blue)">${rangeTxt}</span>
+  openJournalSubpage(`op-custom-period-${surface}`, () => `<div class="journal-shell">
+    <div class="journal-header">
+      <div style="font-size:14px;font-weight:900">📅 Период — моя статистика</div>
+      <div style="font-size:11px;color:var(--hint);margin-top:4px">Выберите диапазон дат</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;padding:8px 10px;background:rgba(37,99,235,.08);border:1px solid rgba(37,99,235,.2);border-radius:10px">
+        <span style="font-size:11px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px">Период</span>
+        <span style="font-size:12px;font-weight:800;color:var(--blue)">${rangeTxt}</span>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-top:10px">
+        <button onclick="shiftOpCustomMonth(-1)" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:var(--text);border-radius:9px;padding:7px 10px;font-size:13px;font-weight:800;cursor:pointer">‹</button>
+        <div style="font-size:12px;font-weight:800;text-transform:capitalize">${new Date(year,month,1).toLocaleDateString("ru-RU",{month:"long",year:"numeric"})}</div>
+        <button onclick="shiftOpCustomMonth(1)" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:var(--text);border-radius:9px;padding:7px 10px;font-size:13px;font-weight:800;cursor:pointer">›</button>
+      </div>
     </div>
-    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
-      <button onclick="shiftOpCustomMonth(-1)" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:var(--text);border-radius:9px;padding:7px 10px;font-size:13px;font-weight:800;cursor:pointer">‹</button>
-      <div style="font-size:12px;font-weight:800;text-transform:capitalize">${new Date(year,month,1).toLocaleDateString("ru-RU",{month:"long",year:"numeric"})}</div>
-      <button onclick="shiftOpCustomMonth(1)" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:var(--text);border-radius:9px;padding:7px 10px;font-size:13px;font-weight:800;cursor:pointer">›</button>
+    <div class="journal-list">
+      <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:6px">${wk.map(w=>`<div style="text-align:center;font-size:10px;color:var(--hint);font-weight:700">${w}</div>`).join("")}</div>
+      <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px">${cells}</div>
+      <div style="font-size:11px;color:var(--hint);margin-top:10px">Зелёная точка — в этот день есть подтверждённые записи.</div>
     </div>
-    <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:6px">${wk.map(w=>`<div style="text-align:center;font-size:10px;color:var(--hint);font-weight:700">${w}</div>`).join("")}</div>
-    <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px">${cells}</div>
-    <div style="font-size:11px;color:var(--hint);margin-top:10px">Зелёная точка — в этот день есть подтверждённые записи.</div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">
-      <button class="sheetbtn" onclick="applyOpCustomPeriod()">Применить</button>
-      <button class="sheetbtn cancel" onclick="S.opStatsPeriodCustomFrom='';S.opStatsPeriodCustomTo='';showOpCustomPeriodSheet(S.opStatsCustomSurface)">Сбросить</button>
+    <div class="journal-footer" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <button class="sheetbtn" style="margin:0" onclick="applyOpCustomPeriod()">Применить</button>
+      <button class="sheetbtn cancel" style="margin:0" onclick="S.opStatsPeriodCustomFrom='';S.opStatsPeriodCustomTo='';showOpCustomPeriodSheet(S.opStatsCustomSurface)">Сбросить</button>
     </div>
-    <button class="sheetbtn cancel" onclick="closeSheet()">Закрыть</button>`);
+  </div>`);
 }
 
 // ═══════════════════════════════════════════════════════════════

@@ -5,11 +5,118 @@ Run explicitly on deploy/startup, not from request handlers.
 import os
 from uuid import uuid4
 
-from app.db.pg import pg_exec, pg_one
+from app.db.pg import pg_exec, pg_fetch, pg_one
 
 
 def _exec(sql: str, params=None):
     return pg_exec(sql, params)
+
+
+def _migrate_requisite_groups_to_tree():
+    """Assign existing payment requisites to Crypto bucket groups (idempotent)."""
+    if not pg_one("SELECT to_regclass('public.miniapp_requisite_groups') AS t"):
+        return
+
+    def _ensure_group(bucket: str, name: str, match_kind: str, match_value: str, sort_order: int) -> str:
+        row = pg_one(
+            """SELECT id FROM miniapp_requisite_groups
+               WHERE bucket=%s AND parent_id IS NULL AND name=%s
+                 AND COALESCE(match_kind,'')=%s AND match_value=%s
+               LIMIT 1""",
+            (bucket, name, match_kind or "", match_value or ""),
+        )
+        if row:
+            return str(row["id"])
+        created = pg_exec(
+            """INSERT INTO miniapp_requisite_groups
+               (id, bucket, parent_id, name, sort_order, is_active, match_kind, match_value)
+               VALUES (%s,%s,NULL,%s,%s,true,%s,%s)
+               RETURNING id""",
+            (str(uuid4()), bucket, name, sort_order, match_kind, match_value or ""),
+        )
+        return str(created["id"])
+
+    group_specs = [
+        ("crypto", "PayPal", "paypal", "PayPal", 10),
+        ("crypto", "Карта", "card", "Карта", 20),
+        ("crypto", "USDT TRC 20", "crypto_network", "USDT TRC 20", 30),
+        ("crypto", "USDC Ethereum erc 20", "crypto_network", "USDC Ethereum erc 20", 40),
+        ("crypto", "Bitcoin", "crypto_network", "Bitcoin", 50),
+        ("crypto", "Ethereum", "crypto_network", "Ethereum", 60),
+        ("crypto", "Solana", "crypto_network", "Solana", 70),
+    ]
+    group_by_key: dict[tuple[str, str], str] = {}
+    for bucket, name, match_kind, match_value, sort_order in group_specs:
+        gid = _ensure_group(bucket, name, match_kind, match_value, sort_order)
+        if match_kind == "paypal":
+            group_by_key[("paypal", "")] = gid
+        elif match_kind == "card":
+            group_by_key[("card", "")] = gid
+        elif match_kind == "crypto_network":
+            group_by_key[("crypto", match_value)] = gid
+
+    rows = pg_fetch("SELECT id, payment_type, network FROM miniapp_payment_requisites WHERE group_id IS NULL")
+    for row in rows:
+        pt = (row.get("payment_type") or "").strip()
+        net = (row.get("network") or "").strip()
+        gid = group_by_key.get((pt, net if pt == "crypto" else ""))
+        if gid:
+            pg_exec(
+                "UPDATE miniapp_payment_requisites SET group_id=%s WHERE id=%s",
+                (gid, str(row["id"])),
+            )
+
+
+def _migrate_kpi_subtypes_seed():
+    if not pg_one("SELECT to_regclass('public.miniapp_kpi_subtypes') AS t"):
+        return
+    seeds = [
+        ("custom100", "Кастом $100+", "🎨", 10),
+        ("story150", "История $150+", "📚", 20),
+        ("rn", "RN", "💬", 30),
+        ("ppv40", "PPV $40+", "🔒", 40),
+        ("ladder", "Лестница", "📈", 50),
+        ("game", "Игра/Лотерея", "🎲", 60),
+    ]
+    for external_id, label, icon, sort_order in seeds:
+        row = pg_one(
+            "SELECT id FROM miniapp_kpi_subtypes WHERE external_id=%s LIMIT 1",
+            (external_id,),
+        )
+        if row:
+            continue
+        pg_exec(
+            """INSERT INTO miniapp_kpi_subtypes (id, external_id, label, icon, sort_order, is_active)
+               VALUES (%s,%s,%s,%s,%s,true)""",
+            (str(uuid4()), external_id, label, icon, sort_order),
+        )
+
+
+def _migrate_crypto_flatten_groups():
+    """Move network groups out from optional 'Крипта' wrapper folder to crypto bucket root."""
+    if not pg_one("SELECT to_regclass('public.miniapp_requisite_groups') AS t"):
+        return
+    wrappers = pg_fetch(
+        """SELECT id FROM miniapp_requisite_groups
+           WHERE bucket='crypto' AND is_active=true AND parent_id IS NULL
+             AND lower(name) IN ('крипта', 'crypto', 'криптовалюта')
+             AND COALESCE(match_kind,'')=''"""
+    )
+    for wrap in wrappers:
+        wid = str(wrap["id"])
+        children = pg_fetch(
+            "SELECT id, sort_order FROM miniapp_requisite_groups WHERE parent_id=%s AND is_active=true",
+            (wid,),
+        )
+        for ch in children:
+            pg_exec(
+                "UPDATE miniapp_requisite_groups SET parent_id=NULL WHERE id=%s",
+                (str(ch["id"]),),
+            )
+        pg_exec(
+            "UPDATE miniapp_requisite_groups SET is_active=false WHERE id=%s",
+            (wid,),
+        )
 
 
 def _try_exec(sql: str, params=None):
@@ -106,6 +213,53 @@ def run_migrations():
            )"""
     )
     _exec(
+        """CREATE TABLE IF NOT EXISTS miniapp_team_goal_kpi_targets (
+               goal_id uuid NOT NULL REFERENCES miniapp_team_goals(id) ON DELETE CASCADE,
+               operator_id uuid NOT NULL REFERENCES operators(id) ON DELETE CASCADE,
+               subtype text NOT NULL,
+               target_count integer NOT NULL DEFAULT 0 CHECK (target_count >= 0),
+               updated_by_user_id uuid REFERENCES app_users(id) ON DELETE SET NULL,
+               updated_at timestamptz NOT NULL DEFAULT now(),
+               created_at timestamptz NOT NULL DEFAULT now(),
+               PRIMARY KEY (goal_id, operator_id, subtype)
+           )"""
+    )
+    _try_exec(
+        """CREATE INDEX IF NOT EXISTS idx_team_goal_kpi_targets_goal
+           ON miniapp_team_goal_kpi_targets (goal_id)"""
+    )
+    _try_exec(
+        """CREATE INDEX IF NOT EXISTS idx_team_goal_kpi_targets_operator
+           ON miniapp_team_goal_kpi_targets (operator_id)"""
+    )
+    _exec(
+        """CREATE TABLE IF NOT EXISTS miniapp_team_journal (
+               id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+               source_team_id uuid NOT NULL,
+               team_name text NOT NULL,
+               team_color text NOT NULL DEFAULT '#2563eb',
+               team_avatar text NOT NULL DEFAULT '',
+               created_at timestamptz,
+               closed_at timestamptz NOT NULL DEFAULT now(),
+               lifetime_days integer NOT NULL DEFAULT 0,
+               standard_amount numeric(12,2) NOT NULL DEFAULT 0,
+               alt_amount numeric(12,2) NOT NULL DEFAULT 0,
+               kpi_count integer NOT NULL DEFAULT 0,
+               total_amount numeric(12,2) NOT NULL DEFAULT 0,
+               goals_on_time integer NOT NULL DEFAULT 0,
+               goals_expired integer NOT NULL DEFAULT 0,
+               payload_json jsonb NOT NULL DEFAULT '{}'::jsonb
+           )"""
+    )
+    _try_exec(
+        """CREATE INDEX IF NOT EXISTS idx_team_journal_closed_at
+           ON miniapp_team_journal (closed_at DESC)"""
+    )
+    _try_exec(
+        """CREATE INDEX IF NOT EXISTS idx_team_journal_source_team
+           ON miniapp_team_journal (source_team_id)"""
+    )
+    _exec(
         """WITH default_team AS (
              INSERT INTO miniapp_teams (id, name, color, sort_order, payload_json)
              SELECT gen_random_uuid(), 'Основная команда', '#2563eb', 10, '{"system_key":"default"}'::jsonb
@@ -192,6 +346,7 @@ def run_migrations():
     _try_exec("ALTER TABLE miniapp_admin_settings ADD COLUMN IF NOT EXISTS can_manage_payroll boolean NOT NULL DEFAULT true")
     _try_exec("ALTER TABLE miniapp_admin_settings ADD COLUMN IF NOT EXISTS can_view_other_teams boolean NOT NULL DEFAULT true")
     _try_exec("ALTER TABLE miniapp_admin_settings ADD COLUMN IF NOT EXISTS can_view_analytics boolean NOT NULL DEFAULT true")
+    _try_exec("ALTER TABLE miniapp_admin_settings ADD COLUMN IF NOT EXISTS can_delete_income boolean NOT NULL DEFAULT false")
     _exec(
         """CREATE TABLE IF NOT EXISTS miniapp_payment_requisites (
                id uuid PRIMARY KEY,
@@ -214,6 +369,51 @@ def run_migrations():
     )
     _try_exec("ALTER TABLE miniapp_payment_requisites ADD COLUMN IF NOT EXISTS limit_amount numeric(12,2)")
     _try_exec("ALTER TABLE miniapp_payment_requisites ADD COLUMN IF NOT EXISTS limit_note text NOT NULL DEFAULT ''")
+    _exec(
+        """CREATE TABLE IF NOT EXISTS miniapp_requisite_groups (
+               id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+               bucket text NOT NULL CHECK (bucket IN ('onlyfans','kpi','crypto')),
+               parent_id uuid REFERENCES miniapp_requisite_groups(id) ON DELETE CASCADE,
+               name text NOT NULL,
+               sort_order integer NOT NULL DEFAULT 100,
+               is_active boolean NOT NULL DEFAULT true,
+               match_kind text,
+               match_value text NOT NULL DEFAULT '',
+               created_at timestamptz NOT NULL DEFAULT now(),
+               updated_at timestamptz NOT NULL DEFAULT now()
+           )"""
+    )
+    _try_exec(
+        """CREATE INDEX IF NOT EXISTS idx_requisite_groups_bucket_parent
+           ON miniapp_requisite_groups (bucket, parent_id, is_active, sort_order)"""
+    )
+    _try_exec(
+        "ALTER TABLE miniapp_payment_requisites ADD COLUMN IF NOT EXISTS group_id uuid REFERENCES miniapp_requisite_groups(id) ON DELETE SET NULL"
+    )
+    _try_exec(
+        """CREATE INDEX IF NOT EXISTS idx_payment_requisites_group_active
+           ON miniapp_payment_requisites (group_id, is_active, sort_order)"""
+    )
+    _migrate_requisite_groups_to_tree()
+    _exec(
+        """CREATE TABLE IF NOT EXISTS miniapp_kpi_subtypes (
+               id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+               external_id text NOT NULL DEFAULT '',
+               label text NOT NULL,
+               icon text NOT NULL DEFAULT '🎯',
+               sort_order integer NOT NULL DEFAULT 100,
+               is_active boolean NOT NULL DEFAULT true,
+               created_at timestamptz NOT NULL DEFAULT now(),
+               updated_at timestamptz NOT NULL DEFAULT now()
+           )"""
+    )
+    _try_exec(
+        """CREATE UNIQUE INDEX IF NOT EXISTS idx_kpi_subtypes_external_active
+           ON miniapp_kpi_subtypes (external_id)
+           WHERE external_id <> '' AND is_active = true"""
+    )
+    _migrate_kpi_subtypes_seed()
+    _migrate_crypto_flatten_groups()
     for payment_type, network, title, value, sort_order in [
         ("paypal", "", "PayPal", "filinavaleriia7@gmail.com", 10),
         ("crypto", "USDT TRC 20", "USDT TRC 20", "TQfpkZkofRQhQzRQKQQEDKtyvi3RGUG1en", 20),
@@ -374,6 +574,7 @@ def run_migrations():
                fixed_at timestamptz NOT NULL DEFAULT now()
            )"""
     )
+    _try_exec("ALTER TABLE miniapp_agency_goal_settings ADD COLUMN IF NOT EXISTS photo_url text NOT NULL DEFAULT ''")
     _try_exec("ALTER TABLE miniapp_agency_goal_history ADD COLUMN IF NOT EXISTS standard_amount numeric(12,2) NOT NULL DEFAULT 0")
     _try_exec("ALTER TABLE miniapp_agency_goal_history ADD COLUMN IF NOT EXISTS alt_amount numeric(12,2) NOT NULL DEFAULT 0")
     _try_exec("ALTER TABLE miniapp_agency_goal_history ADD COLUMN IF NOT EXISTS kpi_count integer NOT NULL DEFAULT 0")
@@ -447,6 +648,25 @@ def run_migrations():
                created_at timestamptz NOT NULL DEFAULT now(),
                PRIMARY KEY (operator_id, subtype)
            )"""
+    )
+    _exec(
+        """INSERT INTO miniapp_team_goal_kpi_targets (goal_id, operator_id, subtype, target_count, updated_at, created_at)
+           SELECT g.id,
+                  kg.operator_id,
+                  kg.subtype,
+                  kg.target_count,
+                  now(),
+                  now()
+           FROM miniapp_team_goals g
+           JOIN miniapp_team_members tm
+             ON tm.team_id=g.team_id
+            AND tm.is_active=true
+            AND tm.left_at IS NULL
+           JOIN miniapp_kpi_goals kg
+             ON kg.operator_id=tm.operator_id
+           WHERE g.status='active'
+             AND kg.target_count > 0
+           ON CONFLICT (goal_id, operator_id, subtype) DO NOTHING"""
     )
     for ddl in [
         "CREATE TYPE shift_submission_status AS ENUM ('draft','submitted','approved','rework')",
@@ -691,12 +911,34 @@ def run_migrations():
                PRIMARY KEY (operator_id, streak_type)
            )"""
     )
+    _exec(
+        """CREATE TABLE IF NOT EXISTS miniapp_team_roster_events (
+               id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+               event_type text NOT NULL,
+               team_id uuid NOT NULL,
+               operator_id uuid NOT NULL,
+               actor_user_id uuid,
+               payload_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+               created_at timestamptz NOT NULL DEFAULT now()
+           )"""
+    )
+    _try_exec(
+        """CREATE INDEX IF NOT EXISTS idx_team_roster_events_created
+           ON miniapp_team_roster_events (created_at DESC)"""
+    )
+    _try_exec(
+        """CREATE INDEX IF NOT EXISTS idx_team_roster_events_team
+           ON miniapp_team_roster_events (team_id, created_at DESC)"""
+    )
     for key in [
         "income_screens_v1",
         "miniapp_alt_subtypes_20260429",
         "miniapp_expenses_v1",
         "miniapp_admin_settings_v1",
         "miniapp_team_goal_v1",
+        "miniapp_team_goal_kpi_targets_v1",
+        "miniapp_team_journal_v1",
+        "miniapp_team_roster_events_v1",
         "miniapp_teams_v1",
         "miniapp_kpi_goals_v1",
         "miniapp_shifts_v1",
@@ -704,6 +946,8 @@ def run_migrations():
         "tgagg_mvp_v1",
         "miniapp_stage4_foundation_v1",
         "miniapp_stage4_features_v1",
+        "miniapp_requisite_groups_v1",
+        "miniapp_kpi_subtypes_v1",
     ]:
         _exec(
             """INSERT INTO miniapp_schema_meta(key, value)

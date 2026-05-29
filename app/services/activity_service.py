@@ -5,7 +5,6 @@ import json
 from app.repositories import activity_repo
 
 ACHIEVEMENT_EVENT_TYPES = {
-    "income_approved",
     "kpi_goal_hit",
     "kpi_day_3_plus",
     "big_sale_500_plus",
@@ -13,19 +12,44 @@ ACHIEVEMENT_EVENT_TYPES = {
     "big_sale_1000_plus",
     "team_goal_hit",
     "agency_goal_hit",
+    "best_check_alltime_team",
+    "best_check_alltime_agency",
+    "best_check_month_team",
+    "best_check_month_agency",
+    "best_check_prev_month_team",
+    "best_check_prev_month_agency",
 }
 
 
-def list_activity_feed_payload(scope, team_id: str | None = None, limit: int = 50, only_achievements: bool = True):
-    team_ids = None
+def _activity_team_ids(scope, team_id: str | None, scope_type: str):
+    scope_type = (scope_type or "team").strip().lower()
+    if scope_type == "agency":
+        if getattr(scope, "can_view_all_teams", False):
+            return None
+        role = str(getattr(scope, "role", "") or "")
+        if role == "operator":
+            return None
+        return [str(x) for x in (getattr(scope, "visible_team_ids", ()) or ())]
     if getattr(scope, "can_view_all_teams", False):
-        team_ids = [str(team_id)] if team_id else None
-    else:
-        visible = [str(x) for x in (getattr(scope, "visible_team_ids", ()) or ())]
-        if team_id and str(team_id) not in set(visible):
-            return {"ok": False, "error": "forbidden"}, 403
-        team_ids = [str(team_id)] if team_id else visible
-    rows = activity_repo.list_feed(limit=limit, team_ids=team_ids)
+        return [str(team_id)] if team_id else None
+    visible = [str(x) for x in (getattr(scope, "visible_team_ids", ()) or ())]
+    if team_id and str(team_id) not in set(visible):
+        return []
+    return [str(team_id)] if team_id else visible
+
+
+def list_activity_feed_payload(
+    scope,
+    team_id: str | None = None,
+    limit: int = 50,
+    only_achievements: bool = True,
+    scope_type: str = "team",
+    since=None,
+):
+    team_ids = _activity_team_ids(scope, team_id, scope_type)
+    if team_ids == []:
+        return {"ok": False, "error": "forbidden"}, 403
+    rows = activity_repo.list_feed(limit=limit, team_ids=team_ids, since=since)
     items = []
     for r in rows:
         event_type = r.get("event_type") or ""

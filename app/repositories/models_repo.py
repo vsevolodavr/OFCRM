@@ -5,9 +5,22 @@ from app.db.pg import pg_exec, pg_fetch
 
 def get_models_sorted():
     return pg_fetch(
-        """SELECT *
-           FROM models
-           ORDER BY is_active DESC, name ASC"""
+        """SELECT m.*,
+                  COALESCE(inc.total_earned, 0) AS total_earned,
+                  COALESCE(inc.standard_earned, 0) AS standard_earned,
+                  COALESCE(inc.alt_earned, 0) AS alt_earned,
+                  COALESCE(inc.kpi_count, 0) AS kpi_count
+           FROM models m
+           LEFT JOIN (
+             SELECT ie.model_id,
+                    COALESCE(SUM(CASE WHEN ie.entry_type IN ('standard','alt') AND ie.status='approved' THEN ie.amount ELSE 0 END), 0) AS total_earned,
+                    COALESCE(SUM(CASE WHEN ie.entry_type='standard' AND ie.status='approved' THEN ie.amount ELSE 0 END), 0) AS standard_earned,
+                    COALESCE(SUM(CASE WHEN ie.entry_type='alt' AND ie.status='approved' THEN ie.amount ELSE 0 END), 0) AS alt_earned,
+                    COUNT(*) FILTER (WHERE ie.entry_type='kpi' AND ie.status='approved') AS kpi_count
+             FROM income_entries ie
+             GROUP BY ie.model_id
+           ) inc ON inc.model_id = m.id
+           ORDER BY m.is_active DESC, m.name ASC"""
     )
 
 

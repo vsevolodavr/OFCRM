@@ -63,8 +63,9 @@ function renderProfile(){
       ?visibleApprovalRows.map(({a,idx})=>{
         const status=a.status||"new";
         const isAction=a.requireAction;
-        const isKpi=a.kind==="kpi_info";
+        const isKpi=a.kind==="kpi_info" || a.typeId==="kpi";
         const isCancelRequest=a.kind==="cancel" && isAction && status==="new";
+        const isSplitReview=a.kind==="split" && isAction && status==="new";
         const isLateIncome=!!a.isLateIncome;
         const statusBadge=status==="approved"
           ?`<span style="font-size:9px;font-weight:800;color:var(--green);background:rgba(74,222,128,.12);padding:2px 6px;border-radius:999px">подтв.</span>`
@@ -82,13 +83,14 @@ function renderProfile(){
           ?`<span style="font-size:9px;font-weight:900;color:#fbbf24;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.38);padding:2px 7px;border-radius:999px;text-transform:uppercase">долет</span>`
           :"";
         const amountColor=isKpi?"var(--blue)":((status==="rejected"||isCancelRequest||a.kind==="cancel")?"var(--red)":(isLateIncome?"#fbbf24":"var(--green)"));
-        const cardBg = isCancelRequest ? "linear-gradient(180deg,rgba(248,113,113,.14),rgba(248,113,113,.07))" : (isLateIncome?"linear-gradient(180deg,rgba(245,158,11,.13),rgba(245,158,11,.06))":(status==='rejected'?'rgba(248,113,113,.06)':status==='approved'?'rgba(74,222,128,.06)':'rgba(255,255,255,.03)'));
-        const cardBorder = isCancelRequest ? "rgba(248,113,113,.45)" : (isLateIncome?"rgba(245,158,11,.42)":(status==='rejected'?'rgba(248,113,113,.2)':status==='approved'?'rgba(74,222,128,.2)':'rgba(255,255,255,.08)'));
+        const cardBg = isSplitReview ? "linear-gradient(180deg,rgba(56,189,248,.16),rgba(56,189,248,.08))" : (isCancelRequest ? "linear-gradient(180deg,rgba(248,113,113,.14),rgba(248,113,113,.07))" : (isLateIncome?"linear-gradient(180deg,rgba(245,158,11,.13),rgba(245,158,11,.06))":(status==='rejected'?'rgba(248,113,113,.06)':status==='approved'?'rgba(74,222,128,.06)':'rgba(255,255,255,.03)')));
+        const cardBorder = isSplitReview ? "rgba(56,189,248,.42)" : (isCancelRequest ? "rgba(248,113,113,.45)" : (isLateIncome?"rgba(245,158,11,.42)":(status==='rejected'?'rgba(248,113,113,.2)':status==='approved'?'rgba(74,222,128,.2)':'rgba(255,255,255,.08)')));
         const cardShadow = "";
         const standardOcrText = a.standardOcrReview
           ? ` · OCR ${fmtPay(parseFloat(a.standardOcrReview.detected_total||0))} / ${a.standardOcrReview.detected_count||0} сумм`
           : "";
-        const detailsLine = `${isCancelRequest?"ЗАПРОС НА ОТМЕНУ · ":isLateIncome?"ДОЛЕТ · ":""}${a.model} · ${a.type}${a.subtype?` · ${a.subtype}`:""}${a.amt?` · ${fmtPay(a.amt)}`:""}${standardOcrText}`;
+        const splitLine = isSplitReview ? `РАЗДЕЛЕНИЕ ЧЕКА · ${fmtPay(a.amt)} · с ${a.splitWithName||"коллегой"} · ` : "";
+        const detailsLine = `${splitLine}${isCancelRequest?"ЗАПРОС НА ОТМЕНУ · ":isLateIncome?"ДОЛЕТ · ":""}${a.model} · ${a.type}${a.subtype?` · ${a.subtype}`:""}${a.amt?` · ${fmtPay(a.amt)}`:""}${standardOcrText}`;
         const extraDetailsHtml = renderIncomeNoteDetails(a.note || "", {margin:"6px 0 0", size:"10px", requisite:a.requisite});
         const lateIncomeHtml = isLateIncome
           ? `<div style="margin-top:6px;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.24);border-radius:9px;padding:6px 8px;font-size:10px;color:#fbbf24;font-weight:800">Фактическое поступление: ${fmtDT(a.lateIncomeOccurredAt || a.createdAt)}</div>`
@@ -113,7 +115,7 @@ function renderProfile(){
               ${a.comment?`<div style="font-size:10px;color:var(--hint);margin-top:2px">${a.comment}</div>`:""}
               ${extraDetailsHtml}
               ${lateIncomeHtml}
-              <div style="font-size:10px;color:var(--hint);margin-top:3px">Отправка: ${fmtDT(a.createdAt)}${a.resolvedAt?` · Решение: ${fmtDT(a.resolvedAt)}`:""}</div>
+              <div style="font-size:10px;color:var(--hint);margin-top:3px">Отправка: ${fmtDT(a.createdAt)}${a.resolvedAt?` · Решение: ${fmtDT(a.resolvedAt)}${a.resolvedByName?` · ${escapeHtml(a.resolvedByName)}`:""}`:""}</div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
                 ${actionHtml}
               </div>
@@ -129,6 +131,11 @@ function renderProfile(){
   document.getElementById("page-profile").innerHTML=`
     ${streamHtml}
 
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
+      <button onclick="openAdminJournal('all')" style="background:rgba(245,158,11,.16);border:1px solid rgba(245,158,11,.36);color:#fbbf24;font-size:12px;font-weight:900;padding:10px 8px;border-radius:10px;cursor:pointer">📒 Журнал</button>
+      <button onclick="showPaymentRequisitesSheet()" style="background:rgba(74,222,128,.12);border:1px solid rgba(74,222,128,.3);color:var(--green);font-size:11px;font-weight:900;padding:9px 8px;border-radius:10px;cursor:pointer">Реквизиты</button>
+    </div>
+
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px">
         <div class="ct" style="margin-bottom:0">Подтверждение оплат</div>
@@ -137,10 +144,6 @@ function renderProfile(){
         </div>
       </div>
       ${approvalsHtml}
-      <div style="display:grid;grid-template-columns:1fr;gap:8px;margin-top:8px">
-        <button onclick="openAdminJournal('all')" style="background:rgba(245,158,11,.16);border:1px solid rgba(245,158,11,.36);color:#fbbf24;font-size:12px;font-weight:900;padding:10px 8px;border-radius:10px;cursor:pointer">📒 Журнал</button>
-        <button onclick="showPaymentRequisitesSheet()" style="background:rgba(74,222,128,.12);border:1px solid rgba(74,222,128,.3);color:var(--green);font-size:11px;font-weight:900;padding:9px 8px;border-radius:10px;cursor:pointer">Управлять реквизитами</button>
-      </div>
       ${shiftPendingCount?`
         <button onclick="S.projTab='shifts';goPage('project')" style="width:100%;margin-top:8px;background:rgba(37,99,235,.12);border:1px solid rgba(37,99,235,.28);color:var(--blue);border-radius:10px;padding:10px 12px;font-size:12px;font-weight:800;cursor:pointer">
           ${shiftPendingCount} заявк${shiftPendingCount===1?"а":"и"} на смены — открыть вкладку "Смены"
@@ -158,107 +161,114 @@ function renderProfile(){
   schedulePersist();
 }
 
-function reqTypeLabel(type){
-  if(type==="paypal") return "PayPal";
-  if(type==="crypto") return "Крипта";
-  if(type==="card") return "Карта";
-  return type || "—";
+/* Requisites admin UI: see RequisitesAdminView.js (showPaymentRequisitesSheet, renderRequisitesAdmin). */
+function _reqGroupMatchFieldsHtml(bucket, g){
+  if(bucket!=="crypto") return "";
+  const kind = String((g && g.match_kind) || "").trim();
+  const val = String((g && g.match_value) || "").trim();
+  return `<div class="field"><label>Привязка к подтипу Crypto</label>
+    <select id="req-grp-match-kind" onchange="var w=document.getElementById('req-grp-match-value-wrap');if(w)w.style.display=this.value==='crypto_network'?'block':'none'" style="width:100%;background:#eaf2ff;color:#07111f;border:none;border-radius:12px;padding:12px;font-size:15px">
+      <option value="" ${!kind?"selected":""}>Папка без привязки</option>
+      <option value="paypal" ${kind==="paypal"?"selected":""}>PayPal</option>
+      <option value="card" ${kind==="card"?"selected":""}>Карта</option>
+      <option value="crypto_network" ${kind==="crypto_network"?"selected":""}>Сеть / валюта</option>
+    </select></div>
+    <div class="field" id="req-grp-match-value-wrap" style="display:${kind==="crypto_network"?"block":"none"}"><label>Сеть</label>
+    <select id="req-grp-match-value" style="width:100%;background:#eaf2ff;color:#07111f;border:none;border-radius:12px;padding:12px;font-size:15px">
+      ${REQUISITE_CRYPTO_NETWORKS.map(n=>`<option value="${escapeHtml(n)}" ${val===n?"selected":""}>${escapeHtml(n)}</option>`).join("")}
+    </select></div>`;
 }
-function reqPresetArgs(type, network=""){
-  return `${escapeHtml(jsArg(type))},${escapeHtml(jsArg(network||""))}`;
-}
-function showPaymentRequisitesSheet(){
-  if(!S.isAdmin) return;
-  loadPaymentRequisites(true).then(()=>renderPaymentRequisitesSheet());
-}
-function renderPaymentRequisitesSheet(){
-  const rows = PAYMENT_REQUISITES.slice().sort((a,b)=>{
-    const ka=`${a.payment_type}:${a.network}:${a.sort_order}`;
-    const kb=`${b.payment_type}:${b.network}:${b.sort_order}`;
-    return ka.localeCompare(kb);
-  });
-  const groups = [];
-  rows.forEach(r=>{
-    const key=reqGroupKey(r);
-    let g=groups.find(x=>x.key===key);
-    if(!g){
-      g={key, payment_type:normalizeReqType(r.payment_type), network:normalizeReqNetwork(r.payment_type, r.network), rows:[]};
-      groups.push(g);
+function showEditReqGroupSheet(id="", bucket="", parentId=""){
+  const b = bucket || REQ_ADMIN_BUCKET;
+  const groups = PAYMENT_REQUISITES_TREE.buckets || [];
+  const found = id ? (function find(nodes){
+    for(const n of nodes||[]){
+      if(String(n.id)===String(id)) return n;
+      const c = find(n.children);
+      if(c) return c;
     }
-    g.rows.push(r);
-  });
-  const groupOrder = {paypal:1, crypto:2, card:3};
-  groups.sort((a,b)=>{
-    const oa=groupOrder[a.payment_type]||9;
-    const ob=groupOrder[b.payment_type]||9;
-    if(oa!==ob) return oa-ob;
-    return reqGroupLabel(a.payment_type,a.network).localeCompare(reqGroupLabel(b.payment_type,b.network));
-  });
-  const listHtml = groups.length ? groups.map(g=>{
-    const activeCount = g.rows.filter(r=>r.is_active).length;
-    return `<div style="background:rgba(255,255,255,.025);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:10px;margin-bottom:10px">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
-        <div style="min-width:0">
-          <div style="font-size:13px;font-weight:950;color:var(--green)">${escapeHtml(reqGroupLabel(g.payment_type,g.network))}</div>
-          <div style="font-size:10px;color:var(--hint);margin-top:2px">${activeCount} активн. / ${g.rows.length} всего</div>
-        </div>
-        <button onclick='showEditPaymentRequisiteSheet("",${reqPresetArgs(g.payment_type,g.network)})' style="background:rgba(74,222,128,.12);border:1px solid rgba(74,222,128,.28);color:var(--green);border-radius:9px;padding:7px 9px;font-size:10px;font-weight:900;cursor:pointer;white-space:nowrap">+ в эту группу</button>
-      </div>
-      ${g.rows.map((r,idx)=>`
-        <div style="background:${r.is_active?"rgba(255,255,255,.04)":"rgba(248,113,113,.06)"};border:1px solid ${r.is_active?"rgba(255,255,255,.08)":"rgba(248,113,113,.18)"};border-radius:11px;padding:8px 9px;margin-top:7px">
-          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px">
-            <div style="min-width:0;flex:1">
-              <div style="font-size:12px;font-weight:900">${escapeHtml(reqWalletTitle(r, idx))}${r.is_active?"":" · отключен"}</div>
-              <button type="button" onclick='copyToClipboard(${escapeHtml(jsArg(r.value))})' style="margin-top:6px;width:100%;text-align:left;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:9px;color:var(--text);padding:7px 8px;font-size:12px;overflow-wrap:anywhere;cursor:pointer">${escapeHtml(r.value)}</button>
-              ${r.note?`<div style="font-size:10px;color:var(--hint);margin-top:5px">${escapeHtml(r.note)}</div>`:""}
-              ${Number(r.limit_amount||0)>0?`<div style="font-size:10px;color:var(--orange);margin-top:5px;font-weight:800">Лимит: ${fmtA(r.limit_amount)}${r.limit_note?` · ${escapeHtml(r.limit_note)}`:""}</div>`:""}
-            </div>
-            <div style="display:flex;flex-direction:column;gap:5px;flex-shrink:0">
-              <button onclick='showEditPaymentRequisiteSheet(${escapeHtml(jsArg(r.id))})' style="background:rgba(37,99,235,.14);border:1px solid rgba(37,99,235,.28);color:var(--blue);border-radius:8px;padding:6px 8px;font-size:10px;font-weight:800;cursor:pointer">Изм.</button>
-              ${r.is_active?`<button onclick='deletePaymentRequisite(${escapeHtml(jsArg(r.id))})' style="background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.28);color:var(--red);border-radius:8px;padding:6px 8px;font-size:10px;font-weight:800;cursor:pointer">Удал.</button>`:""}
-            </div>
-          </div>
-        </div>`).join("")}
-    </div>`;
-  }).join("") : `<div style="font-size:12px;color:var(--hint);text-align:center;padding:18px">Реквизитов пока нет</div>`;
-  showSheet(`<div class="journal-shell">
-    <div class="journal-header">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-        <div style="font-size:15px;font-weight:900">Реквизиты</div>
-        <button onclick="closeSheet()" style="background:rgba(255,255,255,.06);border:none;color:var(--text);font-size:18px;width:28px;height:28px;border-radius:8px;cursor:pointer;line-height:1;padding:0">Ч</button>
-      </div>
-      <div style="font-size:11px;color:var(--hint);margin-top:4px">Активные реквизиты сразу появляются у операторов без перезагрузки приложения.</div>
-    </div>
-    <div class="journal-list">${listHtml}</div>
-    <button class="sheetbtn" onclick="showEditPaymentRequisiteSheet()">Добавить реквизит</button>
-  </div>`, {fullscreen:true});
+    return null;
+  })(groups.flatMap(x=>x.groups)) : null;
+  const g = found || { name:"", match_kind:"", match_value:"", is_active:true };
+  showSheet(`<h3>${id?"Изменить тип":"Добавить тип"}</h3>
+    <div style="font-size:11px;color:var(--hint);margin-bottom:10px">Раздел: <b>${escapeHtml((REQ_BUCKET_TABS.find(x=>x[0]===b)||["",b])[1])}</b>${parentId?" · внутри выбранной группы":""}</div>
+    <div class="field"><label>Название типа</label><input id="req-grp-name" value="${escapeHtml(g.name||"")}" placeholder="PayPal / USDT / Основной"></div>
+    ${_reqGroupMatchFieldsHtml(b, g)}
+    <button class="sheetbtn" onclick="saveReqGroup('${escapeHtml(id)}','${escapeHtml(b)}','${escapeHtml(parentId)}')">Сохранить</button>
+    <button class="sheetbtn cancel" onclick="closeSheet();renderRequisitesAdmin()">Назад</button>`);
 }
-function showEditPaymentRequisiteSheet(id=""){
-  const presetType = arguments.length >= 2 ? normalizeReqType(arguments[1]) : "";
-  const presetNetwork = arguments.length >= 3 ? normalizeReqNetwork(presetType, arguments[2]) : "";
-  const r = PAYMENT_REQUISITES.find(x=>String(x.id)===String(id)) || {payment_type:presetType||"paypal",network:presetNetwork||"",title:"",value:"",note:"",limit_amount:0,limit_note:"",sort_order:100,is_active:true};
-  const networkValue = normalizeReqNetwork("crypto", r.network||"") || REQUISITE_CRYPTO_NETWORKS[0];
+async function saveReqGroup(id="", bucket="", parentId=""){
+  const name = document.getElementById("req-grp-name")?.value?.trim() || "";
+  if(!name){ toast("Введите название типа"); return; }
+  const payload = { name, sort_order: 100 };
+  if(!id){
+    payload.bucket = bucket || REQ_ADMIN_BUCKET;
+    if(parentId) payload.parent_id = parentId;
+  }
+  const kindEl = document.getElementById("req-grp-match-kind");
+  if(kindEl){
+    payload.match_kind = kindEl.value || "";
+    payload.match_value = document.getElementById("req-grp-match-value")?.value?.trim() || "";
+    if(payload.match_kind==="paypal") payload.match_value = "PayPal";
+    if(payload.match_kind==="card") payload.match_value = "Карта";
+  }
+  try{
+    const r = await RequisiteApi.saveGroup(id, payload);
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok){ toast("Ошибка: "+reqAdminErrorText(d.error, d, r.status)); return; }
+    await loadPaymentRequisites(REQ_SHOW_INACTIVE);
+    closeSheet();
+    toast("Тип сохранён ✓");
+    renderRequisitesAdmin();
+  }catch(e){ toast("Ошибка соединения"); }
+}
+async function deleteReqGroup(id){
+  const g = typeof _findReqGroupInTree === "function" ? _findReqGroupInTree(id) : null;
+  const reqs = (g?.requisites||[]).filter(r=>r.is_active).length || 0;
+  const kids = (g?.children||[]).filter(c=>c.is_active!==false).length || 0;
+  const total = reqs + kids;
+  let cascade = false;
+  if(total > 0){
+    cascade = confirm(`Удалить тип «${g?.name||""}» и всё внутри (${reqs} кошельков${kids?`, ${kids} подтипов`:""})?`);
+    if(!cascade) return;
+  } else if(!confirm("Удалить тип?")) return;
+  try{
+    const r = await RequisiteApi.removeGroup(id, { cascade });
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok){
+      if(d.error === "group_has_active_children" && !cascade){
+        toast(reqAdminErrorText(d.error, d, r.status));
+        return;
+      }
+      toast("Ошибка: "+reqAdminErrorText(d.error, d, r.status));
+      return;
+    }
+    await loadPaymentRequisites(REQ_SHOW_INACTIVE);
+    REQ_ADMIN_SELECTED_GROUP = "";
+    toast("Тип удалён ✓");
+    renderRequisitesAdmin();
+  }catch(e){ toast("Ошибка соединения"); }
+}
+function showEditPaymentRequisiteSheet(id="", groupId=""){
+  const r = PAYMENT_REQUISITES.find(x=>String(x.id)===String(id)) || {title:"",value:"",note:"",limit_amount:0,limit_note:"",group_id:groupId};
+  const gid = groupId || r.group_id || "";
+  const grpPath = (r.group_path || []).join(" → ");
   showSheet(`<h3>${id?"Изменить":"Добавить"} реквизит</h3>
-    <div class="field"><label>Тип</label><select id="req-type" onchange="document.getElementById('req-network-wrap').style.display=this.value==='crypto'?'block':'none'" style="width:100%;background:#eaf2ff;color:#07111f;border:none;border-radius:12px;padding:12px;font-size:15px">
-      <option value="paypal" ${r.payment_type==="paypal"?"selected":""}>PayPal</option>
-      <option value="crypto" ${r.payment_type==="crypto"?"selected":""}>Крипта</option>
-      <option value="card" ${r.payment_type==="card"?"selected":""}>Карта</option>
-    </select></div>
-    <div class="field" id="req-network-wrap" style="display:${r.payment_type==="crypto"?"block":"none"}"><label>Сеть / валюта</label><select id="req-network" style="width:100%;background:#eaf2ff;color:#07111f;border:none;border-radius:12px;padding:12px;font-size:15px">
-      ${REQUISITE_CRYPTO_NETWORKS.map(n=>`<option value="${escapeHtml(n)}" ${networkValue===n?"selected":""}>${escapeHtml(n)}</option>`).join("")}
-    </select></div>
-    <div class="field"><label>Название внутри группы</label><input id="req-title" value="${escapeHtml(r.title||"")}" placeholder="Основной / Резервный / Кошелек 2"></div>
+    ${gid?`<div style="font-size:11px;color:var(--hint);margin-bottom:10px">Группа: <b>${escapeHtml(grpPath||"—")}</b></div>`:"<div style='color:var(--red);font-size:12px;margin-bottom:8px'>Выберите группу из дерева</div>"}
+    <input type="hidden" id="req-group-id" value="${escapeHtml(gid)}">
+    <div class="field"><label>Название</label><input id="req-title" value="${escapeHtml(r.title||"")}" placeholder="Основной / Резервный"></div>
     <div class="field"><label>Адрес / почта / карта</label><input id="req-value" value="${escapeHtml(r.value||"")}" placeholder="Реквизит"></div>
     <div class="field"><label>Заметка</label><input id="req-note" value="${escapeHtml(r.note||"")}" placeholder="Необязательно"></div>
     <div class="field"><label>Лимит</label><input id="req-limit-amount" type="number" min="0" step="1" value="${Number(r.limit_amount||0)||""}" placeholder="0 = без лимита"></div>
     <div class="field"><label>Комментарий к лимиту</label><input id="req-limit-note" value="${escapeHtml(r.limit_note||"")}" placeholder="Например: до 500 в день"></div>
     <button class="sheetbtn" onclick="savePaymentRequisite('${escapeHtml(id)}')">Сохранить</button>
-    <button class="sheetbtn cancel" onclick="renderPaymentRequisitesSheet()">Назад</button>`);
+    <button class="sheetbtn cancel" onclick="closeSheet();renderRequisitesAdmin()">Назад</button>`);
 }
 async function savePaymentRequisite(id=""){
+  const group_id = document.getElementById("req-group-id")?.value?.trim() || "";
+  if(!group_id){ toast("Выберите группу для реквизита"); return; }
   const payload={
-    payment_type:document.getElementById("req-type")?.value||"paypal",
-    network:document.getElementById("req-network")?.value?.trim()||"",
+    group_id,
     title:document.getElementById("req-title")?.value?.trim()||"",
     value:document.getElementById("req-value")?.value?.trim()||"",
     note:document.getElementById("req-note")?.value?.trim()||"",
@@ -269,30 +279,32 @@ async function savePaymentRequisite(id=""){
   try{
     const r=await RequisiteApi.save(id, payload);
     const d=await r.json().catch(()=>({}));
-    if(!r.ok || !d.ok){ toast("Ошибка: "+(d.error||"не сохранено")); return; }
-    await loadPaymentRequisites(true);
-    toast("Реквизиты сохранены ✓");
-    renderPaymentRequisitesSheet();
+    if(!r.ok || !d.ok){ toast("Ошибка: "+reqAdminErrorText(d.error, d, r.status)); return; }
+    await loadPaymentRequisites(REQ_SHOW_INACTIVE);
+    closeSheet();
+    toast("Реквизит сохранён ✓");
+    renderRequisitesAdmin();
   }catch(e){ toast("Ошибка соединения"); }
 }
 async function deletePaymentRequisite(id){
-  if(!confirm("Удалить реквизит из активных?")) return;
+  if(!confirm("Удалить кошелёк?")) return;
   try{
     const r=await RequisiteApi.remove(id);
     const d=await r.json().catch(()=>({}));
-    if(!r.ok || !d.ok){ toast("Ошибка: "+(d.error||"не удалено")); return; }
-    await loadPaymentRequisites(true);
-    toast("Реквизит отключен ✓");
-    renderPaymentRequisitesSheet();
+    if(!r.ok || !d.ok){ toast("Ошибка: "+reqAdminErrorText(d.error, d, r.status)); return; }
+    await loadPaymentRequisites(REQ_SHOW_INACTIVE);
+    toast("Кошелёк удалён ✓");
+    renderRequisitesAdmin();
   }catch(e){ toast("Ошибка соединения"); }
 }
 
 const ADMIN_JOURNAL_KIND_OPTIONS = [
   ["all","Все"],
-  ["standard","Стандарт"],
-  ["alt","Реквизиты"],
+  ["standard","OnlyFans"],
+  ["alt","Crypto"],
   ["kpi","KPI"],
   ["late","Долеты"],
+  ["split","Разделение"],
   ["cancel","Отмены"],
 ];
 function _adminJournalKindLabel(kind){
@@ -330,8 +342,9 @@ function renderIncomeNoteDetails(note, opts={}){
   if(n.tgLink) rows.push(["Telegram", n.tgLink]);
   const req = opts.requisite || n.requisite || null;
   if(req && (req.value || req.title || req.network) && opts.showRequisite !== false){
+    const path = Array.isArray(req.group_path) && req.group_path.length ? req.group_path.join(" → ") + " · " : "";
     const title = req.title || req.network || req.payment_type || "Реквизит";
-    const value = req.value ? `${title}: ${req.value}` : title;
+    const value = req.value ? `${path}${title}: ${req.value}` : `${path}${title}`;
     rows.push(["Реквизит", value]);
   }
   if(n.extraRaw) rows.push(["Доп. инфо", n.extraRaw]);
@@ -348,6 +361,7 @@ function renderIncomeNoteDetails(note, opts={}){
 }
 
 function renderAgencyGoalCard(){
+  if(typeof ownerAgencyGoalV3 === "function") return ownerAgencyGoalV3();
   if(!AGENCY_GOAL && !AGENCY_GOAL_CAN_EDIT) return "";
   const g = AGENCY_GOAL || {};
   const goal = Number(g.goal_amount || 0);
@@ -395,8 +409,26 @@ function renderAgencyGoalCard(){
 function showAgencyGoalEditSheet(){
   if(!AGENCY_GOAL_CAN_EDIT){ toast("Нет доступа"); return; }
   const g = AGENCY_GOAL || {};
+  if(!S.agencyGoalEditDraft || S.agencyGoalEditDraft._goalKey !== `${g.goal_amount}|${g.date_from}|${g.date_to}`){
+    S.agencyGoalEditDraft = {
+      _goalKey: `${g.goal_amount}|${g.date_from}|${g.date_to}`,
+      photoUrl: String(g.photo_url || ""),
+    };
+  }
+  const draftPhoto = S.agencyGoalEditDraft.photoUrl;
+  const photoPreview = typeof agencyGoalEditPhotoPreviewHtml === "function"
+    ? agencyGoalEditPhotoPreviewHtml(draftPhoto)
+    : (draftPhoto ? `<img src="${draftPhoto}" style="width:52px;height:52px;border-radius:12px;object-fit:cover">` : `<div class="avatar agency-goal-avatar" style="width:52px;height:52px">⚡</div>`);
   showSheet(`<h3>Цель агентства</h3>
     <div style="background:rgba(245,158,11,.08);border:1px solid rgba(245,158,11,.24);border-radius:12px;padding:12px;margin-bottom:12px;font-size:12px;color:var(--hint)">В этой цели учитываются все approved доходы всех операторов за период.</div>
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px">
+      <div id="agency-goal-edit-photo-preview">${photoPreview}</div>
+      <div style="display:flex;flex-direction:column;gap:6px">
+        <button type="button" class="btn dark" onclick="pickAgencyGoalPhoto()">Выбрать фото</button>
+        <button type="button" id="agency-goal-edit-photo-remove" class="btn dark" onclick="clearAgencyGoalEditPhoto()" style="${draftPhoto ? "" : "display:none"}">Убрать фото</button>
+      </div>
+    </div>
+    <input type="file" id="agency-goal-edit-photo-input" accept="image/*" style="display:none" onchange="onAgencyGoalPhotoPicked(event)">
     <div class="field"><label>Сумма цели</label><input id="agency-goal-amount" type="number" min="0" step="1" value="${Math.round(Number(g.goal_amount||0))}"></div>
     <div class="field"><label>Начало периода</label><input id="agency-goal-from" type="date" value="${g.date_from || toIsoDate(new Date())}"></div>
     <div class="field"><label>Конец периода</label><input id="agency-goal-to" type="date" value="${g.date_to || toIsoDate(new Date())}"></div>
@@ -411,9 +443,17 @@ async function saveAgencyGoal(){
   if(amount < 0){ toast("Сумма не может быть меньше 0"); return; }
   if(!dateFrom || !dateTo){ toast("Укажите даты"); return; }
   try{
-    const r = await GoalApi.saveAgencyGoal({goal_amount:amount,date_from:dateFrom,date_to:dateTo});
+    const r = await GoalApi.saveAgencyGoal({
+      goal_amount:amount,
+      date_from:dateFrom,
+      date_to:dateTo,
+      photo_url: String((S.agencyGoalEditDraft && "photoUrl" in S.agencyGoalEditDraft)
+        ? (S.agencyGoalEditDraft.photoUrl || "")
+        : ((AGENCY_GOAL || {}).photo_url || "")),
+    });
     const d = await r.json().catch(()=>({}));
     if(!r.ok || !d.ok){ toast("Ошибка: "+(d.error||"не сохранено")); return; }
+    S.agencyGoalEditDraft = null;
     await loadAgencyGoal();
     closeSheet();
     renderStats();
@@ -465,15 +505,12 @@ async function showAgencyGoalHistorySheet(){
       </div>
     </div>`;
   }).join("") : `<div style="font-size:12px;color:var(--hint);padding:10px 0">Истории пока нет</div>`;
-  showSheet(`<div class="journal-shell">
+  openJournalSubpage("agency-goal-history", () => `<div class="journal-shell">
     <div class="journal-header">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-        <div style="font-size:14px;font-weight:900">История целей агентства</div>
-        <button onclick="closeSheet()" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--hint);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">Закрыть</button>
-      </div>
+      <div style="font-size:14px;font-weight:900">История целей агентства</div>
     </div>
     <div class="journal-list">${rows}</div>
-  </div>`, {fullscreen:true});
+  </div>`);
 }
 
 function _adminJournalRange(){
@@ -609,32 +646,182 @@ function showAdminJournalCalendar(){
     <button class="sheetbtn cancel" onclick="closeSheet()">Закрыть</button>`);
 }
 
-function openAdminJournal(kind){
-  S.adminJournalKind = ADMIN_JOURNAL_KIND_OPTIONS.some(x=>x[0]===kind) ? kind : "all";
-  S.adminJournalMode = "day";
-  S.adminJournalAnchor = __TODAY_ISO;
-  S.adminJournalRangeFrom = "";
-  S.adminJournalRangeTo = "";
-  S.adminJournalOperatorFilter = "";
-  S.adminJournalModelFilter = "";
-  S.adminJournalCalMonth = (new Date()).getMonth();
-  S.adminJournalCalYear = (new Date()).getFullYear();
-  renderAdminJournal();
+function _ensureAdminJournalFilters(){
+  const J = window.JournalFilterSheets;
+  if(!J) return { types: new Set(), models: new Set(), operators: new Set() };
+  if(!S.adminJournalFilters) S.adminJournalFilters = J.createJournalFilterState();
+  return S.adminJournalFilters;
 }
 
-function _adminJournalOpMatches(h){
-  if(!S.adminJournalOperatorFilter) return true;
-  return String(h.operatorId||"")===String(S.adminJournalOperatorFilter);
+function _adminJournalTypeLabelMap(){
+  return Object.fromEntries(ADMIN_JOURNAL_KIND_OPTIONS.filter(x=>x[0]!=="all"));
 }
-function _adminJournalModelMatches(h){
-  if(!S.adminJournalModelFilter) return true;
-  return String(h.model||"")===String(S.adminJournalModelFilter);
+
+function _resetAdminJournalFilters(){
+  const J = window.JournalFilterSheets;
+  if(J){
+    J.closeJournalFilterPopover();
+    S.adminJournalFilters = J.createJournalFilterState();
+  }
+  _repaintAdminJournalFilters();
+  _repaintAdminJournalList();
 }
-function setAdminJournalFilter(kind, value){
-  if(kind==="op") S.adminJournalOperatorFilter = value || "";
-  if(kind==="model") S.adminJournalModelFilter = value || "";
-  if(kind==="type") S.adminJournalKind = value || "all";
-  renderAdminJournal();
+
+function _repaintAdminJournalFilters(){
+  const filterBar=document.getElementById("admin-journal-filter-bar");
+  if(filterBar) filterBar.innerHTML = _adminJournalFilterBarInnerHtml();
+}
+
+function _repaintAdminJournalList(){
+  const J = window.JournalFilterSheets;
+  const all = S.adminJournalAllRows || [];
+  const rows = J
+    ? J.applyJournalFilters(all, _ensureAdminJournalFilters(), {
+        typeOf: J.adminJournalTypeOf,
+        modelOf: (r) => r.model || "",
+        operatorOf: (r) => r.operatorId || "",
+      })
+    : all;
+  const listHtml = rows.length ? rows.map(n=>{
+    const st=adminJournalCardStyle(n);
+    const isShift=n.kind==="shift";
+    const splitPrefix = n.kind==="split"
+      ? `Разделение · ${fmtPay(n.halfAmount||n.amt||0)}${n.splitWithName?` · с ${n.splitWithName}`:""} · `
+      : "";
+    const detailsLine = isShift
+      ? `Период ${n.shiftPeriodStart||"—"} — ${n.shiftPeriodEnd||"—"}${(n.shiftDates||[]).length?` · ${n.shiftDates.length} дн.`:""}`
+      : `${splitPrefix}${n.model||"—"} · ${n.type||"—"}${n.subtype?` · ${n.subtype}`:""}${n.amt && n.kind!=="split"?` · ${fmtPay(n.amt)}`:""}`;
+    const extraDetailsHtml = renderIncomeNoteDetails(n.note || "", {margin:"6px 0 0", size:"10px", requisite:n.requisite});
+    const lateHtml = n.isLateIncome ? `<div style="margin-top:6px;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.24);border-radius:9px;padding:6px 8px;font-size:10px;color:#fbbf24;font-weight:800">Фактическое поступление: ${fmtDT(n.lateIncomeOccurredAt || n.createdAt)}</div>` : "";
+    const cancelHtml = n.kind==="cancel" ? `<div style="margin-top:6px;background:rgba(248,113,113,.1);border:1px solid rgba(248,113,113,.24);border-radius:9px;padding:6px 8px;font-size:10px;color:var(--red);font-weight:800">Платеж удален: ${fmtDT(n.resolvedAt || n.createdAt)}</div>` : "";
+    const statusText = n.status==="approved" ? "подтверждено" : n.status==="rejected" ? "отклонено" : n.status==="dismissed" ? "закрыто" : "новое";
+    return `<div style="background:${st.bg};border:1px solid ${st.border};border-radius:12px;padding:9px 10px;margin-bottom:8px">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
+        <div style="min-width:0">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <span style="font-size:12px;font-weight:900">${escapeHtml(n.operator||"Оператор")}</span>
+            <span style="font-size:9px;font-weight:900;color:${st.color};background:rgba(255,255,255,.06);border:1px solid ${st.border};padding:2px 7px;border-radius:999px;text-transform:uppercase">${st.label}</span>
+            <span style="font-size:9px;font-weight:800;color:var(--hint);background:rgba(255,255,255,.05);padding:2px 6px;border-radius:999px">${statusText}</span>
+          </div>
+          <div style="font-size:11px;color:var(--text);margin-top:3px">${escapeHtml(detailsLine)}</div>
+        </div>
+        ${n.amt?`<div style="font-size:16px;font-weight:900;color:${st.color};white-space:nowrap">${n.kind==="cancel"?"-":"+"}${fmtPay(n.amt)}</div>`:""}
+      </div>
+      ${n.body?`<div style="font-size:10px;color:var(--hint);margin-top:3px">${escapeHtml(n.body)}</div>`:""}
+      ${extraDetailsHtml}
+      ${lateHtml}
+      ${cancelHtml}
+      <div style="font-size:10px;color:var(--hint);margin-top:5px">Отправка: ${fmtDT(n.createdAt)}${n.resolvedAt?` · Решение: ${fmtDT(n.resolvedAt)}${n.resolvedByName?` · ${escapeHtml(n.resolvedByName)}`:""}`:""}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px">
+        ${n.screenToken?`<button onclick="openIncomeScreen('${n.screenToken}')" style="background:rgba(37,99,235,.16);border:1px solid rgba(37,99,235,.28);color:var(--blue);font-size:10px;font-weight:700;padding:5px 8px;border-radius:8px;cursor:pointer">Скрин</button>`:""}
+        ${canDeleteIncomeRow(n)?incomeDeleteButtonHtml(n.entryId,"Удалить"):""}
+      </div>
+    </div>`;
+  }).join("") : `<div style="font-size:12px;color:var(--hint);padding:10px 0">Записей за выбранный период нет</div>`;
+  const el=document.getElementById("admin-journal-list");
+  if(el) el.innerHTML=listHtml;
+}
+
+function _applyAdminJournalFilters(draft){
+  S.adminJournalFilters = draft;
+  _repaintAdminJournalFilters();
+  _repaintAdminJournalList();
+}
+
+function showAdminJournalFilterSheet(dimension, anchorBtn){
+  const J = window.JournalFilterSheets;
+  if(!J || !anchorBtn) return;
+  const state = _ensureAdminJournalFilters();
+  if(dimension==="type"){
+    J.showJournalFilterPopover("type", { title: "Тип записи", items: ADMIN_JOURNAL_KIND_OPTIONS.filter(x=>x[0]!=="all") }, state, _applyAdminJournalFilters, anchorBtn);
+    return;
+  }
+  if(dimension==="operator"){
+    const ops = [...(OPS||[]), ...((DELETED_OPS||[]).filter(d=>!(OPS||[]).some(o=>String(o._uuid)===String(d._uuid))))];
+    J.showJournalFilterPopover("operator", {
+      title: "Оператор",
+      items: ops.map(o=>[String(o._uuid), `${o.name}${o.removed?" [уволен]":""}`]),
+    }, state, _applyAdminJournalFilters, anchorBtn);
+    return;
+  }
+  if(dimension==="model"){
+    const names = S.adminJournalModelOptions || [];
+    J.showJournalFilterPopover("model", { title: "Модель", items: names.map(n=>[String(n), String(n)]) }, state, _applyAdminJournalFilters, anchorBtn);
+  }
+}
+
+function openAdminJournal(kind){
+  try{
+    const J = window.JournalFilterSheets;
+    S.adminJournalKind = ADMIN_JOURNAL_KIND_OPTIONS.some(x=>x[0]===kind) ? kind : "all";
+    S.adminJournalOperatorFilter = S.adminJournalOperatorFilter || "";
+    S.adminJournalModelFilter = S.adminJournalModelFilter || "";
+    S.adminJournalMode = "day";
+    S.adminJournalAnchor = __TODAY_ISO;
+    S.adminJournalRangeFrom = "";
+    S.adminJournalRangeTo = "";
+    S.adminJournalCalMonth = (new Date()).getMonth();
+    S.adminJournalCalYear = (new Date()).getFullYear();
+    if(J){
+      S.adminJournalFilters = J.createJournalFilterState();
+      if(kind && kind !== "all") S.adminJournalFilters.types.add(kind);
+    }
+    renderAdminJournalShell();
+    void renderAdminJournalLoad();
+  }catch(e){
+    console.error("openAdminJournal", e);
+    toast("Не удалось открыть журнал");
+  }
+}
+
+function renderAdminJournalShell(){
+  const rg = _adminJournalRange();
+  const modeLabel = S.adminJournalMode==="range" ? "Период" : rg.label;
+  const canNext = _adminJournalCanGoNext();
+  let filterBar = "";
+  try{ filterBar = _adminJournalFilterBarHtml(); }catch(_e){ filterBar = _legacyJournalFilterSelectsHtml(S.adminJournalKind, S.adminJournalOperatorFilter, "admin-journal-model-filter", "setAdminJournalFilter"); }
+  const opened = openJournalSubpage("admin-journal", () => `<div class="journal-shell">
+    <div class="journal-header">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px">
+        <div style="font-size:14px;font-weight:900">Журнал</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+        <button class="sheetbtn" style="max-width:48px;padding:8px 0;margin:0;box-shadow:none" onclick="_adminJournalStep(-1)">‹</button>
+        <div style="flex:1;text-align:center;font-size:12px;font-weight:800;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${modeLabel}</div>
+        <button class="sheetbtn" style="max-width:48px;padding:8px 0;margin:0;box-shadow:none;opacity:${canNext?1:.45}" ${canNext?`onclick="_adminJournalStep(1)"`:"disabled"}>›</button>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr auto;gap:8px">
+        <button onclick="_adminJournalToggleMode()" style="background:rgba(37,99,235,.14);border:1px solid rgba(37,99,235,.26);color:var(--blue);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">${_adminJournalModeButtonLabel()}</button>
+        <button onclick="showAdminJournalCalendar()" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--text);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">Календарь</button>
+      </div>
+      <div id="admin-journal-filter-bar">${filterBar}</div>
+    </div>
+    <div class="journal-list" id="admin-journal-list"><div style="font-size:12px;color:var(--hint);padding:12px 4px">Загрузка...</div></div>
+  </div>`, { replace: !isSubpageStackActive() });
+  if(opened === false) toast("Не удалось открыть журнал");
+}
+
+async function renderAdminJournalLoad(){
+  const rg = _adminJournalRange();
+  try{
+    const all = await fetchAdminJournalRows("all", rg);
+    S.adminJournalAllRows = all;
+    S.adminJournalModelOptions = [...new Set(all.map(h=>h.model).filter(Boolean))].sort((a,b)=>String(a).localeCompare(String(b),"ru"));
+    const modelSelect=document.getElementById("admin-journal-model-filter");
+    if(modelSelect){
+      modelSelect.innerHTML = `<option value="">Все модели</option>` + S.adminJournalModelOptions.map(name=>`<option value="${escapeHtml(name)}" ${String(S.adminJournalModelFilter)===String(name)?"selected":""}>${escapeHtml(name)}</option>`).join("");
+    }
+    _repaintAdminJournalFilters();
+    _repaintAdminJournalList();
+  }catch(e){
+    const el=document.getElementById("admin-journal-list");
+    if(el) el.innerHTML=`<div style="font-size:12px;color:var(--red);padding:10px 0">Ошибка загрузки журнала</div>`;
+  }
+}
+
+async function renderAdminJournal(){
+  renderAdminJournalShell();
+  await renderAdminJournalLoad();
 }
 
 async function fetchAdminJournalRows(kind, rg){
@@ -653,104 +840,112 @@ async function fetchAdminJournalRows(kind, rg){
 }
 
 function adminJournalCardStyle(n){
+  if(n.kind==="split") return {bg:"rgba(56,189,248,.1)", border:"rgba(56,189,248,.32)", color:"#38bdf8", label:"Разделение"};
   if(n.kind==="cancel") return {bg:"rgba(248,113,113,.07)", border:"rgba(248,113,113,.24)", color:"var(--red)", label:"Отмена"};
   if(n.isLateIncome) return {bg:"rgba(245,158,11,.08)", border:"rgba(245,158,11,.28)", color:"#fbbf24", label:"Долет"};
   if(n.kind==="kpi_info") return {bg:"rgba(139,92,246,.07)", border:"rgba(139,92,246,.24)", color:"#c4b5fd", label:"KPI"};
-  if(n.typeId==="alt") return {bg:"rgba(245,158,11,.06)", border:"rgba(245,158,11,.22)", color:"#fbbf24", label:"Реквизиты"};
-  return {bg:"rgba(255,255,255,.035)", border:"rgba(255,255,255,.08)", color:"var(--green)", label:"Стандарт"};
+  if(n.typeId==="alt") return {bg:"rgba(245,158,11,.06)", border:"rgba(245,158,11,.22)", color:"#fbbf24", label:"Crypto"};
+  if(n.typeId==="kpi") return {bg:"rgba(196,181,253,.08)", border:"rgba(196,181,253,.22)", color:"#c4b5fd", label:"KPI"};
+  return {bg:"rgba(255,255,255,.035)", border:"rgba(255,255,255,.08)", color:"var(--green)", label:"OnlyFans"};
 }
 
-async function renderAdminJournal(){
-  const kind = S.adminJournalKind || "all";
-  const rg = _adminJournalRange();
-  const modeLabel = S.adminJournalMode==="range" ? "Период" : rg.label;
-  const canNext = _adminJournalCanGoNext();
-  showSheet(`<div class="journal-shell">
-    <div class="journal-header">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px">
-        <div style="font-size:14px;font-weight:900">Журнал</div>
-      </div>
-      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
-        <button class="sheetbtn" style="max-width:48px;padding:8px 0;margin:0;box-shadow:none" onclick="_adminJournalStep(-1)">‹</button>
-        <div style="flex:1;text-align:center;font-size:12px;font-weight:800;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${modeLabel}</div>
-        <button class="sheetbtn" style="max-width:48px;padding:8px 0;margin:0;box-shadow:none;opacity:${canNext?1:.45}" ${canNext?`onclick="_adminJournalStep(1)"`:"disabled"}>›</button>
-      </div>
-      <div style="display:grid;grid-template-columns:1fr auto auto;gap:8px">
-        <button onclick="_adminJournalToggleMode()" style="background:rgba(37,99,235,.14);border:1px solid rgba(37,99,235,.26);color:var(--blue);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">${_adminJournalModeButtonLabel()}</button>
-        <button onclick="showAdminJournalCalendar()" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--text);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">Календарь</button>
-        <button onclick="closeSheet()" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--hint);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">Закрыть</button>
-      </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px">
-        <select onchange="setAdminJournalFilter('type', this.value)" style="min-width:0;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--text);font-size:11px;font-weight:800;padding:8px 9px;border-radius:10px;outline:none">
-          ${ADMIN_JOURNAL_KIND_OPTIONS.map(([id,label])=>`<option value="${id}" ${String(kind)===id?"selected":""}>${label}</option>`).join("")}
-        </select>
-        <select onchange="setAdminJournalFilter('op', this.value)" style="min-width:0;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--text);font-size:11px;font-weight:800;padding:8px 9px;border-radius:10px;outline:none">
-          <option value="">Все операторы</option>
-          ${[...(OPS||[]), ...((DELETED_OPS||[]).filter(d=>!(OPS||[]).some(o=>String(o._uuid)===String(d._uuid))))].map(o=>`<option value="${o._uuid}" ${String(S.adminJournalOperatorFilter)===String(o._uuid)?"selected":""}>${escapeHtml(o.name)}${o.removed?" [уволен]":""}</option>`).join("")}
-        </select>
-        <select id="admin-journal-model-filter" onchange="setAdminJournalFilter('model', this.value)" style="min-width:0;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--text);font-size:11px;font-weight:800;padding:8px 9px;border-radius:10px;outline:none">
-          <option value="">Все модели</option>
-        </select>
-      </div>
-    </div>
-    <div class="journal-list" id="admin-journal-list"><div style="font-size:12px;color:var(--hint);padding:12px 4px">Загрузка...</div></div>
-  </div>`, { fullscreen:true });
-  try{
-    const all = await fetchAdminJournalRows(kind, rg);
-    const modelNames = [...new Set(all.map(h=>h.model).filter(Boolean))].sort((a,b)=>String(a).localeCompare(String(b),"ru"));
-    const modelSelect=document.getElementById("admin-journal-model-filter");
-    if(modelSelect){
-      modelSelect.innerHTML = `<option value="">Все модели</option>` + modelNames.map(name=>`<option value="${escapeHtml(name)}" ${String(S.adminJournalModelFilter)===String(name)?"selected":""}>${escapeHtml(name)}</option>`).join("");
-    }
-    const rows = all.filter(h=>_adminJournalOpMatches(h) && _adminJournalModelMatches(h));
-    const listHtml = rows.length ? rows.map(n=>{
-      const st=adminJournalCardStyle(n);
-      const isShift=n.kind==="shift";
-      const detailsLine = isShift
-        ? `Период ${n.shiftPeriodStart||"—"} — ${n.shiftPeriodEnd||"—"}${(n.shiftDates||[]).length?` · ${n.shiftDates.length} дн.`:""}`
-        : `${n.model||"—"} · ${n.type||"—"}${n.subtype?` · ${n.subtype}`:""}${n.amt?` · ${fmtPay(n.amt)}`:""}`;
-      const extraDetailsHtml = renderIncomeNoteDetails(n.note || "", {margin:"6px 0 0", size:"10px", requisite:n.requisite});
-      const lateHtml = n.isLateIncome ? `<div style="margin-top:6px;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.24);border-radius:9px;padding:6px 8px;font-size:10px;color:#fbbf24;font-weight:800">Фактическое поступление: ${fmtDT(n.lateIncomeOccurredAt || n.createdAt)}</div>` : "";
-      const cancelHtml = n.kind==="cancel" ? `<div style="margin-top:6px;background:rgba(248,113,113,.1);border:1px solid rgba(248,113,113,.24);border-radius:9px;padding:6px 8px;font-size:10px;color:var(--red);font-weight:800">Платеж удален: ${fmtDT(n.resolvedAt || n.createdAt)}</div>` : "";
-      const statusText = n.status==="approved" ? "подтверждено" : n.status==="rejected" ? "отклонено" : n.status==="dismissed" ? "закрыто" : "новое";
-      return `<div style="background:${st.bg};border:1px solid ${st.border};border-radius:12px;padding:9px 10px;margin-bottom:8px">
-        <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
-          <div style="min-width:0">
-            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-              <span style="font-size:12px;font-weight:900">${escapeHtml(n.operator||"Оператор")}</span>
-              <span style="font-size:9px;font-weight:900;color:${st.color};background:rgba(255,255,255,.06);border:1px solid ${st.border};padding:2px 7px;border-radius:999px;text-transform:uppercase">${st.label}</span>
-              <span style="font-size:9px;font-weight:800;color:var(--hint);background:rgba(255,255,255,.05);padding:2px 6px;border-radius:999px">${statusText}</span>
-            </div>
-            <div style="font-size:11px;color:var(--text);margin-top:3px">${escapeHtml(detailsLine)}</div>
-          </div>
-          ${n.amt?`<div style="font-size:16px;font-weight:900;color:${st.color};white-space:nowrap">${n.kind==="cancel"?"-":"+"}${fmtPay(n.amt)}</div>`:""}
-        </div>
-        ${n.body?`<div style="font-size:10px;color:var(--hint);margin-top:3px">${escapeHtml(n.body)}</div>`:""}
-        ${extraDetailsHtml}
-        ${lateHtml}
-        ${cancelHtml}
-        <div style="font-size:10px;color:var(--hint);margin-top:5px">Отправка: ${fmtDT(n.createdAt)}${n.resolvedAt?` · Решение: ${fmtDT(n.resolvedAt)}`:""}</div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px">
-          ${n.screenToken?`<button onclick="openIncomeScreen('${n.screenToken}')" style="background:rgba(37,99,235,.16);border:1px solid rgba(37,99,235,.28);color:var(--blue);font-size:10px;font-weight:700;padding:5px 8px;border-radius:8px;cursor:pointer">Скрин</button>`:""}
-        </div>
-      </div>`;
-    }).join("") : `<div style="font-size:12px;color:var(--hint);padding:10px 0">Записей за выбранный период нет</div>`;
-    const el=document.getElementById("admin-journal-list");
-    if(el) el.innerHTML=listHtml;
-  }catch(e){
-    const el=document.getElementById("admin-journal-list");
-    if(el) el.innerHTML=`<div style="font-size:12px;color:var(--red);padding:10px 0">Ошибка загрузки журнала</div>`;
+function _legacyJournalFilterSelectsHtml(kind, opFilter, modelFilterId, setFnName){
+  const kindVal = kind || "all";
+  return `<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px">
+    <select onchange="${setFnName}('type', this.value)" style="min-width:0;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--text);font-size:11px;font-weight:800;padding:8px 9px;border-radius:10px;outline:none">
+      ${ADMIN_JOURNAL_KIND_OPTIONS.map(([id,label])=>`<option value="${id}" ${String(kindVal)===id?"selected":""}>${label}</option>`).join("")}
+    </select>
+    <select onchange="${setFnName}('op', this.value)" style="min-width:0;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--text);font-size:11px;font-weight:800;padding:8px 9px;border-radius:10px;outline:none">
+      <option value="">Все операторы</option>
+      ${[...(OPS||[]), ...((DELETED_OPS||[]).filter(d=>!(OPS||[]).some(o=>String(o._uuid)===String(d._uuid))))].map(o=>`<option value="${o._uuid}" ${String(opFilter)===String(o._uuid)?"selected":""}>${escapeHtml(o.name)}${o.removed?" [уволен]":""}</option>`).join("")}
+    </select>
+    <select id="${modelFilterId}" onchange="${setFnName}('model', this.value)" style="min-width:0;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--text);font-size:11px;font-weight:800;padding:8px 9px;border-radius:10px;outline:none">
+      <option value="">Все модели</option>
+    </select>
+  </div>`;
+}
+
+function _legacyOperatorJournalFilterSelectsHtml(kind){
+  const kindVal = kind || "all";
+  return `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
+    <select onchange="setOperatorJournalFilter('type', this.value)" style="min-width:0;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--text);font-size:11px;font-weight:800;padding:8px 9px;border-radius:10px;outline:none">
+      ${ADMIN_JOURNAL_KIND_OPTIONS.map(([id,label])=>`<option value="${id}" ${String(kindVal)===id?"selected":""}>${label}</option>`).join("")}
+    </select>
+    <select id="operator-journal-model-filter" onchange="setOperatorJournalFilter('model', this.value)" style="min-width:0;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--text);font-size:11px;font-weight:800;padding:8px 9px;border-radius:10px;outline:none">
+      <option value="">Все модели</option>
+    </select>
+  </div>`;
+}
+
+function setAdminJournalFilter(kind, value){
+  if(!window.JournalFilterSheets) return _legacySetAdminJournalFilter(kind, value);
+  const state = _ensureAdminJournalFilters();
+  if(kind==="type"){
+    state.types.clear();
+    if(value && value !== "all") state.types.add(String(value));
+  }else if(kind==="op"){
+    state.operators.clear();
+    if(value) state.operators.add(String(value));
+  }else if(kind==="model"){
+    state.models.clear();
+    if(value) state.models.add(String(value));
   }
+  renderAdminJournal();
+}
+
+function _legacySetAdminJournalFilter(kind, value){
+  if(kind==="op") S.adminJournalOperatorFilter = value || "";
+  if(kind==="model") S.adminJournalModelFilter = value || "";
+  if(kind==="type") S.adminJournalKind = value || "all";
+  renderAdminJournal();
+}
+
+function setOperatorJournalFilter(kind, value){
+  if(!window.JournalFilterSheets) return _legacySetOperatorJournalFilter(kind, value);
+  const state = _ensureOperatorJournalFilters();
+  if(kind==="type"){
+    state.types.clear();
+    if(value && value !== "all") state.types.add(String(value));
+  }else if(kind==="model"){
+    state.models.clear();
+    if(value) state.models.add(String(value));
+  }
+  renderOperatorJournal();
+}
+
+function _legacySetOperatorJournalFilter(kind, value){
+  if(kind==="model") S.operatorJournalModelFilter = value || "";
+  if(kind==="type") S.operatorJournalKind = value || "all";
+  renderOperatorJournal();
+}
+
+function _adminJournalFilterBarInnerHtml(){
+  const J = window.JournalFilterSheets;
+  if(!J) return _legacyJournalFilterSelectsHtml(S.adminJournalKind, S.adminJournalOperatorFilter, "admin-journal-model-filter", "setAdminJournalFilter");
+  const opMap = {};
+  [...(OPS||[]), ...((DELETED_OPS||[]).filter(d=>!(OPS||[]).some(o=>String(o._uuid)===String(d._uuid))))].forEach((o)=>{
+    opMap[String(o._uuid)] = `${o.name}${o.removed?" [уволен]":""}`;
+  });
+  const modelMap = Object.fromEntries((S.adminJournalModelOptions||[]).map((n)=>[String(n), String(n)]));
+  return J.renderFilterBar(_ensureAdminJournalFilters(), [
+    { id: "type", all: "Все типы", map: _adminJournalTypeLabelMap() },
+    { id: "operator", all: "Все операторы", map: opMap },
+    { id: "model", all: "Все модели", map: modelMap },
+  ], {
+    open: (dim) => `showAdminJournalFilterSheet('${dim.id}', this)`,
+    reset: "_resetAdminJournalFilters()",
+  });
+}
+
+function _adminJournalFilterBarHtml(){
+  return _adminJournalFilterBarInnerHtml();
 }
 
 function showOperatorNotificationsHistory(){
   const items = (S.operatorNotifications||[]);
-  showSheet(`<div class="journal-shell">
+  openJournalSubpage("operator-notifications", () => `<div class="journal-shell">
     <div class="journal-header">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-        <div style="font-size:14px;font-weight:900">История уведомлений</div>
-        <button onclick="closeSheet()" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--hint);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">Закрыть</button>
-      </div>
+      <div style="font-size:14px;font-weight:900">История уведомлений</div>
     </div>
     <div class="journal-list">
       ${items.length?items.map(n=>{
@@ -777,7 +972,7 @@ function showOperatorNotificationsHistory(){
         </div>
       </div>`;}).join(""):`<div style="font-size:12px;color:var(--hint);padding:10px 0">Уведомлений пока нет</div>`}
     </div>
-  </div>`, { fullscreen:true });
+  </div>`);
 }
 
 function _operatorJournalRange(){
@@ -875,7 +1070,7 @@ function _operatorJournalPickCalendarDate(iso){
   showOperatorJournalCalendar();
 }
 
-function showOperatorJournalCalendar(){
+function _operatorJournalCalendarHtml(){
   const kind = S.operatorJournalKind || "all";
   const y = S.operatorJournalCalYear;
   const m = S.operatorJournalCalMonth;
@@ -898,42 +1093,212 @@ function showOperatorJournalCalendar(){
       ${marked?`<span style="position:absolute;right:6px;top:5px;width:5px;height:5px;border-radius:999px;background:#fbbf24"></span>`:""}
     </button>`;
   }
-  showSheet(`<h3>Календарь — ${_adminJournalKindLabel(kind)}</h3>
-    <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
-      <button class="sheetbtn" style="max-width:56px;padding:8px 0" onclick="S.operatorJournalCalMonth--;if(S.operatorJournalCalMonth<0){S.operatorJournalCalMonth=11;S.operatorJournalCalYear--;}showOperatorJournalCalendar()">‹</button>
-      <div style="flex:1;text-align:center;font-size:13px;font-weight:900">${new Date(y,m,1).toLocaleDateString('ru-RU',{month:'long',year:'numeric'})}</div>
-      <button class="sheetbtn" style="max-width:56px;padding:8px 0" onclick="S.operatorJournalCalMonth++;if(S.operatorJournalCalMonth>11){S.operatorJournalCalMonth=0;S.operatorJournalCalYear++;}showOperatorJournalCalendar()">›</button>
+  return `<div class="journal-shell">
+    <div class="journal-header">
+      <div style="font-size:14px;font-weight:900">Календарь — ${_adminJournalKindLabel(kind)}</div>
+      <div style="font-size:11px;color:var(--hint);margin-top:4px">Выберите день или диапазон дат</div>
+      <div style="display:flex;align-items:center;gap:8px;margin-top:10px">
+        <button class="sheetbtn" style="max-width:56px;padding:8px 0;margin:0;box-shadow:none" onclick="S.operatorJournalCalMonth--;if(S.operatorJournalCalMonth<0){S.operatorJournalCalMonth=11;S.operatorJournalCalYear--;}showOperatorJournalCalendar()">‹</button>
+        <div style="flex:1;text-align:center;font-size:13px;font-weight:900">${new Date(y,m,1).toLocaleDateString('ru-RU',{month:'long',year:'numeric'})}</div>
+        <button class="sheetbtn" style="max-width:56px;padding:8px 0;margin:0;box-shadow:none" onclick="S.operatorJournalCalMonth++;if(S.operatorJournalCalMonth>11){S.operatorJournalCalMonth=0;S.operatorJournalCalYear++;}showOperatorJournalCalendar()">›</button>
+      </div>
     </div>
-    <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:6px">${wk.map(x=>`<div style="text-align:center;font-size:10px;color:var(--hint)">${x}</div>`).join("")}</div>
-    <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px">${cells}</div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px">
-      <button class="sheetbtn" onclick="S.operatorJournalMode='day';S.operatorJournalAnchor=S.operatorJournalRangeFrom||S.operatorJournalAnchor;closeSheet();renderOperatorJournal()">Открыть день</button>
-      <button class="sheetbtn" onclick="S.operatorJournalMode='range';closeSheet();renderOperatorJournal()">Применить период</button>
+    <div class="journal-list">
+      <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:6px">${wk.map(x=>`<div style="text-align:center;font-size:10px;color:var(--hint)">${x}</div>`).join("")}</div>
+      <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px">${cells}</div>
     </div>
-    <button class="sheetbtn cancel" onclick="closeSheet()">Закрыть</button>`, {fullscreen:true});
+    <div class="journal-footer" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+      <button class="sheetbtn" style="margin:0" onclick="_operatorJournalApplyCalendar('day')">Открыть день</button>
+      <button class="sheetbtn" style="margin:0" onclick="_operatorJournalApplyCalendar('range')">Применить период</button>
+    </div>
+  </div>`;
+}
+
+function showOperatorJournalCalendar(){
+  openJournalSubpage("operator-journal-cal", () => _operatorJournalCalendarHtml(), { replace: false });
+}
+
+function _operatorJournalApplyCalendar(mode){
+  if(mode==="day"){
+    S.operatorJournalMode="day";
+    S.operatorJournalAnchor=S.operatorJournalRangeFrom||S.operatorJournalAnchor;
+  }else{
+    S.operatorJournalMode="range";
+  }
+  if(typeof isSubpageStackActive==="function" && isSubpageStackActive() && typeof popSubpage==="function"){
+    popSubpage();
+  }
+  renderOperatorJournal();
+}
+
+function _ensureOperatorJournalFilters(){
+  const J = window.JournalFilterSheets;
+  if(!J) return { types: new Set(), models: new Set(), operators: new Set() };
+  if(!S.operatorJournalFilters) S.operatorJournalFilters = J.createJournalFilterState();
+  return S.operatorJournalFilters;
+}
+
+function _resetOperatorJournalFilters(){
+  const J = window.JournalFilterSheets;
+  if(J){
+    J.closeJournalFilterPopover();
+    S.operatorJournalFilters = J.createJournalFilterState();
+  }
+  _repaintOperatorJournalFilters();
+  _repaintOperatorJournalList();
+}
+
+function _repaintOperatorJournalFilters(){
+  const filterBar=document.getElementById("operator-journal-filter-bar");
+  if(filterBar) filterBar.innerHTML = _operatorJournalFilterBarInnerHtml();
+}
+
+function _repaintOperatorJournalList(){
+  const J = window.JournalFilterSheets;
+  const all = S.operatorJournalAllRows || [];
+  const rows = J
+    ? J.applyJournalFilters(all, _ensureOperatorJournalFilters(), {
+        typeOf: J.adminJournalTypeOf,
+        modelOf: (r) => r.model || "",
+        operatorOf: () => true,
+      })
+    : all;
+  const listHtml = rows.length ? rows.map(n=>{
+    const st=adminJournalCardStyle(n);
+    const detailsLine = `${n.model||"—"} · ${n.type||"—"}${n.subtype?` · ${n.subtype}`:""}${n.amt?` · ${fmtPay(n.amt)}`:""}`;
+    const extraDetailsHtml = renderIncomeNoteDetails(n.note || "", {margin:"6px 0 0", size:"10px", requisite:n.requisite});
+    const lateHtml = n.isLateIncome ? `<div style="margin-top:6px;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.24);border-radius:9px;padding:6px 8px;font-size:10px;color:#fbbf24;font-weight:800">Фактическое поступление: ${fmtDT(n.lateIncomeOccurredAt || n.createdAt)}</div>` : "";
+    const cancelHtml = n.kind==="cancel" ? `<div style="margin-top:6px;background:rgba(248,113,113,.1);border:1px solid rgba(248,113,113,.24);border-radius:9px;padding:6px 8px;font-size:10px;color:var(--red);font-weight:800">Платеж удален: ${fmtDT(n.resolvedAt || n.createdAt)}</div>` : "";
+    const statusText = n.status==="approved" ? "подтверждено" : n.status==="rejected" ? "отклонено" : n.status==="dismissed" ? "закрыто" : n.status==="pending_admin" ? "на подтверждении" : "новое";
+    return `<div style="background:${st.bg};border:1px solid ${st.border};border-radius:12px;padding:9px 10px;margin-bottom:8px">
+      <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
+        <div style="min-width:0">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            <span style="font-size:12px;font-weight:900">${escapeHtml(n.operator||"Оператор")}</span>
+            <span style="font-size:9px;font-weight:900;color:${st.color};background:rgba(255,255,255,.06);border:1px solid ${st.border};padding:2px 7px;border-radius:999px;text-transform:uppercase">${st.label}</span>
+            <span style="font-size:9px;font-weight:800;color:var(--hint);background:rgba(255,255,255,.05);padding:2px 6px;border-radius:999px">${statusText}</span>
+          </div>
+          <div style="font-size:11px;color:var(--text);margin-top:3px">${escapeHtml(detailsLine)}</div>
+        </div>
+        ${n.amt?`<div style="font-size:16px;font-weight:900;color:${st.color};white-space:nowrap">${n.kind==="cancel"?"-":"+"}${fmtPay(n.amt)}</div>`:""}
+      </div>
+      ${n.body?`<div style="font-size:10px;color:var(--hint);margin-top:3px">${escapeHtml(n.body)}</div>`:""}
+      ${extraDetailsHtml}
+      ${lateHtml}
+      ${cancelHtml}
+      <div style="font-size:10px;color:var(--hint);margin-top:5px">Отправка: ${fmtDT(n.createdAt)}${n.resolvedAt?` · Решение: ${fmtDT(n.resolvedAt)}${n.resolvedByName?` · ${escapeHtml(n.resolvedByName)}`:""}`:""}</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px">
+        ${n.screenToken?`<button onclick="openIncomeScreen('${n.screenToken}')" style="background:rgba(37,99,235,.16);border:1px solid rgba(37,99,235,.28);color:var(--blue);font-size:10px;font-weight:700;padding:5px 8px;border-radius:8px;cursor:pointer">Скрин</button>`:""}
+      </div>
+    </div>`;
+  }).join("") : `<div style="font-size:12px;color:var(--hint);padding:10px 0">Записей за выбранный период нет</div>`;
+  const el=document.getElementById("operator-journal-list");
+  if(el) el.innerHTML=listHtml;
+}
+
+function _applyOperatorJournalFilters(draft){
+  S.operatorJournalFilters = draft;
+  _repaintOperatorJournalFilters();
+  _repaintOperatorJournalList();
+}
+
+function showOperatorJournalFilterSheet(dimension, anchorBtn){
+  const J = window.JournalFilterSheets;
+  if(!J || !anchorBtn) return;
+  const state = _ensureOperatorJournalFilters();
+  if(dimension==="type"){
+    J.showJournalFilterPopover("type", { title: "Тип записи", items: ADMIN_JOURNAL_KIND_OPTIONS.filter(x=>x[0]!=="all") }, state, _applyOperatorJournalFilters, anchorBtn);
+    return;
+  }
+  if(dimension==="model"){
+    const names = S.operatorJournalModelOptions || [];
+    J.showJournalFilterPopover("model", { title: "Модель", items: names.map(n=>[String(n), String(n)]) }, state, _applyOperatorJournalFilters, anchorBtn);
+  }
+}
+
+function _operatorJournalFilterBarInnerHtml(){
+  const J = window.JournalFilterSheets;
+  if(!J) return _legacyOperatorJournalFilterSelectsHtml(S.operatorJournalKind);
+  const modelMap = Object.fromEntries((S.operatorJournalModelOptions||[]).map((n)=>[String(n), String(n)]));
+  return J.renderFilterBar(_ensureOperatorJournalFilters(), [
+    { id: "type", all: "Все типы", map: _adminJournalTypeLabelMap() },
+    { id: "model", all: "Все модели", map: modelMap },
+  ], {
+    open: (dim) => `showOperatorJournalFilterSheet('${dim.id}', this)`,
+    reset: "_resetOperatorJournalFilters()",
+  });
+}
+
+function _operatorJournalFilterBarHtml(){
+  return _operatorJournalFilterBarInnerHtml();
 }
 
 function openOperatorJournal(kind){
-  S.operatorJournalKind = ADMIN_JOURNAL_KIND_OPTIONS.some(x=>x[0]===kind) ? kind : "all";
-  S.operatorJournalMode = "day";
-  S.operatorJournalAnchor = __TODAY_ISO;
-  S.operatorJournalRangeFrom = "";
-  S.operatorJournalRangeTo = "";
-  S.operatorJournalModelFilter = "";
-  S.operatorJournalCalMonth = (new Date()).getMonth();
-  S.operatorJournalCalYear = (new Date()).getFullYear();
-  renderOperatorJournal();
+  try{
+    const J = window.JournalFilterSheets;
+    S.operatorJournalKind = ADMIN_JOURNAL_KIND_OPTIONS.some(x=>x[0]===kind) ? kind : "all";
+    S.operatorJournalModelFilter = S.operatorJournalModelFilter || "";
+    S.operatorJournalMode = "day";
+    S.operatorJournalAnchor = __TODAY_ISO;
+    S.operatorJournalRangeFrom = "";
+    S.operatorJournalRangeTo = "";
+    S.operatorJournalCalMonth = (new Date()).getMonth();
+    S.operatorJournalCalYear = (new Date()).getFullYear();
+    if(J){
+      S.operatorJournalFilters = J.createJournalFilterState();
+      if(kind && kind !== "all") S.operatorJournalFilters.types.add(kind);
+    }
+    renderOperatorJournalShell();
+    void renderOperatorJournalLoad();
+  }catch(e){
+    console.error("openOperatorJournal", e);
+    toast("Не удалось открыть журнал");
+  }
 }
 
-function _operatorJournalModelMatches(h){
-  if(!S.operatorJournalModelFilter) return true;
-  return String(h.model||"")===String(S.operatorJournalModelFilter);
+function renderOperatorJournalShell(){
+  const rg = _operatorJournalRange();
+  const modeLabel = S.operatorJournalMode==="range" ? "Период" : rg.label;
+  const canNext = _operatorJournalCanGoNext();
+  let filterBar = "";
+  try{ filterBar = _operatorJournalFilterBarHtml(); }catch(_e){ filterBar = _legacyOperatorJournalFilterSelectsHtml(S.operatorJournalKind); }
+  openJournalSubpage("operator-journal", () => `<div class="journal-shell">
+    <div class="journal-header">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px">
+        <div style="font-size:14px;font-weight:900">Журнал</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+        <button class="sheetbtn" style="max-width:48px;padding:8px 0;margin:0;box-shadow:none" onclick="_operatorJournalStep(-1)">‹</button>
+        <div style="flex:1;text-align:center;font-size:12px;font-weight:800;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${modeLabel}</div>
+        <button class="sheetbtn" style="max-width:48px;padding:8px 0;margin:0;box-shadow:none;opacity:${canNext?1:.45}" ${canNext?`onclick="_operatorJournalStep(1)"`:"disabled"}>›</button>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr auto;gap:8px">
+        <button onclick="_operatorJournalToggleMode()" style="background:rgba(37,99,235,.14);border:1px solid rgba(37,99,235,.26);color:var(--blue);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">${_operatorJournalModeButtonLabel()}</button>
+        <button onclick="showOperatorJournalCalendar()" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--text);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">Календарь</button>
+      </div>
+      <div id="operator-journal-filter-bar">${filterBar}</div>
+    </div>
+    <div class="journal-list" id="operator-journal-list"><div style="font-size:12px;color:var(--hint);padding:12px 4px">Загрузка...</div></div>
+  </div>`, { replace: !isSubpageStackActive() });
 }
 
-function setOperatorJournalFilter(kind, value){
-  if(kind==="model") S.operatorJournalModelFilter = value || "";
-  if(kind==="type") S.operatorJournalKind = value || "all";
-  renderOperatorJournal();
+async function renderOperatorJournalLoad(){
+  const rg = _operatorJournalRange();
+  try{
+    const all = await fetchOperatorJournalRows("all", rg);
+    S.operatorJournalAllRows = all;
+    S.operatorJournalModelOptions = [...new Set(all.map(h=>h.model).filter(Boolean))].sort((a,b)=>String(a).localeCompare(String(b),"ru"));
+    _repaintOperatorJournalFilters();
+    _repaintOperatorJournalList();
+  }catch(e){
+    const el=document.getElementById("operator-journal-list");
+    if(el) el.innerHTML=`<div style="font-size:12px;color:var(--red);padding:10px 0">Ошибка загрузки журнала</div>`;
+  }
+}
+
+async function renderOperatorJournal(){
+  renderOperatorJournalShell();
+  await renderOperatorJournalLoad();
 }
 
 async function fetchOperatorJournalRows(kind, rg){
@@ -949,82 +1314,6 @@ async function fetchOperatorJournalRows(kind, rg){
   const d = await r.json().catch(()=>({}));
   if(!r.ok || !d.ok) throw new Error(d.error || "journal_failed");
   return (d.notifications||[]).map(mapAdminNotificationRow);
-}
-
-async function renderOperatorJournal(){
-  const kind = S.operatorJournalKind || "all";
-  const rg = _operatorJournalRange();
-  const modeLabel = S.operatorJournalMode==="range" ? "Период" : rg.label;
-  const canNext = _operatorJournalCanGoNext();
-  showSheet(`<div class="journal-shell">
-    <div class="journal-header">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px">
-        <div style="font-size:14px;font-weight:900">Журнал</div>
-      </div>
-      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
-        <button class="sheetbtn" style="max-width:48px;padding:8px 0;margin:0;box-shadow:none" onclick="_operatorJournalStep(-1)">‹</button>
-        <div style="flex:1;text-align:center;font-size:12px;font-weight:800;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${modeLabel}</div>
-        <button class="sheetbtn" style="max-width:48px;padding:8px 0;margin:0;box-shadow:none;opacity:${canNext?1:.45}" ${canNext?`onclick="_operatorJournalStep(1)"`:"disabled"}>›</button>
-      </div>
-      <div style="display:grid;grid-template-columns:1fr auto auto;gap:8px">
-        <button onclick="_operatorJournalToggleMode()" style="background:rgba(37,99,235,.14);border:1px solid rgba(37,99,235,.26);color:var(--blue);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">${_operatorJournalModeButtonLabel()}</button>
-        <button onclick="showOperatorJournalCalendar()" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--text);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">Календарь</button>
-        <button onclick="closeSheet()" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--hint);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">Закрыть</button>
-      </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
-        <select onchange="setOperatorJournalFilter('type', this.value)" style="min-width:0;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--text);font-size:11px;font-weight:800;padding:8px 9px;border-radius:10px;outline:none">
-          ${ADMIN_JOURNAL_KIND_OPTIONS.map(([id,label])=>`<option value="${id}" ${String(kind)===id?"selected":""}>${label}</option>`).join("")}
-        </select>
-        <select id="operator-journal-model-filter" onchange="setOperatorJournalFilter('model', this.value)" style="min-width:0;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--text);font-size:11px;font-weight:800;padding:8px 9px;border-radius:10px;outline:none">
-          <option value="">Все модели</option>
-        </select>
-      </div>
-    </div>
-    <div class="journal-list" id="operator-journal-list"><div style="font-size:12px;color:var(--hint);padding:12px 4px">Загрузка...</div></div>
-  </div>`, { fullscreen:true });
-  try{
-    const all = await fetchOperatorJournalRows(kind, rg);
-    const modelNames = [...new Set(all.map(h=>h.model).filter(Boolean))].sort((a,b)=>String(a).localeCompare(String(b),"ru"));
-    const modelSelect=document.getElementById("operator-journal-model-filter");
-    if(modelSelect){
-      modelSelect.innerHTML = `<option value="">Все модели</option>` + modelNames.map(name=>`<option value="${escapeHtml(name)}" ${String(S.operatorJournalModelFilter)===String(name)?"selected":""}>${escapeHtml(name)}</option>`).join("");
-    }
-    const rows = all.filter(h=>_operatorJournalModelMatches(h));
-    const listHtml = rows.length ? rows.map(n=>{
-      const st=adminJournalCardStyle(n);
-      const detailsLine = `${n.model||"—"} · ${n.type||"—"}${n.subtype?` · ${n.subtype}`:""}${n.amt?` · ${fmtPay(n.amt)}`:""}`;
-      const extraDetailsHtml = renderIncomeNoteDetails(n.note || "", {margin:"6px 0 0", size:"10px", requisite:n.requisite});
-      const lateHtml = n.isLateIncome ? `<div style="margin-top:6px;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.24);border-radius:9px;padding:6px 8px;font-size:10px;color:#fbbf24;font-weight:800">Фактическое поступление: ${fmtDT(n.lateIncomeOccurredAt || n.createdAt)}</div>` : "";
-      const cancelHtml = n.kind==="cancel" ? `<div style="margin-top:6px;background:rgba(248,113,113,.1);border:1px solid rgba(248,113,113,.24);border-radius:9px;padding:6px 8px;font-size:10px;color:var(--red);font-weight:800">Платеж удален: ${fmtDT(n.resolvedAt || n.createdAt)}</div>` : "";
-      const statusText = n.status==="approved" ? "подтверждено" : n.status==="rejected" ? "отклонено" : n.status==="dismissed" ? "закрыто" : n.status==="pending_admin" ? "на подтверждении" : "новое";
-      return `<div style="background:${st.bg};border:1px solid ${st.border};border-radius:12px;padding:9px 10px;margin-bottom:8px">
-        <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
-          <div style="min-width:0">
-            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-              <span style="font-size:12px;font-weight:900">${escapeHtml(n.operator||"Оператор")}</span>
-              <span style="font-size:9px;font-weight:900;color:${st.color};background:rgba(255,255,255,.06);border:1px solid ${st.border};padding:2px 7px;border-radius:999px;text-transform:uppercase">${st.label}</span>
-              <span style="font-size:9px;font-weight:800;color:var(--hint);background:rgba(255,255,255,.05);padding:2px 6px;border-radius:999px">${statusText}</span>
-            </div>
-            <div style="font-size:11px;color:var(--text);margin-top:3px">${escapeHtml(detailsLine)}</div>
-          </div>
-          ${n.amt?`<div style="font-size:16px;font-weight:900;color:${st.color};white-space:nowrap">${n.kind==="cancel"?"-":"+"}${fmtPay(n.amt)}</div>`:""}
-        </div>
-        ${n.body?`<div style="font-size:10px;color:var(--hint);margin-top:3px">${escapeHtml(n.body)}</div>`:""}
-        ${extraDetailsHtml}
-        ${lateHtml}
-        ${cancelHtml}
-        <div style="font-size:10px;color:var(--hint);margin-top:5px">Отправка: ${fmtDT(n.createdAt)}${n.resolvedAt?` · Решение: ${fmtDT(n.resolvedAt)}`:""}</div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px">
-          ${n.screenToken?`<button onclick="openIncomeScreen('${n.screenToken}')" style="background:rgba(37,99,235,.16);border:1px solid rgba(37,99,235,.28);color:var(--blue);font-size:10px;font-weight:700;padding:5px 8px;border-radius:8px;cursor:pointer">Скрин</button>`:""}
-        </div>
-      </div>`;
-    }).join("") : `<div style="font-size:12px;color:var(--hint);padding:10px 0">Записей за выбранный период нет</div>`;
-    const el=document.getElementById("operator-journal-list");
-    if(el) el.innerHTML=listHtml;
-  }catch(e){
-    const el=document.getElementById("operator-journal-list");
-    if(el) el.innerHTML=`<div style="font-size:12px;color:var(--red);padding:10px 0">Ошибка загрузки журнала</div>`;
-  }
 }
 
 function _buildDailyTotalsForMonth(entries, monthDate){
@@ -1050,3 +1339,6 @@ function _financeForecast(totalCurrentMonth, daysPassed, daysInMon){
   const left = Math.max(0, daysInMon - daysPassed);
   return { avg, projected, remainToGoal, daysToGoal, left };
 }
+
+window.openAdminJournal = openAdminJournal;
+window.openOperatorJournal = openOperatorJournal;

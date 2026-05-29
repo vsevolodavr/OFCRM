@@ -158,7 +158,7 @@ function confirmAdminNotificationAction(idx, action){
     ? `<div style="font-size:13px;font-weight:700">${item.operator}</div>
        <div style="font-size:12px;color:var(--hint);margin-top:3px">Период ${item.shiftPeriodStart || "—"} — ${item.shiftPeriodEnd || "—"}${(item.shiftDates||[]).length?` · ${item.shiftDates.length} дн.`:""}</div>`
     : `<div style="font-size:13px;font-weight:700">${item.operator} · ${item.model}</div>
-       <div style="font-size:12px;color:var(--hint);margin-top:3px">${item.type}${item.subtype?` · ${item.subtype}`:""}${item.amt?` · ${fmtPay(item.amt)}`:""}</div>
+       <div style="font-size:12px;color:var(--hint);margin-top:3px">${item.kind==="split"?`Разделение · ${fmtPay(item.amt)}${item.splitWithName?` · с ${item.splitWithName}`:""} · `:""}${item.type}${item.subtype?` · ${item.subtype}`:""}${item.amt && item.kind!=="split"?` · ${fmtPay(item.amt)}`:""}</div>
        ${renderIncomeNoteDetails(item.note || "", {margin:"8px 0 0", size:"10px"})}`;
   showSheet(`<h3>${titleText}</h3>
     ${isCancel?`<div style="background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.3);color:var(--red);border-radius:12px;padding:9px 11px;margin-bottom:10px;font-size:12px;font-weight:900;text-transform:uppercase">Отмена ранее внесенного платежа</div>`:""}
@@ -187,6 +187,7 @@ async function approveAdminPayment(idx){
     closeSheet();
     if(item.kind==="shift") pushNotif(`Расписание утверждено: ${item.operator} (${(item.shiftDates||[]).length} дн.)`, "success", "✅");
     else if(item.kind==="cancel") pushNotif(`Отмена подтверждена: запись ${item.operator} удалена`, "error", "✕");
+    else if(item.kind==="split") pushNotif(`Разделение подтверждено: ${item.model} · ${fmtPay(item.amt)}`, "success", "➗");
     else pushNotif(`Оплата подтверждена: ${item.model} · ${item.subtype||item.type}`, "success", "✅");
     await loadAdminNotifications();
     if(item.kind==="shift") await loadShifts();
@@ -275,9 +276,165 @@ function _expenseInRange(expense, from, to){
   if(to && d > to) return false;
   return true;
 }
+function _ensureAnalyticsExpenseFilters(){
+  if(!S.analyticsExpenseFilters){
+    S.analyticsExpenseFilters = { types: new Set(), models: new Set(), socials: new Set() };
+  }
+  return S.analyticsExpenseFilters;
+}
+function filterAnalyticsExpenses(rows){
+  const f = _ensureAnalyticsExpenseFilters();
+  const types = f.types;
+  const models = f.models;
+  const socials = f.socials;
+  return (rows || []).filter(e=>{
+    if(types.size && !types.has(String(e.type||""))) return false;
+    if(models.size && !models.has(String(e.model||""))) return false;
+    if(socials.size && !socials.has(String(e.social||""))) return false;
+    return true;
+  });
+}
 function getExpensesForCurrentPeriod(){
   const { from, to } = getAnalyticsRange();
-  return (EXPENSES || []).filter(e=>_expenseInRange(e, from, to));
+  const ranged = (EXPENSES || []).filter(e=>_expenseInRange(e, from, to));
+  return filterAnalyticsExpenses(ranged);
+}
+
+function _ensureSalaryExpenseFilters(){
+  if(!S.salaryExpenseFilters){
+    S.salaryExpenseFilters = { types: new Set(), models: new Set(), socials: new Set() };
+  }
+  return S.salaryExpenseFilters;
+}
+function filterSalaryExpenses(rows){
+  const f = _ensureSalaryExpenseFilters();
+  const types = f.types;
+  const models = f.models;
+  const socials = f.socials;
+  return (rows || []).filter(e=>{
+    if(types.size && !types.has(String(e.type||""))) return false;
+    if(models.size && !models.has(String(e.model||""))) return false;
+    if(socials.size && !socials.has(String(e.social||""))) return false;
+    return true;
+  });
+}
+function _salaryExpenseFilterBarHtml(monthExpenses){
+  const J = window.JournalFilterSheets;
+  const f = _ensureSalaryExpenseFilters();
+  const ranged = monthExpenses || [];
+  const typeMap = Object.fromEntries([...new Set(ranged.map(e=>String(e.type||"")).filter(Boolean))].map(v=>[v,v]));
+  const modelMap = Object.fromEntries([...new Set(ranged.map(e=>String(e.model||"")).filter(Boolean))].map(v=>[v,v]));
+  const socialMap = Object.fromEntries([...new Set(ranged.map(e=>String(e.social||"")).filter(Boolean))].map(v=>[v,v]));
+  if(!J){
+    return `<button onclick="showSalaryExpenseFilterSheet()" style="background:rgba(37,99,235,.14);border:1px solid rgba(37,99,235,.26);color:var(--blue);font-size:10px;font-weight:800;padding:6px 8px;border-radius:8px;cursor:pointer">Фильтр</button>`;
+  }
+  const state = { types: f.types, models: f.models, operators: f.socials };
+  return J.renderFilterBar(state, [
+    { id: "type", all: "Все типы", map: typeMap },
+    { id: "model", all: "Все модели", map: modelMap },
+    { id: "operator", all: "Все источники", map: socialMap },
+  ], {
+    open: (dim) => `showSalaryExpenseFilterPopover('${dim.id}', this)`,
+    reset: "_resetSalaryExpenseFilters()",
+  });
+}
+function showSalaryExpenseFilterPopover(dimension, anchorBtn){
+  const J = window.JournalFilterSheets;
+  if(!J || !anchorBtn) return;
+  const f = _ensureSalaryExpenseFilters();
+  const state = { types: f.types, models: f.models, operators: f.socials };
+  const monthKey = _monthKeyByOffset(S.expensesMonthOffset || 0);
+  const ranged = filterSalaryExpenses((EXPENSES || []).filter(e=>{
+    const d = _dateFromDM(e.date || "");
+    if(!d) return false;
+    const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}`;
+    return key === monthKey;
+  }));
+  if(dimension==="type"){
+    const items = [...new Set(ranged.map(e=>String(e.type||"")).filter(Boolean))].sort().map(v=>[v,v]);
+    J.showJournalFilterPopover("type", { title: "Тип расхода", items }, state, (draft)=>{
+      S.salaryExpenseFilters = { types: draft.types, models: draft.models, socials: draft.operators };
+      refreshSalaryExpensesTab();
+    }, anchorBtn);
+    return;
+  }
+  if(dimension==="model"){
+    const items = [...new Set(ranged.map(e=>String(e.model||"")).filter(Boolean))].sort().map(v=>[v,v]);
+    J.showJournalFilterPopover("model", { title: "Модель", items }, state, (draft)=>{
+      S.salaryExpenseFilters = { types: draft.types, models: draft.models, socials: draft.operators };
+      refreshSalaryExpensesTab();
+    }, anchorBtn);
+    return;
+  }
+  if(dimension==="operator"){
+    const items = [...new Set(ranged.map(e=>String(e.social||"")).filter(Boolean))].sort().map(v=>[v,v]);
+    J.showJournalFilterPopover("operator", { title: "Источник", items }, state, (draft)=>{
+      S.salaryExpenseFilters = { types: draft.types, models: draft.models, socials: draft.operators };
+      refreshSalaryExpensesTab();
+    }, anchorBtn);
+  }
+}
+function _resetSalaryExpenseFilters(){
+  S.salaryExpenseFilters = { types: new Set(), models: new Set(), socials: new Set() };
+  if(window.JournalFilterSheets) window.JournalFilterSheets.closeJournalFilterPopover();
+  refreshSalaryExpensesTab();
+}
+function showSalaryExpenseFilterSheet(){
+  showSalaryExpenseFilterPopover("type", null);
+}
+function _salaryExpensesChartData(monthExpenses){
+  const map = new Map();
+  (monthExpenses || []).forEach(e=>{
+    const key = String(e.type || "Прочее");
+    map.set(key, (map.get(key) || 0) + Math.max(0, Number(e.amount) || 0));
+  });
+  const rows = Array.from(map.entries()).sort((a,b)=>b[1]-a[1]);
+  const colors = { "Реклама": "#f87171", "Прочее": "#fb923c" };
+  return {
+    labels: rows.map(r=>r[0]),
+    amounts: rows.map(r=>r[1]),
+    colors: rows.map(r=>colors[r[0]] || "#94a3b8"),
+  };
+}
+let _salaryExpensesChartInst = null;
+function initSalaryExpensesChart(monthExpenses){
+  const canvas = document.getElementById("salary-expenses-chart");
+  if(!canvas || typeof Chart === "undefined") return;
+  const data = _salaryExpensesChartData(monthExpenses);
+  if(_salaryExpensesChartInst){
+    _salaryExpensesChartInst.destroy();
+    _salaryExpensesChartInst = null;
+  }
+  if(!data.labels.length){
+    canvas.parentElement.style.display = "none";
+    return;
+  }
+  canvas.parentElement.style.display = "block";
+  _salaryExpensesChartInst = new Chart(canvas, {
+    type: "doughnut",
+    data: {
+      labels: data.labels,
+      datasets: [{
+        data: data.amounts,
+        backgroundColor: data.colors.map(c=>c+"cc"),
+        borderColor: data.colors,
+        borderWidth: 2,
+      }],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: { duration: 350 },
+      cutout: "58%",
+      plugins: {
+        legend: { display: true, position: "bottom", labels: { color: "#94a3b8", boxWidth: 10, font: { size: 10 } } },
+        tooltip: {
+          callbacks: { label: c => `${c.label}: ${fmtA(c.raw)}` },
+          backgroundColor: "rgba(0,0,0,.85)",
+        },
+      },
+    },
+  });
 }
 
 async function saveNewExpense(){
@@ -305,51 +462,105 @@ async function saveNewExpense(){
     closeSheet();
     toast("Расход добавлен");
     if(S.page==="analytics") renderAnalytics();
+    if(S.page==="salary" && S.salaryTab==="expenses") refreshSalaryExpensesTab();
   }catch(e){
     toast("Ошибка соединения");
   }
 }
 
-async function showExpensesListSheet(offset=null){
-  const nextOffset = (offset===null || offset===undefined) ? 0 : offset;
+function renderExpensesRowsHtml(monthExpenses){
+  if(!monthExpenses.length){
+    return `<div class="empty"><div class="empty-icon">📭</div><div>Расходов пока нет</div></div>`;
+  }
+  return monthExpenses.map(e=>`<div style="padding:10px 0;border-bottom:1px solid rgba(255,255,255,.06)">
+      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px">
+        <div style="min-width:0;flex:1">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px">
+            <span style="font-size:12px;font-weight:700;color:${e.type==="Реклама"?"var(--red)":"var(--orange)"}">${e.type}</span>
+            <span style="font-size:10px;color:var(--hint);background:rgba(255,255,255,.05);padding:2px 7px;border-radius:999px">${e.date}</span>
+            ${e.model?`<span style="font-size:10px;color:var(--blue);background:rgba(37,99,235,.12);padding:2px 7px;border-radius:999px">${e.model}</span>`:""}
+          </div>
+          <div style="font-size:12px;color:var(--text)">${e.social||"Без источника"}${e.comment?` · ${e.comment}`:""}</div>
+        </div>
+        <div style="flex-shrink:0;display:flex;flex-direction:column;align-items:flex-end;gap:6px">
+          <div style="font-size:16px;font-weight:800;color:var(--red)">-${fmtA(e.amount)}</div>
+          ${canDeleteIncomeNow()?`<button onclick="confirmDeleteExpense('${String(e.id).replace(/'/g,"&#39;")}', ${Number(e.amount)||0})" style="background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.28);color:var(--red);font-size:10px;font-weight:700;padding:4px 8px;border-radius:8px;cursor:pointer">Удалить</button>`:""}
+        </div>
+      </div>
+    </div>`).join("");
+}
+
+async function confirmDeleteExpense(expenseId, amount){
+  if(!canDeleteIncomeNow()){ toast("Удаление расходов отключено в настройках проекта"); return; }
+  if(!confirm(`Удалить расход ${fmtA(amount)}?`)) return;
+  if(!confirm("Действие необратимо. Удалить расход?")) return;
+  try{
+    const r = await ExpenseApi.remove(expenseId);
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok){ toast("Ошибка: "+humanizeApiError(d.error, d.message || d.detail)); return; }
+    await loadExpenses();
+    toast("Расход удалён");
+    if(S.page==="analytics") renderAnalytics();
+    if(S.page==="salary" && S.salaryTab==="expenses") refreshSalaryExpensesTab();
+  }catch(e){ toast("Ошибка соединения"); }
+}
+
+function renderExpensesPanelHtml(total, rowsHtml, offset, monthNavHandler, opts={}){
+  const prevOffset = offset - 1;
+  const nextOffset = Math.min(0, offset + 1);
+  const canGoNext = offset < 0;
+  const panelClass = opts.journal ? "salary-expenses-panel salary-expenses-panel--journal" : "salary-expenses-panel";
+  const listClass = opts.journal ? "journal-list" : "salary-expenses-list";
+  const filterBar = opts.salaryPage
+    ? `<div id="salary-expense-filter-bar" style="margin-bottom:10px">${_salaryExpenseFilterBarHtml(opts.monthExpenses || [])}</div>`
+    : "";
+  const chartBlock = opts.salaryPage
+    ? `<div class="salary-expenses-chart-wrap"><canvas id="salary-expenses-chart"></canvas></div>`
+    : "";
+  return `<div class="${panelClass}">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
+      <button class="sheetbtn" style="max-width:48px;padding:8px 0;margin:0;box-shadow:none" onclick="${monthNavHandler}(${prevOffset})">‹</button>
+      <div style="flex:1;text-align:center;font-size:12px;font-weight:700;color:var(--blue);text-transform:capitalize">${_monthLabelByOffset(offset)}</div>
+      <button class="sheetbtn" style="max-width:48px;padding:8px 0;margin:0;box-shadow:none;opacity:${canGoNext?1:0.45}" ${canGoNext?"":"disabled"} onclick="${monthNavHandler}(${nextOffset})">›</button>
+    </div>
+    ${filterBar}
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;padding:10px 12px;background:rgba(248,113,113,.08);border:1px solid rgba(248,113,113,.16);border-radius:12px">
+      <span style="font-size:12px;color:var(--hint)">Всего расходов</span>
+      <span style="font-size:18px;font-weight:800;color:var(--red)">${fmtA(total)}</span>
+    </div>
+    ${chartBlock}
+    <button onclick="showNewExpenseSheet()" style="width:100%;background:rgba(37,99,235,.14);border:1px solid rgba(37,99,235,.26);color:var(--blue);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer;margin-bottom:10px">Добавить расход</button>
+    <div class="${listClass}">${rowsHtml}</div>
+  </div>`;
+}
+
+async function buildExpensesPanelHtml(offset, monthNavHandler, opts={}){
+  const nextOffset = (offset===null || offset===undefined) ? (S.expensesMonthOffset||0) : offset;
   S.expensesMonthOffset = Math.min(0, nextOffset || 0);
   const monthKey = _monthKeyByOffset(S.expensesMonthOffset);
-  const monthExpenses = await fetchExpenses(monthKey);
-  const total=monthExpenses.reduce((s,e)=>s+(Number(e.amount)||0),0);
-  const rows=monthExpenses.length
-    ?monthExpenses.map(e=>`<div style="padding:10px 0;border-bottom:1px solid rgba(255,255,255,.06)">
-        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px">
-          <div style="min-width:0;flex:1">
-            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px">
-              <span style="font-size:12px;font-weight:700;color:${e.type==="Реклама"?"var(--red)":"var(--orange)"}">${e.type}</span>
-              <span style="font-size:10px;color:var(--hint);background:rgba(255,255,255,.05);padding:2px 7px;border-radius:999px">${e.date}</span>
-              ${e.model?`<span style="font-size:10px;color:var(--blue);background:rgba(37,99,235,.12);padding:2px 7px;border-radius:999px">${e.model}</span>`:""}
-            </div>
-            <div style="font-size:12px;color:var(--text)">${e.social||"Без источника"}${e.comment?` · ${e.comment}`:""}</div>
-          </div>
-          <div style="flex-shrink:0;font-size:16px;font-weight:800;color:var(--red)">-${fmtA(e.amount)}</div>
-        </div>
-      </div>`).join("")
-    :`<div class="empty"><div class="empty-icon">📭</div><div>Расходов пока нет</div></div>`;
+  let monthExpenses = await fetchExpenses(monthKey);
+  if(opts.analyticsPeriod){
+    const { from, to } = getAnalyticsRange();
+    monthExpenses = filterAnalyticsExpenses((monthExpenses||[]).filter(e=>_expenseInRange(e, from, to)));
+  }
+  if(opts.salaryPage){
+    monthExpenses = filterSalaryExpenses(monthExpenses || []);
+  }
+  const total = monthExpenses.reduce((s,e)=>s+(Number(e.amount)||0),0);
+  const rowsHtml = renderExpensesRowsHtml(monthExpenses);
+  const html = renderExpensesPanelHtml(total, rowsHtml, S.expensesMonthOffset, monthNavHandler, {
+    ...opts,
+    monthExpenses,
+  });
+  if(opts.salaryPage){
+    requestAnimationFrame(()=>initSalaryExpensesChart(monthExpenses));
+  }
+  return html;
+}
 
-  showSheet(`<div class="journal-shell">
-    <div class="journal-header">
-      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
-        <button class="sheetbtn" style="max-width:48px;padding:8px 0;margin:0;box-shadow:none" onclick="showExpensesListSheet(${S.expensesMonthOffset-1})">‹</button>
-        <div style="flex:1;text-align:center;font-size:12px;font-weight:700;color:var(--blue);text-transform:capitalize">${_monthLabelByOffset(S.expensesMonthOffset)}</div>
-        <button class="sheetbtn" style="max-width:48px;padding:8px 0;margin:0;box-shadow:none;opacity:${S.expensesMonthOffset>=0?0.45:1}" ${S.expensesMonthOffset>=0?'disabled':''} onclick="showExpensesListSheet(${Math.min(0, S.expensesMonthOffset+1)})">›</button>
-      </div>
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;padding:10px 12px;background:rgba(248,113,113,.08);border:1px solid rgba(248,113,113,.16);border-radius:12px">
-        <span style="font-size:12px;color:var(--hint)">Всего расходов</span>
-        <span style="font-size:18px;font-weight:800;color:var(--red)">${fmtA(total)}</span>
-      </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-        <button onclick="closeSheet();setTimeout(showNewExpenseSheet,120)" style="background:rgba(37,99,235,.14);border:1px solid rgba(37,99,235,.26);color:var(--blue);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">Добавить расход</button>
-        <button onclick="closeSheet()" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--hint);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">Закрыть</button>
-      </div>
-    </div>
-    <div class="journal-list">${rows}</div>
-  </div>`, { fullscreen:true });
+async function showExpensesListSheet(offset=null){
+  const html = await buildExpensesPanelHtml(offset, "showExpensesListSheet", { journal: true });
+  openJournalSubpage(`expenses-list-${S.expensesMonthOffset}`, () => `<div class="journal-shell">${html}</div>`);
 }
 
 function renderAnalyticsFinance(){
@@ -403,9 +614,9 @@ function renderAnalyticsFinance(){
     const map = new Map();
     revNoKpiEntries.forEach(e=>{
       const isAlt=(e.typeId||"")==="alt";
-      const key=isAlt?`alt:${e.subtype||"Реквизиты"}`:(e.typeId||"standard");
+      const key=isAlt?`alt:${e.subtype||"Crypto"}`:(e.typeId||"standard");
       const meta=isAlt
-        ? {name:`Реквизиты · ${e.subtype||"Без подтипа"}`, color:"#f59e0b", icon:"💳"}
+        ? {name:`Crypto · ${e.subtype||"Без подтипа"}`, color:"#f59e0b", icon:"💳"}
         : (INCOME_TYPE_META[e.typeId||"standard"] || {label:e.type||"Доход", color:"#60a5fa", icon:"•"});
       const prev=map.get(key)||{id:key,name:meta.name||meta.label,color:meta.color,icon:meta.icon,amount:0,count:0};
       prev.amount += Math.max(0, Number(e.amt||0));
@@ -432,11 +643,7 @@ function renderAnalyticsFinance(){
     <div style="background:rgba(37,99,235,.12);border:1px solid rgba(37,99,235,.28);border-radius:16px;padding:16px;margin-bottom:10px">
       <div style="font-size:11px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">Общая выручка · ${getPeriodLabel()}</div>
       <div style="font-size:36px;font-weight:800;color:var(--blue);margin-bottom:4px">${fmtA(totalRev)}</div>
-      <div style="font-size:12px;color:var(--hint);margin-bottom:14px">Прогноз месяца: <b style="color:var(--orange)">${fmtA(f.projected)}</b>${forecastText}</div>
-      <div style="display:flex;gap:8px">
-        <button onclick="showNewExpenseSheet()" style="flex:1;background:rgba(248,113,113,.15);border:1.5px solid rgba(248,113,113,.4);color:var(--red);font-size:14px;font-weight:700;padding:12px 8px;border-radius:12px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px"><span>➕</span> НОВЫЙ РАСХОД</button>
-        <button onclick="showExpensesListSheet()" style="background:rgba(255,255,255,.07);border:1.5px solid rgba(255,255,255,.12);color:var(--hint);font-size:13px;font-weight:600;padding:12px 14px;border-radius:12px;cursor:pointer;white-space:nowrap">📋 Расходы</button>
-      </div>
+      <div style="font-size:12px;color:var(--hint);margin-bottom:0">Прогноз месяца: <b style="color:var(--orange)">${fmtA(f.projected)}</b>${forecastText}</div>
     </div>
 
     <div class="card" style="margin-bottom:10px">
@@ -448,7 +655,7 @@ function renderAnalyticsFinance(){
     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px">
       <div class="card" style="margin-bottom:0"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.3px;margin-bottom:5px">💰 ПРИБЫЛЬ</div><div style="font-size:16px;font-weight:700;color:var(--green)">${fmtA(netProfit)}</div><div style="font-size:9px;color:var(--hint);margin-top:2px">${margin}% маржа</div></div>
       <div class="card" style="margin-bottom:0"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.3px;margin-bottom:5px">💸 ФОТ</div><div style="font-size:16px;font-weight:700;color:var(--orange)">${fmtA(totalSalaries)}</div><div style="font-size:9px;color:var(--hint);margin-top:2px">${totalRev>0?Math.round(totalSalaries/totalRev*100):0}% выручки</div></div>
-      <div class="card" style="margin-bottom:0;cursor:pointer" onclick="showExpensesListSheet()"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.3px;margin-bottom:5px">📤 РАСХОДЫ</div><div style="font-size:16px;font-weight:700;color:var(--red)">${fmtA(totalExpenses)}</div><div style="font-size:9px;color:var(--blue);margin-top:2px">${expRatio}% выручки →</div></div>
+      <div class="card" style="margin-bottom:0"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.3px;margin-bottom:5px">📤 РАСХОДЫ</div><div style="font-size:16px;font-weight:700;color:var(--red)">${fmtA(totalExpenses)}</div><div style="font-size:9px;color:var(--hint);margin-top:2px">${expRatio}% выручки · ${periodExpenses.length} шт.</div></div>
     </div>
 
     <div class="card"><div class="ct">Выручка по дням</div><div style="position:relative;height:130px;width:100%;overflow:hidden"><canvas id="a-finance-chart"></canvas></div></div>
@@ -463,7 +670,7 @@ function renderAnalyticsFinance(){
 
     <div class="card"><div class="ct">KPI по подтипам (кол-во)</div>${kpiRows.length ? kpiRows.map(([name,count])=>`<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.05)"><span style="font-size:13px">${name}</span><span style="font-size:13px;font-weight:700;color:var(--blue)">${count}</span></div>`).join("") : `<div style="font-size:12px;color:var(--hint)">За выбранный период KPI не зафиксированы</div>`}</div>
 
-    <div class="card"><div class="ct">По моделям</div><div style="display:grid;gap:6px">${modelStats.map(m=>{const pct=Math.round((m.pct||0)*100); return `<div style="display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;padding:8px 9px;border:1px solid rgba(255,255,255,.06);border-radius:10px;background:rgba(255,255,255,.03)"><div style="min-width:0;display:flex;align-items:center;gap:7px"><span style="width:9px;height:9px;border-radius:50%;background:${m.color};display:inline-block;flex-shrink:0"></span><span style="font-size:12px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${m.name}</span></div><div style="font-size:11px;color:var(--hint);font-weight:800">${m.count} оп.</div><div style="font-size:12px;color:var(--blue);font-weight:900">${pct}%</div></div>`;}).join("")}</div></div>`;
+    <div class="card"><div class="ct">По моделям</div><div style="display:grid;gap:5px">${modelStats.map(m=>{const pct=Math.round((m.pct||0)*100); const amt=Math.round(m.amount||0); return `<div style="display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center;padding:6px 8px;border:1px solid rgba(255,255,255,.06);border-radius:10px;background:rgba(255,255,255,.03)"><div style="min-width:0;display:flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:50%;background:${m.color};flex-shrink:0"></span><span style="font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${m.name}</span></div><div style="font-size:10px;color:var(--green);font-weight:900;white-space:nowrap">${fmtA(amt)}</div><div style="font-size:10px;color:var(--blue);font-weight:800">${pct}%</div></div>`;}).join("")}</div></div>`;
 }
 
 function renderAnalyticsFinanceCalendar(entries){
@@ -792,7 +999,7 @@ function renderAnalyticsModels(){
       </div>
     </div>
 
-    <div class="card"><div class="ct">Доли моделей</div><div style="position:relative;height:170px;width:100%;overflow:hidden"><canvas id="a-mod-chart"></canvas></div></div>
+    <div class="card"><div class="ct">Доли моделей</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:center"><div style="position:relative;height:150px;width:100%;overflow:hidden"><canvas id="a-mod-chart"></canvas></div><div id="a-mod-legend" style="max-height:150px;overflow:auto;padding-right:4px"></div></div></div>
 
     ${modelStats.map(m=>{
       const amt=Math.round(m.amount||0);
@@ -873,9 +1080,80 @@ function drawAnalyticsModelsChart(){
   if(!mData.length) return;
   _aModChartInst=new Chart(ctx,{type:"doughnut",
     data:{labels:mData.map(m=>m.name),datasets:[{data:mData.map(m=>Math.round(m.amount||0)),backgroundColor:mData.map(m=>m.color+"cc"),borderColor:mData.map(m=>m.color),borderWidth:2,borderRadius:4}]},
-    options:{responsive:true,maintainAspectRatio:false,animation:{duration:400},cutout:"55%",
-      plugins:{legend:{display:true,position:"right",labels:{color:"rgba(255,255,255,.7)",font:{size:11},boxWidth:12,padding:10}},
+    options:{responsive:true,maintainAspectRatio:false,animation:{duration:400},cutout:"58%",
+      plugins:{legend:{display:false},
         tooltip:{callbacks:{label:c=>`${c.label}: ${fmtA(c.raw)} (${totalRev>0?Math.round(c.raw/totalRev*100):0}%)`},backgroundColor:"rgba(0,0,0,.85)",titleColor:"#fff",bodyColor:"#94a3b8"}}}});
+  const legendEl = document.getElementById("a-mod-legend");
+  if(legendEl){
+    legendEl.innerHTML = mData.map(m=>`<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:2px 0;font-size:10px;line-height:1.2">
+      <span style="display:flex;align-items:center;gap:5px;min-width:0"><span style="width:8px;height:8px;border-radius:50%;background:${m.color};flex-shrink:0"></span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(m.name)}</span></span>
+      <span style="font-weight:800;color:var(--text);white-space:nowrap">${fmtA(m.amount||0)}</span>
+    </div>`).join("");
+  }
+}
+
+function _analyticsExpenseFilterBarHtml(){
+  const J = window.JournalFilterSheets;
+  const f = _ensureAnalyticsExpenseFilters();
+  const { from, to } = getAnalyticsRange();
+  const ranged = (EXPENSES || []).filter(e=>_expenseInRange(e, from, to));
+  const typeMap = Object.fromEntries([...new Set(ranged.map(e=>String(e.type||"")).filter(Boolean))].map(v=>[v,v]));
+  const modelMap = Object.fromEntries([...new Set(ranged.map(e=>String(e.model||"")).filter(Boolean))].map(v=>[v,v]));
+  const socialMap = Object.fromEntries([...new Set(ranged.map(e=>String(e.social||"")).filter(Boolean))].map(v=>[v,v]));
+  if(!J){
+    return `<button onclick="showAnalyticsExpenseFilterSheet()" style="background:rgba(37,99,235,.14);border:1px solid rgba(37,99,235,.26);color:var(--blue);font-size:10px;font-weight:800;padding:6px 8px;border-radius:8px;cursor:pointer">Фильтр</button>`;
+  }
+  const state = { types: f.types, models: f.models, operators: f.socials };
+  return J.renderFilterBar(state, [
+    { id: "type", all: "Все типы", map: typeMap },
+    { id: "model", all: "Все модели", map: modelMap },
+    { id: "operator", all: "Все источники", map: socialMap },
+  ], {
+    open: (dim) => `showAnalyticsExpenseFilterPopover('${dim.id}', this)`,
+    reset: "_resetAnalyticsExpenseFilters()",
+  });
+}
+
+function showAnalyticsExpenseFilterPopover(dimension, anchorBtn){
+  const J = window.JournalFilterSheets;
+  if(!J || !anchorBtn) return;
+  const f = _ensureAnalyticsExpenseFilters();
+  const state = { types: f.types, models: f.models, operators: f.socials };
+  const { from, to } = getAnalyticsRange();
+  const ranged = (EXPENSES || []).filter(e=>_expenseInRange(e, from, to));
+  if(dimension==="type"){
+    const items = [...new Set(ranged.map(e=>String(e.type||"")).filter(Boolean))].sort().map(v=>[v,v]);
+    J.showJournalFilterPopover("type", { title: "Тип расхода", items }, state, (draft)=>{
+      S.analyticsExpenseFilters = { types: draft.types, models: draft.models, socials: draft.operators };
+      renderAnalytics();
+    }, anchorBtn);
+    return;
+  }
+  if(dimension==="model"){
+    const items = [...new Set(ranged.map(e=>String(e.model||"")).filter(Boolean))].sort().map(v=>[v,v]);
+    J.showJournalFilterPopover("model", { title: "Модель", items }, state, (draft)=>{
+      S.analyticsExpenseFilters = { types: draft.types, models: draft.models, socials: draft.operators };
+      renderAnalytics();
+    }, anchorBtn);
+    return;
+  }
+  if(dimension==="operator"){
+    const items = [...new Set(ranged.map(e=>String(e.social||"")).filter(Boolean))].sort().map(v=>[v,v]);
+    J.showJournalFilterPopover("operator", { title: "Источник", items }, state, (draft)=>{
+      S.analyticsExpenseFilters = { types: draft.types, models: draft.models, socials: draft.operators };
+      renderAnalytics();
+    }, anchorBtn);
+  }
+}
+
+function _resetAnalyticsExpenseFilters(){
+  S.analyticsExpenseFilters = { types: new Set(), models: new Set(), socials: new Set() };
+  if(window.JournalFilterSheets) window.JournalFilterSheets.closeJournalFilterPopover();
+  renderAnalytics();
+}
+
+function showAnalyticsExpenseFilterSheet(){
+  showAnalyticsExpenseFilterPopover("type", null);
 }
 
 function showAnalyticsFilterSheet(){

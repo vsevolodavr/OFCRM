@@ -3,38 +3,59 @@ from __future__ import annotations
 from app.db.pg import pg_fetch, pg_one
 
 
-def period_income_rows(date_from: str, date_to: str, team_ids: list[str] | None = None):
-    params: list = [date_from, date_to]
+def period_income_rows(
+    date_from: str,
+    date_to: str,
+    team_ids: list[str] | None = None,
+    *,
+    range_kind: str = "date",
+):
+    params: list = [date_from, date_to, date_from, date_to]
     team_filter = ""
     if team_ids:
         params.append([str(x) for x in team_ids])
         team_filter = "AND tm.team_id = ANY(%s::uuid[])"
+    if range_kind == "timestamp":
+        income_filter = "AND ie.occurred_at >= %s::timestamptz AND ie.occurred_at <= %s::timestamptz"
+        shift_filter = "WHERE ss.started_at >= %s::timestamptz AND ss.started_at <= %s::timestamptz"
+    else:
+        income_filter = "AND ie.occurred_at::date BETWEEN %s::date AND %s::date"
+        shift_filter = "WHERE ss.started_at::date BETWEEN %s::date AND %s::date"
     return pg_fetch(
         f"""SELECT
                o.id AS operator_id,
                COALESCE(o.display_name, u.display_name, o.telegram_username, 'Operator') AS operator_name,
+               u.telegram_id,
                tm.team_id,
                t.name AS team_name,
                COALESCE(SUM(CASE WHEN ie.entry_type IN ('standard','alt') THEN ie.amount ELSE 0 END),0) AS amount_total,
                COALESCE(SUM(CASE WHEN ie.entry_type='standard' THEN ie.amount ELSE 0 END),0) AS standard_amount,
                COALESCE(SUM(CASE WHEN ie.entry_type='alt' THEN ie.amount ELSE 0 END),0) AS alt_amount,
                COUNT(*) FILTER (WHERE ie.entry_type='kpi') AS kpi_count,
-               COALESCE(MAX(CASE WHEN ie.entry_type IN ('standard','alt') THEN ie.amount ELSE NULL END), 0) AS best_check
+               COALESCE(MAX(CASE WHEN ie.entry_type IN ('standard','alt') THEN ie.amount ELSE NULL END), 0) AS best_check,
+               COALESCE(sw.shifts_worked, 0) AS shifts_worked
            FROM operators o
-           LEFT JOIN app_users u ON u.id=o.user_id
-           LEFT JOIN miniapp_team_members tm
-             ON tm.operator_id=o.id
-            AND tm.is_active=true
-            AND tm.left_at IS NULL
-            AND tm.is_primary=true
-           LEFT JOIN miniapp_teams t ON t.id=tm.team_id
+           INNER JOIN miniapp_team_members tm
+             ON tm.operator_id = o.id
+           INNER JOIN miniapp_teams t ON t.id = tm.team_id AND t.is_active = true
+           LEFT JOIN app_users u ON u.id = o.user_id
            LEFT JOIN income_entries ie
-             ON ie.operator_id=o.id
-            AND ie.status='approved'
-            AND ie.occurred_at::date BETWEEN %s::date AND %s::date
-           WHERE o.is_active=true
+             ON ie.operator_id = o.id
+            AND ie.status = 'approved'
+            AND ie.occurred_at >= tm.joined_at
+            AND (tm.left_at IS NULL OR ie.occurred_at <= tm.left_at)
+            {income_filter}
+           LEFT JOIN (
+             SELECT ss.operator_id, COUNT(*) AS shifts_worked
+             FROM shift_sessions ss
+             {shift_filter}
+             GROUP BY ss.operator_id
+           ) sw ON sw.operator_id = o.id
+           WHERE o.is_active = true
+             AND tm.team_id IS NOT NULL
              {team_filter}
-           GROUP BY o.id, o.display_name, u.display_name, o.telegram_username, tm.team_id, t.name
+           GROUP BY o.id, o.display_name, u.display_name, o.telegram_username, u.telegram_id,
+                    tm.team_id, t.name, sw.shifts_worked
            ORDER BY amount_total DESC, kpi_count DESC, best_check DESC""",
         tuple(params),
     )
@@ -61,4 +82,3 @@ def active_goal_for_team(team_id: str):
            LIMIT 1""",
         (team_id,),
     )
-

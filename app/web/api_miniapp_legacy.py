@@ -45,6 +45,7 @@ from app.services.payroll_service import (
     my_operator_payroll_payload,
     operator_payout_history_payload,
     update_model_payroll_payload,
+    validate_late_income_occurred_at,
 )
 from app.repositories.operators_repo import list_active_operators
 from app.services.shift_service import (
@@ -1407,11 +1408,13 @@ def _agency_goal_row():
                goal_amount numeric(12,2) NOT NULL DEFAULT 0 CHECK (goal_amount >= 0),
                date_from date NOT NULL DEFAULT date_trunc('month', now())::date,
                date_to date NOT NULL DEFAULT (date_trunc('month', now()) + interval '1 month - 1 day')::date,
+               photo_url text NOT NULL DEFAULT '',
                updated_by_user_id uuid REFERENCES app_users(id) ON DELETE SET NULL,
                updated_at timestamptz NOT NULL DEFAULT now(),
                created_at timestamptz NOT NULL DEFAULT now()
            )"""
     )
+    pg_exec("ALTER TABLE miniapp_agency_goal_settings ADD COLUMN IF NOT EXISTS photo_url text NOT NULL DEFAULT ''")
     pg_exec(
         """INSERT INTO miniapp_agency_goal_settings (id, goal_amount, date_from, date_to)
            VALUES (
@@ -1496,31 +1499,42 @@ def _active_team_goal_row():
 
 
 def _operator_goal_state(operator_id: str, conn=None) -> dict:
-    row = pg_one(
-        """SELECT COALESCE(t.target_amount,0) AS target_amount,
-                  g.date_from,
-                  g.date_to,
-                  g.created_at,
-                  COALESCE(SUM(ie.amount),0) AS period_total
-           FROM miniapp_team_goal_settings g
-           LEFT JOIN miniapp_team_goal_operator_targets t
-             ON t.goal_id=g.id AND t.operator_id=%s
-           LEFT JOIN income_entries ie
-             ON ie.operator_id=%s
-            AND ie.status='approved'
-            AND ie.entry_type IN ('standard','alt')
-            AND ie.occurred_at::date BETWEEN g.date_from AND g.date_to
-           WHERE g.id=1
-           GROUP BY t.target_amount, g.date_from, g.date_to, g.created_at""",
-        (operator_id, operator_id),
-        conn=conn,
-    ) or {}
-    return {
-        "target_amount": float(row.get("target_amount") or 0),
-        "period_total": float(row.get("period_total") or 0),
-        "date_from": row.get("date_from"),
-        "date_to": row.get("date_to"),
-    }
+    from app.repositories import teams_repo
+
+    if conn is not None:
+        row = pg_one(
+            """SELECT COALESCE(t.target_amount,0) AS target_amount,
+                      g.date_from,
+                      g.date_to,
+                      COALESCE(SUM(ie.amount),0) AS period_total
+               FROM miniapp_team_members tm
+               JOIN miniapp_team_goals g
+                 ON g.team_id = tm.team_id
+                AND g.status = 'active'
+               LEFT JOIN miniapp_team_goal_targets t
+                 ON t.goal_id = g.id
+                AND t.operator_id = tm.operator_id
+               LEFT JOIN income_entries ie
+                 ON ie.operator_id = tm.operator_id
+                AND ie.status = 'approved'
+                AND ie.entry_type IN ('standard','alt')
+                AND ie.occurred_at::date BETWEEN g.date_from AND g.date_to
+               WHERE tm.operator_id = %s
+                 AND tm.is_active = true
+                 AND tm.is_primary = true
+                 AND tm.left_at IS NULL
+               GROUP BY t.target_amount, g.date_from, g.date_to
+               LIMIT 1""",
+            (operator_id,),
+            conn=conn,
+        ) or {}
+        return {
+            "target_amount": float(row.get("target_amount") or 0),
+            "period_total": float(row.get("period_total") or 0),
+            "date_from": row.get("date_from"),
+            "date_to": row.get("date_to"),
+        }
+    return teams_repo.get_operator_active_goal_state(operator_id)
 
 
 _GOAL_MILESTONE_STEPS = (25, 50, 75, 100)
@@ -2139,17 +2153,16 @@ def create_income():
         raw_late_dt = (d.get("late_income_occurred_at") or d.get("occurred_at") or "").strip()
         if not raw_late_dt:
             return _jsonify({"ok": False, "error": "late_income_datetime_required"}, 400)
-        try:
-            payroll_tz = ZoneInfo(PAYROLL_TIMEZONE)
-        except Exception:
-            payroll_tz = timezone(timedelta(hours=3))
-        try:
-            parsed_late_dt = datetime.fromisoformat(raw_late_dt.replace("Z", "+00:00"))
-            if parsed_late_dt.tzinfo is None:
-                parsed_late_dt = parsed_late_dt.replace(tzinfo=payroll_tz)
-            occurred_at_override = parsed_late_dt.astimezone(timezone.utc)
-        except Exception:
-            return _jsonify({"ok": False, "error": "invalid_late_income_datetime"}, 400)
+        occurred_at_override, late_income_error, late_income_details = validate_late_income_occurred_at(raw_late_dt)
+        if late_income_error:
+            return _jsonify(
+                {
+                    "ok": False,
+                    "error": late_income_error,
+                    "details": late_income_details or {},
+                },
+                400,
+            )
 
     if not model_name:
         return _jsonify({"ok": False, "error": "model_name required"}, 400)
@@ -2159,9 +2172,6 @@ def create_income():
         return _jsonify({"ok": False, "error": "amount_must_not_be_negative"}, 400)
     if entry_type != "kpi" and amount <= 0:
         return _jsonify({"ok": False, "error": "amount_must_be_positive"}, 400)
-    if entry_type == "standard" and not screen_token and not g.is_admin:
-        return _jsonify({"ok": False, "error": "proof_required"}, 400)
-
     model = income_repo.get_active_model_by_name(model_name)
     if not model:
         return _jsonify({"ok": False, "error": "model not found"}, 404)
@@ -2171,6 +2181,15 @@ def create_income():
         operator_id = d["operator_id"]
     if not operator_id:
         return _jsonify({"ok": False, "error": "operator_id required"}, 400)
+
+    if not g.is_admin:
+        from app.services.access import primary_team_id
+
+        if not primary_team_id(operator_id):
+            return _jsonify({"ok": False, "error": "operator_not_in_team"}, 403)
+
+    if entry_type == "standard" and not screen_token and not g.is_admin:
+        return _jsonify({"ok": False, "error": "proof_required"}, 400)
 
     # Без открытой смены оператор может вносить только долеты.
     # Админ может бэкфиллить (например, поправить за оператора) — для него гард не действует.
@@ -2217,7 +2236,38 @@ def create_income():
             if active_req:
                 return _jsonify({"ok": False, "error": "requisite_required"}, 400)
 
-    target_status = "pending_admin" if entry_type == "alt" or (entry_type == "standard" and submit_for_review) else "approved"
+    split_enabled = bool(d.get("split")) and entry_type in ("standard", "alt")
+    split_with = (d.get("split_with_operator_id") or "").strip()
+    if split_enabled:
+        if not split_with:
+            return _jsonify({"ok": False, "error": "split_partner_required"}, 400)
+        from app.services.income_split_service import create_split_income_entries
+
+        meta_base = dict(meta)
+        if late_income:
+            meta_base["occurred_at_override"] = occurred_at_override
+        result, status = create_split_income_entries(
+            primary_operator_id=_str(operator_id),
+            partner_operator_id=split_with,
+            model_id=_str(model["id"]),
+            model_name=model_name,
+            entry_type=entry_type,
+            entry_subtype=entry_subtype or "",
+            total_amount=amount,
+            meta_base=meta_base,
+            screen_token=screen_token or None,
+            actor_user_id=_str(g.user_id),
+            insert_admin_notification_fn=income_repo.insert_admin_income_notification,
+            notify_admins_bot_fn=_notify_admins_bot,
+            operator_telegram_info_fn=_operator_telegram_info,
+        )
+        return _jsonify(result, status)
+
+    target_status = (
+        "pending_admin"
+        if entry_type in ("alt", "kpi") or (entry_type == "standard" and submit_for_review)
+        else "approved"
+    )
 
     dup = income_repo.find_recent_duplicate_income(
         operator_id,
@@ -2250,7 +2300,11 @@ def create_income():
                     "operator_username": op_data.get("username"),
                     "target": "admin",
                     "require_action": True,
-                    "kind": "standard_ocr_review" if entry_type == "standard" else "payment_request",
+                    "kind": (
+                        "standard_ocr_review"
+                        if entry_type == "standard"
+                        else ("kpi_review" if entry_type == "kpi" else "payment_request")
+                    ),
                 }
                 if dup_note:
                     payload["note"] = dup_note
@@ -2259,6 +2313,8 @@ def create_income():
                 if dup_meta.get("late_income"):
                     payload["late_income"] = True
                     payload["late_income_occurred_at"] = dup_meta.get("late_income_occurred_at")
+                if entry_type == "kpi":
+                    title = f"KPI · {title_prefix}{op_name} -> {model_name} · {entry_subtype or 'kpi'}"
                 income_repo.insert_admin_income_notification(
                     dup_id,
                     operator_id,
@@ -2342,12 +2398,18 @@ def create_income():
 
     if target_status == "approved":
         _maybe_send_goal_milestone_bot(entry)
+        from app.services.payroll_service import reconcile_operator_payroll_after_income
+
+        reconcile_operator_payroll_after_income(operator_id)
 
     if target_status == "pending_admin":
         op_data = _operator_telegram_info(operator_id)
         op_name = op_data.get("display_name") or "Operator"
         title_prefix = "Долет · " if late_income else ""
-        title = f"{title_prefix}{op_name} -> {model_name} · {entry_subtype or entry_type} · ${amount:.2f}"
+        if entry_type == "kpi":
+            title = f"KPI · {title_prefix}{op_name} -> {model_name} · {entry_subtype or 'kpi'}"
+        else:
+            title = f"{title_prefix}{op_name} -> {model_name} · {entry_subtype or entry_type} · ${amount:.2f}"
         payload = {
             "entry_id": entry_id,
             "amount": amount,
@@ -2358,7 +2420,11 @@ def create_income():
             "operator_username": op_data.get("username"),
             "target": "admin",
             "require_action": True,
-            "kind": "standard_ocr_review" if entry_type == "standard" else "payment_request",
+            "kind": (
+                "standard_ocr_review"
+                if entry_type == "standard"
+                else ("kpi_review" if entry_type == "kpi" else "payment_request")
+            ),
         }
         if meta.get("note"):
             payload["note"] = meta["note"]
@@ -2379,35 +2445,6 @@ def create_income():
             json.dumps(payload),
         )
         _notify_admins_bot(title, f"New entry from {op_name}", payload)
-    elif entry_type == "kpi":
-        op_data = _operator_telegram_info(operator_id)
-        op_name = op_data.get("display_name") or "Operator"
-        payload = {
-            "entry_id": entry_id,
-            "amount": amount,
-            "model": model_name,
-            "type": entry_type,
-            "subtype": entry_subtype,
-            "operator_tg_id": op_data.get("telegram_id"),
-            "operator_username": op_data.get("username"),
-            "target": "admin",
-            "require_action": False,
-            "kind": "kpi_info",
-        }
-        if meta.get("late_income"):
-            payload["late_income"] = True
-            payload["late_income_occurred_at"] = meta.get("late_income_occurred_at")
-        if meta.get("note"):
-            payload["note"] = meta["note"]
-        if proof:
-            payload["screen_token"] = proof["screen_token"]
-        income_repo.insert_admin_income_notification(
-            entry_id,
-            operator_id,
-            f"KPI · {op_name} -> {model_name} · {entry_subtype or 'kpi'}",
-            f"{op_name} внес KPI по модели {model_name}",
-            json.dumps(payload),
-        )
     elif late_income:
         op_data = _operator_telegram_info(operator_id)
         op_name = op_data.get("display_name") or "Operator"
@@ -2532,7 +2569,10 @@ def admin_notifications_history():
     elif kind == "alt":
         kind_sql = "AND COALESCE(n.payload_json->>'type','')='alt' AND COALESCE(n.payload_json->>'cancel','false') <> 'true'"
     elif kind == "kpi":
-        kind_sql = "AND (COALESCE(n.payload_json->>'kind','')='kpi_info' OR COALESCE(n.payload_json->>'type','')='kpi')"
+        kind_sql = (
+            "AND (COALESCE(n.payload_json->>'kind','') IN ('kpi_info','kpi_review') "
+            "OR COALESCE(n.payload_json->>'type','')='kpi')"
+        )
     elif kind == "late":
         kind_sql = "AND COALESCE(n.payload_json->>'late_income','false')='true'"
     elif kind == "cancel":
@@ -2676,6 +2716,7 @@ def reject_notification(notif_id):
         tg_id=g.tg_id,
         resolve_shift_submission_fn=_resolve_shift_submission,
         insert_operator_notification_fn=_insert_operator_notification,
+        cleanup_screen_token_fn=_cleanup_screen_token,
         to_str_fn=_str,
     )
     return _jsonify(payload, status)
@@ -2717,7 +2758,10 @@ def operator_notifications_history():
     elif kind == "alt":
         kind_sql = "AND COALESCE(n.payload_json->>'type','')='alt' AND COALESCE(n.payload_json->>'cancel','false') <> 'true'"
     elif kind == "kpi":
-        kind_sql = "AND (COALESCE(n.payload_json->>'kind','')='kpi_info' OR COALESCE(n.payload_json->>'type','')='kpi')"
+        kind_sql = (
+            "AND (COALESCE(n.payload_json->>'kind','') IN ('kpi_info','kpi_review') "
+            "OR COALESCE(n.payload_json->>'type','')='kpi')"
+        )
     elif kind == "late":
         kind_sql = "AND COALESCE(n.payload_json->>'late_income','false')='true'"
     elif kind == "cancel":

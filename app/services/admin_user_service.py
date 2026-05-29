@@ -2,6 +2,19 @@ from __future__ import annotations
 
 from app.db.pg import pg_exec, pg_fetch, pg_one
 from app.services.admin_permissions import get_admin_permissions, upsert_admin_permissions
+from app.services.access import OWNER_TELEGRAM_IDS
+
+
+def _user_is_owner(user: dict) -> bool:
+    return int(user.get("telegram_id") or 0) in OWNER_TELEGRAM_IDS
+
+
+def _forbidden_owner_admin_response():
+    return {
+        "ok": False,
+        "error": "forbidden_owner_admin",
+        "message": "Тимлиды не могут изменять owner.",
+    }, 403
 
 
 def list_admin_users_payload():
@@ -13,11 +26,14 @@ def list_admin_users_payload():
                   COALESCE(s.can_manage_admins, true) AS admin_can_manage_admins,
                   COALESCE(s.can_manage_payroll, true) AS admin_can_manage_payroll,
                   COALESCE(s.can_view_other_teams, true) AS admin_can_view_other_teams,
-                  COALESCE(s.can_view_analytics, true) AS admin_can_view_analytics
+                  COALESCE(s.can_view_analytics, true) AS admin_can_view_analytics,
+                  COALESCE(s.can_delete_income, false) AS admin_can_delete_income
            FROM app_users u
            LEFT JOIN miniapp_admin_settings s ON s.user_id = u.id
            ORDER BY u.created_at"""
     )
+    for user in users:
+        user["is_owner"] = _user_is_owner(user)
     return {"ok": True, "users": users}, 200
 
 
@@ -96,12 +112,14 @@ def create_admin_user_payload(
     return {"ok": True, "user": user}, 200
 
 
-def delete_admin_user_payload(user_id: str, *, current_user_id: str, to_str_fn):
+def delete_admin_user_payload(user_id: str, *, current_user_id: str, to_str_fn, actor_is_owner: bool = False):
     user = pg_one("SELECT * FROM app_users WHERE id = %s", (user_id,))
     if not user:
         return {"ok": False, "error": "not_found"}, 404
     if user.get("role") != "admin":
         return {"ok": False, "error": "not_admin_user"}, 400
+    if _user_is_owner(user) and not actor_is_owner:
+        return _forbidden_owner_admin_response()
     if to_str_fn(user.get("id")) == to_str_fn(current_user_id):
         return {
             "ok": False,
@@ -116,12 +134,22 @@ def delete_admin_user_payload(user_id: str, *, current_user_id: str, to_str_fn):
     return {"ok": True}, 200
 
 
-def update_admin_user_payload(user_id: str, data: dict, *, current_user_id: str, to_str_fn, clean_name_fn):
+def update_admin_user_payload(
+    user_id: str,
+    data: dict,
+    *,
+    current_user_id: str,
+    to_str_fn,
+    clean_name_fn,
+    actor_is_owner: bool = False,
+):
     user = pg_one("SELECT * FROM app_users WHERE id = %s", (user_id,))
     if not user:
         return {"ok": False, "error": "not_found"}, 404
     if user.get("role") != "admin":
         return {"ok": False, "error": "not_admin_user"}, 400
+    if _user_is_owner(user) and not actor_is_owner:
+        return _forbidden_owner_admin_response()
 
     fields = []
     vals = []
@@ -144,6 +172,7 @@ def update_admin_user_payload(user_id: str, data: dict, *, current_user_id: str,
         "admin_can_manage_payroll",
         "admin_can_view_other_teams",
         "admin_can_view_analytics",
+        "admin_can_delete_income",
     )
     if any(key in data for key in permission_keys):
         cur = get_admin_permissions(to_str_fn(user_id))
@@ -156,6 +185,7 @@ def update_admin_user_payload(user_id: str, data: dict, *, current_user_id: str,
                 "can_manage_payroll": bool(data.get("admin_can_manage_payroll", cur.get("can_manage_payroll", True))),
                 "can_view_other_teams": bool(data.get("admin_can_view_other_teams", cur.get("can_view_other_teams", True))),
                 "can_view_analytics": bool(data.get("admin_can_view_analytics", cur.get("can_view_analytics", True))),
+                "can_delete_income": bool(data.get("admin_can_delete_income", cur.get("can_delete_income", False))),
             },
             to_str_fn(current_user_id),
         )
@@ -171,7 +201,8 @@ def update_admin_user_payload(user_id: str, data: dict, *, current_user_id: str,
                   COALESCE(s.can_manage_admins, true) AS admin_can_manage_admins,
                   COALESCE(s.can_manage_payroll, true) AS admin_can_manage_payroll,
                   COALESCE(s.can_view_other_teams, true) AS admin_can_view_other_teams,
-                  COALESCE(s.can_view_analytics, true) AS admin_can_view_analytics
+                  COALESCE(s.can_view_analytics, true) AS admin_can_view_analytics,
+                  COALESCE(s.can_delete_income, false) AS admin_can_delete_income
            FROM app_users u
            LEFT JOIN miniapp_admin_settings s ON s.user_id=u.id
            WHERE u.id=%s""",

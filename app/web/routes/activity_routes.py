@@ -10,7 +10,16 @@ def register_activity_routes(bp):
     @require_auth
     def activity_feed_route():
         team_id = (request.args.get("team_id") or "").strip() or None
+        scope_type = (request.args.get("scope") or "team").strip().lower()
         limit = int((request.args.get("limit") or "50").strip() or "50")
         include_system = ((request.args.get("include_system") or "").strip().lower() in ("1", "true", "yes"))
-        payload, status = list_activity_feed_payload(g.scope, team_id=team_id, limit=limit, only_achievements=not include_system)
+        since = (request.args.get("since") or "").strip() or None
+        payload, status = list_activity_feed_payload(
+            g.scope,
+            team_id=team_id,
+            limit=limit,
+            only_achievements=not include_system,
+            scope_type=scope_type,
+            since=since,
+        )
         return jsonify_safe(payload, status)

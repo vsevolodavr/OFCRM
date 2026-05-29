@@ -68,6 +68,19 @@ class BusinessFlowTests(unittest.TestCase):
                RETURNING *""",
             (f"{TEST_PREFIX}_MODEL",),
         )
+        cls.test_team = pg_exec(
+            """INSERT INTO miniapp_teams (name, color, sort_order, is_active, payload_json)
+               VALUES (%s, '#2563eb', 1, true, '{}'::jsonb)
+               RETURNING *""",
+            (f"{TEST_PREFIX}_TEAM",),
+        )
+        pg_exec(
+            """INSERT INTO miniapp_team_members
+               (team_id, operator_id, role, is_primary, is_active, joined_at, payload_json)
+               VALUES (%s, %s, 'operator', true, true, now(), '{}'::jsonb)
+               ON CONFLICT DO NOTHING""",
+            (cls.test_team["id"], cls.operator["id"]),
+        )
 
     @classmethod
     def tearDownClass(cls):
@@ -105,6 +118,7 @@ class BusinessFlowTests(unittest.TestCase):
             ("DELETE FROM shift_assignments WHERE operator_id=%s", (op_id,)),
             ("DELETE FROM shift_submissions WHERE operator_id=%s", (op_id,)),
             ("DELETE FROM miniapp_team_goal_operator_targets WHERE operator_id=%s", (op_id,)),
+            ("DELETE FROM miniapp_team_members WHERE operator_id=%s", (op_id,)),
             ("DELETE FROM income_entries WHERE operator_id=%s OR model_id=%s", (op_id, model_id)),
             ("DELETE FROM miniapp_model_payout_settings WHERE model_id=%s", (model_id,)),
             ("DELETE FROM miniapp_payment_requisites WHERE title LIKE %s", (f"{TEST_PREFIX}%",)),
@@ -140,6 +154,9 @@ class BusinessFlowTests(unittest.TestCase):
                WHERE operator_id IN (SELECT id FROM operators WHERE display_name LIKE %s)""",
             """DELETE FROM miniapp_team_goal_operator_targets
                WHERE operator_id IN (SELECT id FROM operators WHERE display_name LIKE %s)""",
+            """DELETE FROM miniapp_team_members
+               WHERE team_id IN (SELECT id FROM miniapp_teams WHERE name LIKE %s)""",
+            """DELETE FROM miniapp_teams WHERE name LIKE %s""",
             """DELETE FROM income_entries
                WHERE operator_id IN (SELECT id FROM operators WHERE display_name LIKE %s)
                   OR model_id IN (SELECT id FROM models WHERE name LIKE %s)""",
@@ -341,6 +358,62 @@ class BusinessFlowTests(unittest.TestCase):
         )
         self.assertEqual(paid_again.status_code, 409)
 
+    def test_operator_payout_bonus_assign_pay_and_operator_visibility(self):
+        admin_client = self.admin_client()
+        op_client = self.operator_client()
+        pg_exec(
+            """INSERT INTO miniapp_operator_model_payout_settings
+               (operator_id, model_id, payout_percent, updated_by_user_id)
+               VALUES (%s, %s, 0.20, %s)
+               ON CONFLICT (operator_id, model_id) DO UPDATE SET payout_percent=0.20""",
+            (self.operator["id"], self.model["id"], self.admin["id"]),
+        )
+        previous = previous_payroll_periods(count=1)[0]
+        self.insert_income(150.00, occurred_at=previous["from"] + timedelta(hours=2))
+
+        history = admin_client.get(f"/api/miniapp/payroll/operators/{self.operator['id']}/history").get_json()
+        pending = [p for p in history["payouts"] if p["status"] == "pending" and p["period_label"] == previous["label"]]
+        self.assertTrue(pending, history)
+        payout_id = pending[0]["id"]
+        base_before = _as_float(pending[0].get("base_amount") or pending[0].get("total_amount"))
+
+        bonus_resp = admin_client.put(
+            f"/api/miniapp/payroll/operators/{self.operator['id']}/payouts/{payout_id}/bonus",
+            json={"bonus_mode": "percent", "bonus_value": 0.10},
+        )
+        self.assertEqual(bonus_resp.status_code, 200, bonus_resp.get_data(as_text=True))
+        bonus_data = bonus_resp.get_json()
+        self.assertTrue(bonus_data["ok"])
+        payout = bonus_data["payout"]
+        self.assertAlmostEqual(_as_float(payout["base_amount"]), base_before)
+        self.assertAlmostEqual(_as_float(payout["bonus_amount"]), round(base_before * 0.10, 2))
+        self.assertAlmostEqual(
+            _as_float(payout["total_amount"]),
+            round(base_before + base_before * 0.10, 2),
+        )
+
+        paid = admin_client.post(
+            f"/api/miniapp/payroll/operators/{self.operator['id']}/pay",
+            json={"payout_id": payout_id},
+        )
+        self.assertEqual(paid.status_code, 200, paid.get_data(as_text=True))
+
+        notif = pg_one(
+            """SELECT * FROM admin_notifications
+               WHERE operator_id=%s AND payload_json->>'kind'='payroll_paid'
+               ORDER BY created_at DESC LIMIT 1""",
+            (self.operator["id"],),
+        )
+        self.assertIsNotNone(notif)
+
+        mine = op_client.get("/api/miniapp/payroll/me").get_json()
+        self.assertTrue(mine["ok"])
+        paid_rows = [p for p in mine["payouts"] if str(p.get("id")) == str(payout_id)]
+        self.assertTrue(paid_rows)
+        visible = _as_float(paid_rows[0].get("operator_visible_amount") or paid_rows[0].get("display_amount"))
+        self.assertAlmostEqual(visible, base_before)
+        self.assertNotIn("bonus_amount", paid_rows[0])
+
     def test_model_payout_periods_and_pay(self):
         admin_client = self.admin_client()
         pg_exec(
@@ -362,6 +435,251 @@ class BusinessFlowTests(unittest.TestCase):
             json={"payout_id": pending[0]["id"]},
         )
         self.assertEqual(paid.status_code, 200, paid.get_data(as_text=True))
+
+    def test_early_batch_materialize_cancel_partial_pay(self):
+        admin_client = self.admin_client()
+        current = payroll_period_for()
+        pg_exec(
+            """INSERT INTO miniapp_operator_model_payout_settings
+               (operator_id, model_id, payout_percent, updated_by_user_id)
+               VALUES (%s, %s, 0.20, %s)
+               ON CONFLICT (operator_id, model_id) DO UPDATE SET payout_percent=0.20""",
+            (self.operator["id"], self.model["id"], self.admin["id"]),
+        )
+        op2_user = pg_exec(
+            """INSERT INTO app_users (telegram_id, role, display_name, username, status)
+               VALUES (990000102, 'operator', %s, 'autotest_operator2', 'active')
+               RETURNING *""",
+            (f"{TEST_PREFIX}_OP2_USER",),
+        )
+        op2 = pg_exec(
+            """INSERT INTO operators
+               (user_id, telegram_username, display_name, joined_at, salary_percent, bonus_percent, is_active)
+               VALUES (%s, 'autotest_operator2', %s, now()::date, 0.25, 0, true)
+               RETURNING *""",
+            (op2_user["id"], f"{TEST_PREFIX}_OPERATOR2"),
+        )
+        pg_exec(
+            """INSERT INTO miniapp_operator_model_payout_settings
+               (operator_id, model_id, payout_percent, updated_by_user_id)
+               VALUES (%s, %s, 0.20, %s)
+               ON CONFLICT (operator_id, model_id) DO UPDATE SET payout_percent=0.20""",
+            (op2["id"], self.model["id"], self.admin["id"]),
+        )
+        try:
+            self.insert_income(100.00, occurred_at=current["from"] + timedelta(hours=2))
+            pg_exec(
+                """INSERT INTO income_entries
+                   (operator_id, model_id, entry_type, entry_subtype, amount, status, source, occurred_at, meta_json)
+                   VALUES (%s, %s, 'standard', 'autotest', %s, 'approved', 'operator', %s, '{}'::jsonb)""",
+                (op2["id"], self.model["id"], 80.00, current["from"] + timedelta(hours=3)),
+            )
+
+            batch_resp = admin_client.post(
+                "/api/miniapp/payroll/bulk/materialize-early-batch",
+                json={
+                    "kind": "operators",
+                    "entity_ids": [str(self.operator["id"]), str(op2["id"])],
+                },
+            )
+            self.assertEqual(batch_resp.status_code, 200, batch_resp.get_data(as_text=True))
+            batch_data = batch_resp.get_json()
+            self.assertTrue(batch_data["ok"])
+            batch_id = batch_data["batch_id"]
+            self.assertEqual(len(batch_data["payouts"]), 2)
+            self.assertEqual(
+                {p.get("early_batch_id") for p in batch_data["payouts"]},
+                {batch_id},
+            )
+            for payout in batch_data["payouts"]:
+                self.assertTrue(payout.get("is_early"))
+
+            bulk = admin_client.get("/api/miniapp/payroll/bulk?kind=operators").get_json()
+            self.assertTrue(bulk["ok"])
+            early_ids = {str(c.get("entity_id")) for c in bulk.get("early_candidates") or []}
+            self.assertNotIn(str(self.operator["id"]), early_ids)
+            self.assertNotIn(str(op2["id"]), early_ids)
+
+            cancel_resp = admin_client.post(
+                "/api/miniapp/payroll/bulk/cancel-early-batch",
+                json={"kind": "operators", "batch_id": batch_id},
+            )
+            self.assertEqual(cancel_resp.status_code, 200, cancel_resp.get_data(as_text=True))
+            self.assertEqual(cancel_resp.get_json().get("removed_count"), 2)
+
+            batch_resp2 = admin_client.post(
+                "/api/miniapp/payroll/bulk/materialize-early-batch",
+                json={
+                    "kind": "operators",
+                    "entity_ids": [str(self.operator["id"]), str(op2["id"])],
+                },
+            )
+            self.assertEqual(batch_resp2.status_code, 200, batch_resp2.get_data(as_text=True))
+            batch_data2 = batch_resp2.get_json()
+            payout_ids = [p["payout_id"] for p in batch_data2["payouts"]]
+            self.assertEqual(len(payout_ids), 2)
+
+            pay_resp = admin_client.post(
+                "/api/miniapp/payroll/bulk/pay",
+                json={"kind": "operators", "payout_ids": [payout_ids[0]]},
+            )
+            self.assertEqual(pay_resp.status_code, 200, pay_resp.get_data(as_text=True))
+            self.assertEqual(pay_resp.get_json().get("paid_count"), 1)
+
+            pending_rows = pg_fetch(
+                """SELECT id, payload_json->>'status' AS st
+                   FROM miniapp_operator_payouts
+                   WHERE payload_json->>'early_batch_id'=%s""",
+                (batch_data2["batch_id"],),
+            )
+            statuses = {r["st"] for r in pending_rows}
+            self.assertIn("paid", statuses)
+            self.assertIn("pending", statuses)
+
+            cancel_blocked = admin_client.post(
+                "/api/miniapp/payroll/bulk/cancel-early-batch",
+                json={"kind": "operators", "batch_id": batch_data2["batch_id"]},
+            )
+            self.assertEqual(cancel_blocked.status_code, 409)
+            self.assertEqual(cancel_blocked.get_json().get("error"), "batch_has_paid_rows")
+
+            history = admin_client.get(
+                f"/api/miniapp/payroll/operators/{self.operator['id']}/history"
+            ).get_json()
+            paid_early = [
+                p
+                for p in history.get("payouts") or []
+                if p.get("is_early") and p.get("status") == "paid"
+            ]
+            self.assertTrue(paid_early)
+        finally:
+            pg_exec("DELETE FROM miniapp_operator_payouts WHERE operator_id=%s", (op2["id"],))
+            pg_exec(
+                """DELETE FROM income_entries WHERE operator_id=%s OR model_id=%s""",
+                (op2["id"], self.model["id"]),
+            )
+            pg_exec("DELETE FROM operators WHERE id=%s", (op2["id"],))
+            pg_exec("DELETE FROM app_users WHERE id=%s", (op2_user["id"],))
+
+    def test_split_income_batch_approve_updates_both_entries(self):
+        admin_client = self.admin_client()
+        op2_user = pg_exec(
+            """INSERT INTO app_users (telegram_id, role, display_name, username, status)
+               VALUES (990000103, 'operator', %s, 'autotest_operator3', 'active')
+               RETURNING *""",
+            (f"{TEST_PREFIX}_OP3_USER",),
+        )
+        op2 = pg_exec(
+            """INSERT INTO operators
+               (user_id, telegram_username, display_name, joined_at, salary_percent, bonus_percent, is_active)
+               VALUES (%s, 'autotest_operator3', %s, now()::date, 0.25, 0, true)
+               RETURNING *""",
+            (op2_user["id"], f"{TEST_PREFIX}_OPERATOR3"),
+        )
+        pg_exec(
+            """INSERT INTO miniapp_team_members
+               (team_id, operator_id, role, is_primary, is_active, joined_at, payload_json)
+               VALUES (%s, %s, 'operator', true, true, now(), '{}'::jsonb)
+               ON CONFLICT DO NOTHING""",
+            (self.test_team["id"], op2["id"]),
+        )
+        pg_exec(
+            """INSERT INTO miniapp_operator_model_payout_settings
+               (operator_id, model_id, payout_percent, updated_by_user_id)
+               VALUES (%s, %s, 0.20, %s), (%s, %s, 0.20, %s)
+               ON CONFLICT (operator_id, model_id) DO UPDATE SET payout_percent=0.20""",
+            (
+                self.operator["id"],
+                self.model["id"],
+                self.admin["id"],
+                op2["id"],
+                self.model["id"],
+                self.admin["id"],
+            ),
+        )
+        try:
+            created = admin_client.post(
+                "/api/miniapp/income",
+                json={
+                    "operator_id": str(self.operator["id"]),
+                    "model_name": self.model["name"],
+                    "entry_type": "standard",
+                    "entry_subtype": "standard",
+                    "amount": 1000.0,
+                    "split": True,
+                    "split_with_operator_id": str(op2["id"]),
+                    "submit_for_review": True,
+                },
+            )
+            self.assertEqual(created.status_code, 200, created.get_data(as_text=True))
+            body = created.get_json()
+            self.assertTrue(body.get("ok"))
+            self.assertEqual(len(body.get("entries") or []), 2)
+
+            notif = pg_one(
+                """SELECT * FROM admin_notifications
+                   WHERE operator_id=%s AND status='new'
+                   ORDER BY created_at DESC LIMIT 1""",
+                (self.operator["id"],),
+            )
+            self.assertIsNotNone(notif)
+            payload = notif.get("payload_json") or {}
+            if isinstance(payload, str):
+                payload = json.loads(payload)
+            self.assertEqual(payload.get("kind"), "split_income_review")
+
+            approved = admin_client.post(
+                f"/api/miniapp/admin/notifications/{notif['id']}/approve",
+                json={},
+            )
+            self.assertEqual(approved.status_code, 200, approved.get_data(as_text=True))
+
+            rows = pg_fetch(
+                """SELECT id, operator_id, status, amount, meta_json
+                   FROM income_entries
+                   WHERE meta_json->'split'->>'group_id' = %s""",
+                (body.get("split_group_id"),),
+            )
+            self.assertEqual(len(rows), 2)
+            for row in rows:
+                self.assertEqual(row["status"], "approved")
+                self.assertAlmostEqual(_as_float(row["amount"]), 500.0)
+
+            listed = admin_client.get("/api/miniapp/income").get_json()
+            approved_ids = {
+                str(e["id"])
+                for e in listed.get("entries") or []
+                if e.get("status") == "approved"
+            }
+            self.assertEqual(len(approved_ids.intersection({str(r["id"]) for r in rows})), 2)
+        finally:
+            pg_exec("DELETE FROM miniapp_operator_payouts WHERE operator_id=%s", (op2["id"],))
+            pg_exec("DELETE FROM income_entries WHERE operator_id=%s", (op2["id"],))
+            pg_exec("DELETE FROM operators WHERE id=%s", (op2["id"],))
+            pg_exec("DELETE FROM app_users WHERE id=%s", (op2_user["id"],))
+
+    def test_income_delete_permission_and_hard_delete(self):
+        limited = self.admin_client(limited=True)
+        pg_exec(
+            """INSERT INTO miniapp_admin_settings (user_id, notifications_enabled, can_approve, can_delete_income, updated_by_user_id)
+               VALUES (%s, true, true, false, %s)
+               ON CONFLICT (user_id) DO UPDATE
+               SET can_delete_income=false, can_approve=true""",
+            (self.no_approve_admin["id"], self.admin["id"]),
+        )
+        entry = self.insert_income(77.77, status="approved", entry_type="standard")
+        denied = limited.post(f"/api/miniapp/income/{entry['id']}/delete", json={})
+        self.assertEqual(denied.status_code, 403)
+
+        pg_exec(
+            """UPDATE miniapp_admin_settings SET can_delete_income=true WHERE user_id=%s""",
+            (self.no_approve_admin["id"],),
+        )
+        ok = limited.post(f"/api/miniapp/income/{entry['id']}/delete", json={})
+        self.assertEqual(ok.status_code, 200, ok.get_data(as_text=True))
+        self.assertTrue(ok.get_json().get("ok"))
+        gone = pg_one("SELECT id FROM income_entries WHERE id=%s", (entry["id"],))
+        self.assertIsNone(gone)
 
     def test_admin_notification_and_approve_permissions(self):
         limited = self.admin_client(limited=True)

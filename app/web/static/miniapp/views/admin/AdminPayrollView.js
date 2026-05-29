@@ -4,53 +4,67 @@
 function renderSalary(){
   const el=document.getElementById("page-salary");
   const t=S.salaryTab||"ops";
-  const totalOwedOps=OPERATOR_PAYROLL.reduce((s,p)=>s+Number(p.total_amount||0),0);
-  const totalOwedMods=MODEL_PAYROLL.reduce((s,m)=>s+Number(m.total_amount||0),0);
-  const totalOwed=t==="ops"?totalOwedOps:totalOwedMods;
+  const totalOwedOps=OPERATOR_PAYROLL.reduce((s,p)=>s+Number(p.pending_payouts_total||0),0);
+  const totalOwedMods=MODEL_PAYROLL.reduce((s,m)=>s+Number(m.pending_payouts_total||0),0);
+  const totalOwed=t==="mods"?totalOwedMods:totalOwedOps;
 
-  const tabs=`<div class="tabs" style="margin-bottom:12px">
+  const tabs=`<div class="tabs salary-tabs">
     <button class="tab ${t==="ops"?"active":""}" onclick="S.salaryTab='ops';renderSalary()">👤 Операторы</button>
     <button class="tab ${t==="mods"?"active":""}" onclick="S.salaryTab='mods';renderSalary()">⭐ Модели</button>
+    <button class="tab ${t==="expenses"?"active":""}" onclick="S.salaryTab='expenses';renderSalary()">📤 Расходы</button>
   </div>`;
 
-  const header=`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-    <div style="font-weight:700;font-size:17px">💵 Зарплаты</div>
-    <button onclick="showPayrollSummary()" style="background:${totalOwed>0?"rgba(245,158,11,.14)":"rgba(255,255,255,.05)"};border:1px solid ${totalOwed>0?"rgba(245,158,11,.34)":"rgba(255,255,255,.08)"};color:${totalOwed>0?"var(--orange)":"var(--hint)"};border-radius:999px;padding:7px 10px;font-size:12px;font-weight:900;cursor:pointer;white-space:nowrap">К выплатам: ${fmtA(totalOwed)}</button>
+  const header=`<div class="salary-page-header">
+    <div class="salary-page-title">💵 Зарплаты</div>
+    <button class="salary-summary-pill ${totalOwed>0?"has-owed":""}" onclick="showPayrollSummary()">Касса: ${fmtA(totalOwed)}</button>
   </div>`;
+
+  if(t==="expenses"){
+    el.innerHTML=`<div class="salary-page goal-cards-scope salary-page--expenses">${header}${tabs}<div class="salary-expenses-mount" id="salary-expenses-mount"><div class="small muted">Загрузка…</div></div></div>`;
+    refreshSalaryExpensesTab();
+    schedulePersist();
+    return;
+  }
 
   let cards="";
   if(t==="ops"){
     cards=OPS.map(op=>{
       const pay = OPERATOR_PAYROLL.find(p=>String(p.operator_id)===String(op._uuid)) || {};
-      const owedAmount=Number(pay.total_amount||0);
       const revenue=Number(pay.revenue_amount ?? 0);
+      const basePay=Number(
+        pay.accrued_base_amount ?? pay.base_amount ?? pay.total_amount ?? 0
+      );
+      const baseTitle=revenue>0 && basePay<=0
+        ? "Проверьте проценты по моделям — без % база не начисляется"
+        : "Накоплено по % моделей за текущий период (0 после переноса в выплаты)";
       const pendingTotal=Number(pay.pending_payouts_total||0);
       const pendingCount=Number(pay.pending_payouts_count||0);
-      return `<div class="salrow">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
-          <div style="display:flex;align-items:center;gap:10px">
-            ${opAva(op,32)}
-            <div>
-              <div style="font-weight:600;font-size:15px">${op.name}</div>
-              <div style="font-size:11px;color:var(--hint);margin-top:2px">${pay.period_label||"Текущий период"} · внесено ${fmtA(revenue)}</div>
+      return `<div class="goal-card-v3 salary-widget">
+        <div class="salary-widget-head">
+          <div class="goal-v3-head-main">
+            ${opAva(op,28)}
+            <div class="goal-v3-head-text">
+              <div class="goal-v3-title team-name">${escapeHtml(op.name)}</div>
+              <div class="small muted">${escapeHtml(pay.period_label||"Текущий период")} · внесено ${fmtA(revenue)}</div>
             </div>
           </div>
         </div>
-        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-bottom:10px">
-          <div class="salcell" style="min-height:86px">
-            <div class="v" style="color:var(--blue)">${fmtA(revenue)}</div>
-            <div class="l">Доход за период</div>
+        <div class="salary-metrics">
+          <div class="salary-metric">
+            <span class="salary-metric-label">База ЗП</span>
+            <b class="salary-metric-val blue" title="${baseTitle}">${fmtA(basePay)}</b>
           </div>
-          <div class="salcell" style="min-height:86px">
-            <div class="v" style="color:${owedAmount>0?"var(--orange)":"var(--green)"}">${fmtA(owedAmount)}</div>
-            <div class="l">К выплате</div>
+          <div class="salary-metric salary-metric--breakdown">
+            ${payrollPeriodBreakdownMetricHtml(pay, op)}
           </div>
         </div>
-        <div class="salbtn-row">
-          <button class="salbtn hist" onclick="showPayHistory(${op.tg})">К выплатам${pendingCount?` (${pendingCount})`:""}</button>
-          <button class="salbtn hist" onclick="showOperatorModelPctSheet(${op.tg})">Проценты по моделям</button>
+        <div class="salary-footer">
+          <div class="salary-actions">
+            <button class="salary-action-btn" onclick="showPayHistory(${op.tg})">К выплатам${pendingCount?` (${pendingCount})`:""}</button>
+            <button class="salary-action-btn" onclick="showOperatorModelPctSheet(${op.tg})">Проценты по моделям</button>
+          </div>
+          <span class="salary-status-badge ${pendingTotal>0?"pending":"paid"}">${pendingTotal>0?`Ожидает ${fmtA(pendingTotal)}`:"Нет ожидающих выплат"}</span>
         </div>
-        <div class="pay-status ${pendingTotal>0?"":"paid"}">${pendingTotal>0?`Ожидает выплаты: ${fmtA(pendingTotal)}`:"Нет ожидающих выплат"}</div>
       </div>`;
     }).join("");
   } else {
@@ -61,78 +75,477 @@ function renderSalary(){
       const owed=Number(pay.total_amount||0);
       const pendingTotal=Number(pay.pending_payouts_total||0);
       const pendingCount=Number(pay.pending_payouts_count||0);
-      return `<div class="salrow">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
-          <div style="display:flex;align-items:center;gap:10px">
-            <div style="width:32px;height:32px;border-radius:50%;background:${modelColorByName(m.name)}25;border:2px solid ${modelColorByName(m.name)};display:flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0">⭐</div>
-            <div>
-              <div style="font-weight:600;font-size:15px">${m.name}</div>
-              <div style="font-size:11px;color:var(--hint);margin-top:2px">${pay.period_label||"Текущий период"} · внесено ${fmtA(revenue)}</div>
+      const modelColor=modelColorByName(m.name);
+      return `<div class="goal-card-v3 salary-widget" style="--team-color:${modelColor}">
+        <div class="salary-widget-head">
+          <div class="goal-v3-head-main">
+            <div class="avatar" style="width:28px;height:28px;font-size:13px;background:${modelColor}25;border:2px solid ${modelColor};box-shadow:none">⭐</div>
+            <div class="goal-v3-head-text">
+              <div class="goal-v3-title team-name">${escapeHtml(m.name)}</div>
+              <div class="small muted">${escapeHtml(pay.period_label||"Текущий период")} · внесено ${fmtA(revenue)}</div>
+              <div class="small muted" style="margin-top:2px">станд. ${fmtA(pay.period_standard_earned??0)} · рекв. ${fmtA(pay.period_alt_earned??0)} · KPI ${pay.period_kpi_count??0}</div>
             </div>
           </div>
         </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:10px">
-          <div class="salcell"><div class="v" style="color:var(--orange)">${Math.round(pct*100)}%</div><div class="l">Процент</div><button class="pct-edit-btn" onclick="showModelPctSheet('${String(m._uuid).replace(/'/g,"\\'")}')">Изменить</button></div>
-          <div class="salcell"><div class="v" style="color:${owed>0?"var(--orange)":"var(--green)"}">${fmtA(owed)}</div><div class="l">Оплатить</div></div>
+        <div class="salary-metrics">
+          <div class="salary-metric salary-metric--with-btn">
+            <div class="salary-metric-main">
+              <span class="salary-metric-label">Процент</span>
+              <b class="salary-metric-val orange">${Math.round(pct*100)}%</b>
+            </div>
+            <button class="salary-pct-btn" onclick="showModelPctSheet('${String(m._uuid).replace(/'/g,"\\'")}')">Изм.</button>
+          </div>
+          <div class="salary-metric">
+            <span class="salary-metric-label">К выплате</span>
+            <b class="salary-metric-val ${owed>0?"orange":"green"}">${fmtA(owed)}</b>
+          </div>
         </div>
-        <div class="salbtn-row">
-          <button class="salbtn hist" onclick="showModelPayHistory('${String(m._uuid).replace(/'/g,"\\'")}')">К выплатам${pendingCount?` (${pendingCount})`:""}</button>
+        <div class="salary-footer">
+          <div class="salary-actions">
+            <button class="salary-action-btn" onclick="showModelPayHistory('${String(m._uuid).replace(/'/g,"\\'")}')">К выплатам${pendingCount?` (${pendingCount})`:""}</button>
+          </div>
+          <span class="salary-status-badge ${pendingTotal>0?"pending":"paid"}">${pendingTotal>0?`Ожидает ${fmtA(pendingTotal)}`:"Нет ожидающих выплат"}</span>
         </div>
-        <div class="pay-status ${pendingTotal>0?"":"paid"}">${pendingTotal>0?`Ожидает выплаты: ${fmtA(pendingTotal)}`:"Нет ожидающих выплат"}</div>
       </div>`;
     }).join("");
   }
 
-  el.innerHTML=header+tabs+cards;
+  el.innerHTML=`<div class="salary-page goal-cards-scope">${header}${tabs}<div class="salary-list">${cards}</div></div>`;
   schedulePersist();
 }
 
-function showPayrollSummary(){
-  const t=S.salaryTab||"ops";
-  const rows = t==="ops"
-    ? OPERATOR_PAYROLL
-        .map(p=>({
-          name:p.operator_name||"Оператор",
-          amount:Number(p.total_amount||0),
-          revenue:Number(p.revenue_amount||0),
-          periodLabel:p.period_label||"Текущий период",
-        }))
-        .filter(x=>x.amount>0)
-        .sort((a,b)=>b.amount-a.amount)
-    : MODEL_PAYROLL
-        .map(p=>({
-          name:p.model_name||"Модель",
-          amount:Number(p.total_amount||0),
-          percent:Number(p.payout_percent||0),
-          revenue:Number(p.revenue_amount||0),
-          periodLabel:p.period_label||"Текущий период",
-        }))
-        .filter(x=>x.amount>0)
-        .sort((a,b)=>b.amount-a.amount);
-  const total=rows.reduce((s,x)=>s+x.amount,0);
-  const title=t==="ops"?"Операторы":"Модели";
-  const list=rows.length
-    ? rows.map(x=>`<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 0;border-bottom:1px solid rgba(255,255,255,.06)">
-        <div style="min-width:0">
-          <div style="font-size:14px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(x.name)}</div>
-          <div style="font-size:10px;color:var(--hint);margin-top:2px">${escapeHtml(x.periodLabel||"Текущий период")}</div>
-          ${t==="ops"
-            ? `<div style="font-size:10px;color:var(--hint);margin-top:3px">Доход ${fmtA(x.revenue||0)} · расчет по процентам моделей</div>`
-            : `<div style="font-size:10px;color:var(--hint);margin-top:3px">${Math.round(Number(x.percent||0)*100)}% от ${fmtA(x.revenue||0)}</div>`
-          }
+async function refreshSalaryExpensesTab(offset=null){
+  if(offset!==null && offset!==undefined) S.expensesMonthOffset = Math.min(0, offset);
+  const mount = document.getElementById("salary-expenses-mount");
+  if(!mount){
+    if(S.page==="salary" && S.salaryTab==="expenses") renderSalary();
+    return;
+  }
+  if(typeof buildExpensesPanelHtml !== "function"){
+    mount.innerHTML = `<div class="small muted">Не удалось загрузить расходы</div>`;
+    return;
+  }
+  mount.innerHTML = `<div class="small muted">Загрузка…</div>`;
+  try{
+    mount.innerHTML = await buildExpensesPanelHtml(S.expensesMonthOffset||0, "refreshSalaryExpensesTab", { salaryPage: true });
+    schedulePersist();
+  }catch(e){
+    mount.innerHTML = `<div class="small muted">Не удалось загрузить расходы</div>`;
+  }
+}
+
+function bulkPayrollKind(){
+  return (S.salaryTab||"ops")==="mods"?"models":"operators";
+}
+
+function bulkPayrollTitle(){
+  return bulkPayrollKind()==="operators"?"Операторы":"Модели";
+}
+
+function getBulkSelectedMap(){
+  if(!S.bulkPayrollSelected || typeof S.bulkPayrollSelected!=="object") S.bulkPayrollSelected={};
+  return S.bulkPayrollSelected;
+}
+
+function getBulkSelectedIds(){
+  return Object.keys(getBulkSelectedMap());
+}
+
+function getBulkSelectedMeta(){
+  const map=getBulkSelectedMap();
+  let count=0, total=0;
+  Object.values(map).forEach(x=>{
+    if(!x||!x.payout_id) return;
+    count+=1;
+    total+=Number(x.total_amount||0);
+  });
+  return {count, total};
+}
+
+function getBulkEarlyPickMap(){
+  if(!S.bulkEarlyPickSelected || typeof S.bulkEarlyPickSelected!=="object") S.bulkEarlyPickSelected={};
+  return S.bulkEarlyPickSelected;
+}
+
+function getBulkEarlyPickMeta(){
+  const d=S.bulkPayrollData||{};
+  const early=d.early_candidates||[];
+  const map=getBulkEarlyPickMap();
+  let count=0, total=0;
+  early.forEach(e=>{
+    const id=String(e.entity_id||"");
+    if(!id||!map[id]) return;
+    count+=1;
+    total+=Number(e.total_amount||0);
+  });
+  return {count, total, earlyTotal: early.reduce((s,e)=>s+Number(e.total_amount||0),0)};
+}
+
+function toggleBulkEarlyPick(entityId){
+  const map=getBulkEarlyPickMap();
+  const key=String(entityId||"");
+  if(!key) return;
+  if(map[key]) delete map[key];
+  else map[key]=true;
+  renderBulkPayrollSheet();
+}
+
+function toggleBulkEarlyPickMode(){
+  S.bulkEarlyPickMode=!S.bulkEarlyPickMode;
+  if(!S.bulkEarlyPickMode) S.bulkEarlyPickSelected={};
+  renderBulkPayrollSheet();
+}
+
+function groupEarlyBatchMeta(group){
+  const items=group?.items||[];
+  if(!items.length) return null;
+  if(group?.can_cancel_batch && group?.early_batch_id){
+    return {batchId:String(group.early_batch_id)};
+  }
+  const batchIds=new Set(items.map(i=>String(i.early_batch_id||"")).filter(Boolean));
+  if(batchIds.size!==1) return null;
+  const batchId=[...batchIds][0];
+  const batchItems=items.filter(i=>String(i.early_batch_id||"")===batchId);
+  if(batchItems.length!==items.length) return null;
+  if(!batchItems.every(i=>i.can_cancel_batch && i.is_early)) return null;
+  return {batchId};
+}
+
+function bulkPeriodEarlyBatchMeta(group){
+  return groupEarlyBatchMeta(group);
+}
+
+function renderBulkCancelBatchBtn(batchId, label="Расформировать"){
+  if(!batchId) return "";
+  return `<button type="button" class="payroll-bulk-cancel-batch-btn" title="Удалить досрочную группу и вернуть накопленные суммы" onclick="event.stopPropagation();cancelEarlyBatch('${String(batchId).replace(/'/g,"\\'")}')">${label}</button>`;
+}
+
+function findBulkPayoutItem(payoutId){
+  const d=S.bulkPayrollData||{};
+  for(const g of d.groups||[]){
+    const it=(g.items||[]).find(i=>String(i.payout_id)===String(payoutId));
+    if(it) return it;
+  }
+  return null;
+}
+
+function toggleBulkPayoutSelect(payoutId){
+  const map=getBulkSelectedMap();
+  if(map[payoutId]) delete map[payoutId];
+  else{
+    const item=findBulkPayoutItem(payoutId);
+    if(item) map[payoutId]=item;
+  }
+  renderBulkPayrollSheet();
+}
+
+function selectAllBulkInPeriod(selectAll){
+  const group=bulkPayrollActiveGroup();
+  if(!group) return;
+  const map=getBulkSelectedMap();
+  (group.items||[]).forEach(item=>{
+    const id=String(item.payout_id||"");
+    if(!id) return;
+    if(selectAll) map[id]=item;
+    else delete map[id];
+  });
+  renderBulkPayrollSheet();
+}
+
+function bulkPayrollActiveGroup(){
+  const d=S.bulkPayrollData||{};
+  const key=S.bulkPayrollPeriodKey||"";
+  return (d.groups||[]).find(g=>g.period_key===key)||null;
+}
+
+async function loadBulkPayrollData(){
+  if(!window.PayrollApi?.bulkSummary){
+    throw new Error("payroll_api_outdated");
+  }
+  const kind=bulkPayrollKind();
+  const r=await PayrollApi.bulkSummary(kind);
+  const d=await r.json().catch(()=>({}));
+  if(r.status===404) throw new Error("bulk_endpoint_missing");
+  if(r.status===403) throw new Error(d.error||"forbidden");
+  if(!r.ok||!d.ok) throw new Error(d.error||"bulk_load_failed");
+  S.bulkPayrollData=d;
+  return d;
+}
+
+function bulkPayrollErrorMessage(err){
+  const code=String(err?.message||err||"");
+  if(code==="payroll_api_outdated"||code==="bulk_endpoint_missing"){
+    return "Обновите страницу (Ctrl+F5) — нужна новая версия приложения";
+  }
+  if(code==="unauthorized") return "Сессия истекла — перезайдите в мини-приложение";
+  if(code.includes("can_manage_payroll")||code==="forbidden"){
+    return "Нет доступа к зарплатам";
+  }
+  if(code==="bulk_internal_error") return "Ошибка сервера при загрузке выплат";
+  return "Не удалось загрузить выплаты";
+}
+
+function renderBulkPayrollGroupsHtml(d){
+  const groups=d.groups||[];
+  const early=d.early_candidates||[];
+  const total=Number(d.total_pending||0);
+  const pickMode=!!S.bulkEarlyPickMode;
+  const pickMap=getBulkEarlyPickMap();
+  const list=groups.length?groups.map(g=>{
+    const selCount=(g.items||[]).filter(i=>!!getBulkSelectedMap()[String(i.payout_id||"")]).length;
+    const batchMeta=groupEarlyBatchMeta(g);
+    const earlyTag=batchMeta?`<span class="payroll-bulk-period-tag">Досрочно</span>`:"";
+    return `<div class="payroll-bulk-period-row">
+      <button type="button" class="payroll-bulk-period" onclick="openBulkPayrollPeriod('${String(g.period_key||"").replace(/'/g,"\\'")}')">
+        <div class="payroll-bulk-period-main">
+          <div class="payroll-bulk-period-label">${escapeHtml(g.period_label||"Период")}${earlyTag}</div>
+          <div class="payroll-bulk-period-meta">${g.pending_count||0} получателей${selCount?` · выбрано ${selCount}`:""}</div>
         </div>
-        <div style="font-size:15px;font-weight:900;color:var(--orange);white-space:nowrap">${fmtA(x.amount)}</div>
-      </div>`).join("")
-    : `<div style="padding:18px 0;text-align:center;color:var(--hint);font-size:13px">Начислений за текущий период нет</div>`;
-  showSheet(`
-    <h3>К выплатам — ${title}</h3>
-    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.22);border-radius:12px;padding:12px">
-      <span style="font-size:12px;color:var(--hint);font-weight:800;text-transform:uppercase;letter-spacing:.4px">Текущий период</span>
-      <span style="font-size:20px;font-weight:900;color:var(--orange)">${fmtA(total)}</span>
+        <div class="payroll-bulk-period-amt">${fmtA(g.pending_total||0)}</div>
+      </button>
+      ${batchMeta?renderBulkCancelBatchBtn(batchMeta.batchId):""}
+    </div>`;
+  }).join(""):`<div class="payroll-bulk-empty">Нет ожидающих выплат по закрытым периодам</div>`;
+  const earlyMeta=getBulkEarlyPickMeta();
+  const earlyBlock=early.length?`<div class="payroll-bulk-early">
+    <div class="payroll-bulk-early-header">
+      <div>
+        <div class="payroll-bulk-early-title">Текущий период</div>
+        <div class="payroll-bulk-early-sub">накоплено ${fmtA(earlyMeta.earlyTotal||0)}</div>
+      </div>
+      <button type="button" class="payroll-bulk-early-mode-btn ${pickMode?"active":""}" onclick="toggleBulkEarlyPickMode()">Досрочно</button>
     </div>
-    <div>${list}</div>
-    <button class="sheetbtn" onclick="closeSheet()" style="margin-top:14px;background:rgba(255,255,255,.07)">Закрыть</button>
-  `);
+    ${early.map(e=>{
+      const eid=String(e.entity_id||"");
+      const checked=!!pickMap[eid];
+      const checkCell=pickMode
+        ? `<input type="checkbox" class="payroll-bulk-early-check" ${checked?"checked":""} onchange="toggleBulkEarlyPick('${eid.replace(/'/g,"\\'")}')">`
+        : `<span class="payroll-bulk-early-check-spacer" aria-hidden="true"></span>`;
+      return `<div class="payroll-bulk-early-row ${pickMode?"with-check":""}">
+        ${checkCell}
+        <div class="payroll-bulk-early-name">${escapeHtml(e.entity_name||"")}</div>
+        <div class="payroll-bulk-early-amt">${fmtA(e.total_amount||0)}</div>
+      </div>`;
+    }).join("")}
+  </div>`:"";
+  return `<div class="payroll-bulk-total">
+    <span>Ожидает выплаты</span>
+    <b>${fmtA(total)}</b>
+  </div>${list}${earlyBlock}`;
+}
+
+function renderBulkPayrollPeriodHtml(d, group){
+  const kind=bulkPayrollKind();
+  const rows=(group.items||[]).map(item=>{
+    const pid=String(item.payout_id||"");
+    const checked=!!getBulkSelectedMap()[pid];
+    const bonusBtn=kind==="operators"&&!item.is_adjustment
+      ? `<button type="button" class="payroll-bulk-mini-btn blue" onclick="event.stopPropagation();showAssignBonusFromBulk('${String(item.entity_id||"").replace(/'/g,"\\'")}','${pid.replace(/'/g,"\\'")}',${Number(item.base_amount||0)},${Number(item.bonus_amount||0)})">Бонус</button>`
+      : "";
+    const tags=[];
+    if(item.is_early) tags.push("Досрочно");
+    if(item.is_adjustment) tags.push("Доначисление");
+    return `<label class="payroll-bulk-row ${checked?"selected":""}">
+      <input type="checkbox" ${checked?"checked":""} onchange="toggleBulkPayoutSelect('${pid.replace(/'/g,"\\'")}')">
+      <div class="payroll-bulk-row-body">
+        <div class="payroll-bulk-row-top">
+          <div class="payroll-bulk-row-name">${escapeHtml(item.entity_name||"")}</div>
+          <div class="payroll-bulk-row-amt">${fmtA(item.total_amount||0)}</div>
+        </div>
+        <div class="payroll-bulk-row-sub">Доход ${fmtA(item.revenue_amount||0)} · база ${fmtA(item.base_amount||0)}${Number(item.bonus_amount||0)>0?` · бонус ${fmtA(item.bonus_amount)}`:""}</div>
+        ${tags.length?`<div class="payroll-bulk-row-tags">${tags.map(t=>`<span>${t}</span>`).join("")}</div>`:""}
+      </div>
+      ${bonusBtn}
+    </label>`;
+  }).join("");
+  const batchMeta=bulkPeriodEarlyBatchMeta(group);
+  const cancelBtn=batchMeta?renderBulkCancelBatchBtn(batchMeta.batchId,"Расформировать группу"):"";
+  return `<button type="button" class="payroll-bulk-back" onclick="S.bulkPayrollView='groups';renderBulkPayrollSheet()">← Все периоды</button>
+    <div class="payroll-bulk-period-head payroll-bulk-period-head--with-action">
+      <div>
+        <div class="payroll-bulk-period-label">${escapeHtml(group.period_label||"")}</div>
+        <div class="payroll-bulk-period-meta">${group.pending_count||0} · ${fmtA(group.pending_total||0)}</div>
+      </div>
+      ${cancelBtn}
+    </div>
+    <div class="payroll-bulk-row-actions">
+      <button type="button" class="payroll-bulk-link" onclick="selectAllBulkInPeriod(true)">Выбрать всех</button>
+      <button type="button" class="payroll-bulk-link" onclick="selectAllBulkInPeriod(false)">Снять выбор</button>
+    </div>
+    <div class="payroll-bulk-rows">${rows||`<div class="payroll-bulk-empty">В этом периоде нет ожидающих выплат</div>`}</div>`;
+}
+
+function renderBulkPayrollFooter(){
+  const view=S.bulkPayrollView||"groups";
+  if(view==="groups" && S.bulkEarlyPickMode){
+    const meta=getBulkEarlyPickMeta();
+    const disabled=meta.count<=0?"disabled":"";
+    return `<div class="payroll-bulk-footer">
+      <div class="payroll-bulk-footer-meta">
+        <span>К фиксации: <b>${meta.count}</b></span>
+        <span>Сумма: <b class="orange">${fmtA(meta.total)}</b></span>
+      </div>
+      <button type="button" class="sheetbtn" ${disabled} onclick="executeBulkMaterializeEarlyBatch()">Зафиксировать выбранных (${meta.count})</button>
+    </div>`;
+  }
+  if(view!=="period") return "";
+  const meta=getBulkSelectedMeta();
+  const disabled=meta.count<=0?"disabled":"";
+  return `<div class="payroll-bulk-footer">
+    <div class="payroll-bulk-footer-meta">
+      <span>Выбрано: <b>${meta.count}</b></span>
+      <span>К выплате: <b class="orange">${fmtA(meta.total)}</b></span>
+    </div>
+    <button type="button" class="sheetbtn" ${disabled} onclick="confirmBulkPaySelected()">Выплатить выбранным</button>
+  </div>`;
+}
+
+function renderBulkPayrollSheet(){
+  const d=S.bulkPayrollData;
+  if(!d||!d.ok) return;
+  S.bulkPayrollSheetOpen=true;
+  const view=S.bulkPayrollView||"groups";
+  const body=view==="period"&&S.bulkPayrollPeriodKey
+    ? renderBulkPayrollPeriodHtml(d, bulkPayrollActiveGroup()||{items:[]})
+    : renderBulkPayrollGroupsHtml(d);
+  showSheet(`<div class="payroll-bulk-sheet">
+    <h3>Касса — ${bulkPayrollTitle()}</h3>
+    <div class="payroll-bulk-body">${body}</div>
+    ${renderBulkPayrollFooter()}
+    <button class="sheetbtn cancel" onclick="closeBulkPayrollSheet()" style="margin-top:8px">Закрыть</button>
+  </div>`);
+}
+
+function closeBulkPayrollSheet(){
+  S.bulkPayrollSheetOpen=false;
+  closeSheet();
+}
+
+async function refreshBulkPayrollAfterChange(){
+  if(!S.bulkPayrollSheetOpen) return;
+  try{
+    await loadBulkPayrollData();
+    renderBulkPayrollSheet();
+  }catch(_e){}
+}
+
+async function showPayrollSummary(){
+  S.bulkPayrollView="groups";
+  S.bulkPayrollPeriodKey="";
+  S.bulkEarlyPickMode=false;
+  S.bulkEarlyPickSelected={};
+  if(!S.bulkPayrollSelected) S.bulkPayrollSelected={};
+  try{
+    await loadBulkPayrollData();
+    renderBulkPayrollSheet();
+  }catch(e){
+    toast(bulkPayrollErrorMessage(e));
+  }
+}
+
+function openBulkPayrollPeriod(periodKey){
+  S.bulkPayrollView="period";
+  S.bulkPayrollPeriodKey=periodKey||"";
+  renderBulkPayrollSheet();
+}
+
+async function executeBulkMaterializeEarlyBatch(){
+  const meta=getBulkEarlyPickMeta();
+  if(meta.count<=0){ toast("Выберите получателей"); return; }
+  const entityIds=Object.keys(getBulkEarlyPickMap()).filter(id=>getBulkEarlyPickMap()[id]);
+  const kind=bulkPayrollKind();
+  try{
+    const r=await PayrollApi.materializeEarlyBatch(kind, entityIds);
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok||!d.ok){
+      const err=(d.errors&&d.errors[0]?.error)||d.error||"batch_failed";
+      toast(err==="nothing_to_pay"?"Нечего фиксировать":err==="already_pending"?"Часть уже зафиксирована":"Не удалось зафиксировать");
+      if(!(d.payouts||[]).length) return;
+    }
+    const map=getBulkSelectedMap();
+    (d.payouts||[]).forEach(p=>{
+      if(p.payout_id) map[String(p.payout_id)]=p;
+    });
+    S.bulkEarlyPickMode=false;
+    S.bulkEarlyPickSelected={};
+    toast(`Зафиксировано: ${(d.payouts||[]).length}`);
+    await loadPayroll();
+    await loadBulkPayrollData();
+    const periodKey=d.period_key||S.bulkPayrollData?.current_period?.period_key||"";
+    if(periodKey) openBulkPayrollPeriod(periodKey);
+  }catch(_e){
+    toast("Ошибка при фиксации выплат");
+  }
+}
+
+async function cancelEarlyBatch(batchId){
+  if(!batchId) return;
+  const kind=bulkPayrollKind();
+  try{
+    const r=await PayrollApi.cancelEarlyBatch(kind, batchId);
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok||!d.ok){
+      toast(d.error==="batch_has_paid_rows"?"Группа частично оплачена — отмена невозможна":"Не удалось отменить группу");
+      return;
+    }
+    toast("Группа отменена");
+    S.bulkPayrollSelected={};
+    S.bulkPayrollView="groups";
+    S.bulkPayrollPeriodKey="";
+    await loadPayroll();
+    await loadBulkPayrollData();
+    renderBulkPayrollSheet();
+  }catch(_e){
+    toast("Ошибка при отмене группы");
+  }
+}
+
+function showAssignBonusFromBulk(entityId, payoutId, baseAmount=0, currentBonus=0){
+  const op=OPS.find(o=>String(o._uuid)===String(entityId));
+  if(!op?.tg){ toast("Оператор не найден"); return; }
+  S.bulkPayrollBonusReturn=true;
+  showAssignBonusSheet(op.tg, payoutId, baseAmount, currentBonus);
+}
+
+function confirmBulkPaySelected(){
+  const meta=getBulkSelectedMeta();
+  if(meta.count<=0){ toast("Выберите выплаты"); return; }
+  showSheet(`<h3>Подтвердить массовую выплату</h3>
+    <div style="text-align:center;padding:14px 0">
+      <div style="font-size:28px;font-weight:900;color:var(--green)">${fmtA(meta.total)}</div>
+      <div style="color:var(--hint);font-size:12px;margin-top:6px">Получателей: ${meta.count}</div>
+    </div>
+    <button class="sheetbtn" onclick="executeBulkPaySelected()">✓ Подтвердить</button>
+    <button class="sheetbtn cancel" onclick="renderBulkPayrollSheet()">Отмена</button>`);
+}
+
+async function executeBulkPaySelected(){
+  const ids=getBulkSelectedIds().filter(id=>!!getBulkSelectedMap()[id]?.payout_id);
+  if(!ids.length){ toast("Выберите выплаты"); return; }
+  const kind=bulkPayrollKind();
+  try{
+    const r=await PayrollApi.bulkPay(kind, ids);
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok||!d.ok){
+      const err=(d.errors&&d.errors[0]?.error)||d.error||"bulk_pay_failed";
+      toast(err==="already_paid"?"Часть выплат уже оплачена":err==="payout_ids_required"?"Не выбраны выплаты":`Выплата не выполнена${err?`: ${err}`:""}`);
+      if(d.paid_count>0){
+        S.bulkPayrollSelected={};
+        await loadPayroll();
+        await refreshBulkPayrollAfterChange();
+        renderSalary();
+      }
+      return;
+    }
+    S.bulkPayrollSelected={};
+    await loadPayroll();
+    toast(`Выплачено: ${d.paid_count||0}`);
+    await refreshBulkPayrollAfterChange();
+    renderSalary();
+    if(S.bulkPayrollSheetOpen) renderBulkPayrollSheet();
+  }catch(_e){
+    toast("Ошибка массовой выплаты");
+  }
 }
 
 async function showPayHistory(tg){
@@ -150,26 +563,35 @@ async function showPayHistory(tg){
     ? visible.map(p=>{
       const paid=(p.status||"pending")==="paid";
       const period=p.period_label || `${p.period_from?new Date(p.period_from).toLocaleDateString("ru-RU"):"—"} — ${p.period_to?new Date(p.period_to).toLocaleDateString("ru-RU"):"—"}`;
+      const baseAmt=Number(p.base_amount ?? p.total_amount ?? 0);
+      const bonusAmt=Number(p.bonus_amount||0);
+      const totalAmt=Number(p.total_amount||0);
+      const bonusHint=bonusAmt>0?` · бонус ${fmtA(bonusAmt)}`:"";
+      const br=payoutPeriodIncomeBreakdown(op._uuid, p.period_from, p.period_to);
+      const typeLines=`<div style="font-size:10px;color:var(--hint);margin-top:4px;line-height:1.45">OnlyFans ${fmtA(br.standard)} · Crypto ${fmtA(br.alt)} · KPI ${br.kpi}</div>`;
       return `<div style="background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:10px 11px;margin-bottom:8px">
         <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start">
           <div>
             <div style="color:var(--text);font-size:13px;font-weight:900">${period}</div>
-            <div style="color:var(--hint);font-size:10px;margin-top:3px">Внесено ${fmtA(p.revenue_amount||0)} · расчет по процентам моделей</div>
+            <div style="color:var(--hint);font-size:10px;margin-top:3px">Внесено ${fmtA(p.revenue_amount||0)} · база ${fmtA(baseAmt)}${bonusHint}</div>
+            ${typeLines}
           </div>
-          <div style="font-weight:900;color:${paid?"var(--green)":"var(--orange)"}">${fmtA(p.total_amount||0)}</div>
+          <div style="font-weight:900;color:${paid?"var(--green)":"var(--orange)"}">${fmtA(totalAmt)}</div>
         </div>
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px">
-          <span style="font-size:10px;font-weight:800;color:${paid?"var(--green)":"var(--orange)"};background:${paid?"rgba(74,222,128,.12)":"rgba(245,158,11,.12)"};border:1px solid ${paid?"rgba(74,222,128,.24)":"rgba(245,158,11,.24)"};padding:4px 8px;border-radius:999px">${paid?"Выплачено":"Ожидает"}</span>
-          <button onclick="markPaid(${tg},'${String(p.id||"").replace(/'/g,"\\'")}')" ${paid?"disabled":""} style="background:${paid?"rgba(74,222,128,.14)":"rgba(245,158,11,.18)"};border:1px solid ${paid?"rgba(74,222,128,.26)":"rgba(245,158,11,.34)"};color:${paid?"var(--green)":"var(--orange)"};font-size:11px;font-weight:900;padding:7px 10px;border-radius:10px;cursor:${paid?"default":"pointer"}">${paid?"Выплачено":"Выплатить"}</button>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap">
+          <span style="font-size:10px;font-weight:800;color:${paid?"var(--green)":"var(--orange)"};background:${paid?"rgba(74,222,128,.12)":"rgba(245,158,11,.12)"};border:1px solid ${paid?"rgba(74,222,128,.24)":"rgba(245,158,11,.24)"};padding:4px 8px;border-radius:999px">${paid?"Выплачено":"Ожидает"}${p.is_early?" · Досрочно":""}</span>
+          <div style="display:flex;gap:6px;margin-left:auto">
+            ${paid?"":`<button onclick="showAssignBonusSheet(${tg},'${String(p.id||"").replace(/'/g,"\\'")}',${baseAmt},${bonusAmt})" style="background:rgba(37,99,235,.16);border:1px solid rgba(37,99,235,.3);color:var(--blue);font-size:11px;font-weight:900;padding:7px 10px;border-radius:10px;cursor:pointer">Назначить бонус</button>`}
+            <button onclick="markPaid(${tg},'${String(p.id||"").replace(/'/g,"\\'")}',${totalAmt})" ${paid?"disabled":""} style="background:${paid?"rgba(74,222,128,.14)":"rgba(245,158,11,.18)"};border:1px solid ${paid?"rgba(74,222,128,.26)":"rgba(245,158,11,.34)"};color:${paid?"var(--green)":"var(--orange)"};font-size:11px;font-weight:900;padding:7px 10px;border-radius:10px;cursor:${paid?"default":"pointer"}">${paid?"Выплачено":"Выплатить"}</button>
+          </div>
         </div>
       </div>`;}).join("")
     : `<div class="empty"><div class="empty-icon">📭</div><div>Выплат ещё не было</div></div>`;
   const pendingTotal=payouts.filter(p=>(p.status||"pending")==="pending").reduce((s,p)=>s+Number(p.total_amount||0),0);
-  showSheet(`<div class="journal-shell">
+  openJournalSubpage(`pay-history-op-${tg}`, () => `<div class="journal-shell">
     <div class="journal-header">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
         <div style="font-size:14px;font-weight:900">К выплатам — ${op.name}</div>
-        <button onclick="closeSheet()" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--hint);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">Закрыть</button>
       </div>
       <div style="display:flex;gap:6px;margin-bottom:8px">
         ${[["pending","Ожидает"],["paid","Выплачено"],["all","Все"]].map(([id,label])=>`<button onclick="S.payoutFilter='${id}';showPayHistory(${tg})" style="flex:1;background:${filter===id?"rgba(245,158,11,.18)":"rgba(255,255,255,.05)"};border:1px solid ${filter===id?"rgba(245,158,11,.38)":"rgba(255,255,255,.09)"};color:${filter===id?"var(--orange)":"var(--text)"};font-size:11px;font-weight:800;padding:8px;border-radius:10px;cursor:pointer">${label}</button>`).join("")}
@@ -180,14 +602,14 @@ async function showPayHistory(tg){
       </div>
     </div>
     <div class="journal-list">${visible.length?rows:`<div class="empty"><div class="empty-icon">📭</div><div>По фильтру записей нет</div></div>`}</div>
-  </div>`, { fullscreen:true });
+  </div>`);
 }
 
-function markPaid(tg, payoutId=""){
+function markPaid(tg, payoutId="", payAmount=0){
   const op=OPS.find(o=>o.tg===tg);
   if(!op?._uuid) return;
   const pay=OPERATOR_PAYROLL.find(p=>String(p.operator_id)===String(op?._uuid))||{};
-  const owedAmount=Number(pay.pending_payouts_total||0);
+  const owedAmount=Number(payAmount||pay.pending_payouts_total||0);
   if(owedAmount<=0){ toast("Уже выплачено"); return; }
   showSheet(`<h3>Подтвердить выплату</h3>
     <div style="text-align:center;padding:16px 0">
@@ -197,6 +619,73 @@ function markPaid(tg, payoutId=""){
     </div>
     <button class="sheetbtn" onclick="confirmPay(${tg},'${String(payoutId).replace(/'/g,"\\'")}')">✓ Подтвердить выплату</button>
     <button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
+}
+
+function showAssignBonusSheet(tg, payoutId, baseAmount=0, currentBonus=0){
+  const op=OPS.find(o=>o.tg===tg);
+  if(!op?._uuid || !payoutId) return;
+  const base=Number(baseAmount||0);
+  const mode=S.bonusAssignMode||"percent";
+  const rawVal=Number(S.bonusAssignValue ?? (currentBonus>0 && base>0 ? Math.round((currentBonus/base)*100) : 5));
+  const bonusPreview=mode==="percent" ? base*(rawVal/100) : rawVal;
+  const totalPreview=base+bonusPreview;
+  showSheet(`<h3>Назначить бонус — ${escapeHtml(op.name||"Оператор")}</h3>
+    <div style="display:flex;gap:6px;margin-bottom:12px">
+      <button onclick="S.bonusAssignMode='percent';showAssignBonusSheet(${tg},'${String(payoutId).replace(/'/g,"\\'")}',${base},${currentBonus})" style="flex:1;background:${mode==="percent"?"rgba(37,99,235,.18)":"rgba(255,255,255,.05)"};border:1px solid ${mode==="percent"?"rgba(37,99,235,.34)":"rgba(255,255,255,.1)"};color:${mode==="percent"?"var(--blue)":"var(--text)"};font-size:11px;font-weight:800;padding:9px;border-radius:10px;cursor:pointer">% от базы</button>
+      <button onclick="S.bonusAssignMode='fixed';showAssignBonusSheet(${tg},'${String(payoutId).replace(/'/g,"\\'")}',${base},${currentBonus})" style="flex:1;background:${mode==="fixed"?"rgba(37,99,235,.18)":"rgba(255,255,255,.05)"};border:1px solid ${mode==="fixed"?"rgba(37,99,235,.34)":"rgba(255,255,255,.1)"};color:${mode==="fixed"?"var(--blue)":"var(--text)"};font-size:11px;font-weight:800;padding:9px;border-radius:10px;cursor:pointer">Сумма</button>
+    </div>
+    <div class="field">
+      <label>${mode==="percent"?"Процент (0–100)":"Сумма бонуса ($)"}</label>
+      <input id="bonus-assign-input" type="number" min="0" ${mode==="percent"?"max=\"100\" step=\"1\"":"step=\"0.01\""} value="${rawVal}" oninput="S.bonusAssignValue=parseFloat(this.value)||0;updateBonusPreview(${base})">
+    </div>
+    <div id="bonus-preview-box" style="background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.22);border-radius:12px;padding:12px;margin:12px 0;font-size:13px">
+      <div>База: <b>${fmtA(base)}</b></div>
+      <div>Бонус: <b id="bonus-preview-bonus">${fmtA(bonusPreview)}</b></div>
+      <div style="margin-top:6px;font-weight:900;color:var(--orange)">Итого к выплате: <span id="bonus-preview-total">${fmtA(totalPreview)}</span></div>
+    </div>
+    <button class="sheetbtn" onclick="savePayoutBonus(${tg},'${String(payoutId).replace(/'/g,"\\'")}',${base})">Сохранить бонус</button>
+    <button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
+}
+
+function updateBonusPreview(base){
+  const mode=S.bonusAssignMode||"percent";
+  const raw=parseFloat(document.getElementById("bonus-assign-input")?.value||"0")||0;
+  S.bonusAssignValue=raw;
+  const bonus=mode==="percent"?base*(raw/100):raw;
+  const elB=document.getElementById("bonus-preview-bonus");
+  const elT=document.getElementById("bonus-preview-total");
+  if(elB) elB.textContent=fmtA(bonus);
+  if(elT) elT.textContent=fmtA(base+bonus);
+}
+
+async function savePayoutBonus(tg, payoutId, baseAmount=0){
+  const op=OPS.find(o=>o.tg===tg);
+  if(!op?._uuid) return;
+  const mode=S.bonusAssignMode||"percent";
+  const raw=parseFloat(document.getElementById("bonus-assign-input")?.value||"0");
+  if(isNaN(raw) || raw<0){ toast("Некорректное значение бонуса"); return; }
+  const bonusValue=mode==="percent"?raw/100:raw;
+  try{
+    const r=await PayrollApi.assignOperatorBonus(op._uuid, payoutId, {bonus_mode:mode, bonus_value:bonusValue});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok){
+      const err=d.error||"bonus_not_saved";
+      toast(err==="already_paid"?"Уже выплачено":err==="invalid_bonus_percent"?"Некорректный процент":"Бонус не сохранён");
+      return;
+    }
+    closeSheet();
+    toast("Бонус назначен ✓");
+    if(S.bulkPayrollBonusReturn){
+      S.bulkPayrollBonusReturn=false;
+      await loadPayroll();
+      await refreshBulkPayrollAfterChange();
+      renderSalary();
+      return;
+    }
+    await showPayHistory(tg);
+  }catch(_e){
+    toast("Ошибка соединения при сохранении бонуса");
+  }
 }
 async function confirmPay(tg, payoutId=""){
   const op=OPS.find(o=>o.tg===tg);
@@ -211,6 +700,7 @@ async function confirmPay(tg, payoutId=""){
     await loadOperatorPayroll();
     closeSheet();
     pushNotif(`Выплата ${op.name} подтверждена ✓`, "success", "💸");
+    if(S.bulkPayrollSheetOpen) await refreshBulkPayrollAfterChange();
     renderSalary();
   }catch(e){
     toast("Ошибка соединения при выплате");
@@ -239,17 +729,16 @@ async function showModelPayHistory(modelId){
         <div style="font-weight:900;color:${paid?"var(--green)":"var(--orange)"}">${fmtA(p.total_amount||0)}</div>
       </div>
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px">
-        <span style="font-size:10px;font-weight:800;color:${paid?"var(--green)":"var(--orange)"};background:${paid?"rgba(74,222,128,.12)":"rgba(245,158,11,.12)"};border:1px solid ${paid?"rgba(74,222,128,.24)":"rgba(245,158,11,.24)"};padding:4px 8px;border-radius:999px">${paid?"Выплачено":"Ожидает"}</span>
+        <span style="font-size:10px;font-weight:800;color:${paid?"var(--green)":"var(--orange)"};background:${paid?"rgba(74,222,128,.12)":"rgba(245,158,11,.12)"};border:1px solid ${paid?"rgba(74,222,128,.24)":"rgba(245,158,11,.24)"};padding:4px 8px;border-radius:999px">${paid?"Выплачено":"Ожидает"}${p.is_early?" · Досрочно":""}</span>
         <button onclick="markModelPaid('${String(modelId).replace(/'/g,"\\'")}','${String(p.id||"").replace(/'/g,"\\'")}')" ${paid?"disabled":""} style="background:${paid?"rgba(74,222,128,.14)":"rgba(245,158,11,.18)"};border:1px solid ${paid?"rgba(74,222,128,.26)":"rgba(245,158,11,.34)"};color:${paid?"var(--green)":"var(--orange)"};font-size:11px;font-weight:900;padding:7px 10px;border-radius:10px;cursor:${paid?"default":"pointer"}">${paid?"Выплачено":"Выплатить"}</button>
       </div>
     </div>`;
   }).join(""):`<div class="empty"><div class="empty-icon">📭</div><div>Выплат ещё не было</div></div>`;
   const pendingTotal=payouts.filter(p=>(p.status||"pending")==="pending").reduce((s,p)=>s+Number(p.total_amount||0),0);
-  showSheet(`<div class="journal-shell">
+  openJournalSubpage(`pay-history-model-${modelId}`, () => `<div class="journal-shell">
     <div class="journal-header">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
         <div style="font-size:14px;font-weight:900">К выплатам — ${model.name}</div>
-        <button onclick="closeSheet()" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--hint);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">Закрыть</button>
       </div>
       <div style="display:flex;gap:6px;margin-bottom:8px">
         ${[["pending","Ожидает"],["paid","Выплачено"],["all","Все"]].map(([id,label])=>`<button onclick="S.payoutFilter='${id}';showModelPayHistory('${String(modelId).replace(/'/g,"\\'")}')" style="flex:1;background:${filter===id?"rgba(245,158,11,.18)":"rgba(255,255,255,.05)"};border:1px solid ${filter===id?"rgba(245,158,11,.38)":"rgba(255,255,255,.09)"};color:${filter===id?"var(--orange)":"var(--text)"};font-size:11px;font-weight:800;padding:8px;border-radius:10px;cursor:pointer">${label}</button>`).join("")}
@@ -260,7 +749,7 @@ async function showModelPayHistory(modelId){
       </div>
     </div>
     <div class="journal-list">${visible.length?rows:`<div class="empty"><div class="empty-icon">📭</div><div>По фильтру записей нет</div></div>`}</div>
-  </div>`, {fullscreen:true});
+  </div>`);
 }
 
 function markModelPaid(modelId, payoutId=""){
@@ -289,6 +778,7 @@ async function confirmModelPay(modelId, payoutId=""){
     await loadModelPayroll();
     closeSheet();
     pushNotif("Выплата модели подтверждена ✓", "success", "💸");
+    if(S.bulkPayrollSheetOpen) await refreshBulkPayrollAfterChange();
     renderSalary();
   }catch(e){
     toast("Ошибка соединения при выплате");
@@ -330,11 +820,16 @@ async function showOperatorModelPctSheet(tg){
       <input id="op-model-pct-${m._uuid}" type="number" min="0" max="100" step="1" value="${cur}" style="width:100%;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:9px;color:var(--text);padding:8px">
     </div>`;
   }).join("");
-  showSheet(`<h3>Проценты по моделям — ${escapeHtml(op.name||"Оператор")}</h3>
-    <div style="color:var(--hint);font-size:12px;margin-bottom:10px">Зарплата оператора считается только по этим процентам. Если у модели стоит 0%, доход по ней не попадает в выплату оператору.</div>
-    <div>${rows || `<div class="empty">Активных моделей нет</div>`}</div>
-    <button class="sheetbtn" onclick="saveOperatorModelPcts('${String(op._uuid).replace(/'/g,"\\'")}')">Сохранить</button>
-    <button class="sheetbtn cancel" onclick="closeSheet()">Закрыть</button>`, {fullscreen:true});
+  openJournalSubpage(`op-model-pcts-${op._uuid}`, () => `<div class="journal-shell">
+    <div class="journal-header">
+      <div style="font-size:14px;font-weight:900">Проценты по моделям — ${escapeHtml(op.name||"Оператор")}</div>
+      <div style="font-size:11px;color:var(--hint);margin-top:6px">Зарплата оператора считается только по этим процентам. 0% — доход по модели не попадает в выплату.</div>
+    </div>
+    <div class="journal-list">${rows || `<div class="empty">Активных моделей нет</div>`}</div>
+    <div class="journal-footer">
+      <button class="sheetbtn" onclick="saveOperatorModelPcts('${String(op._uuid).replace(/'/g,"\\'")}')">Сохранить</button>
+    </div>
+  </div>`);
 }
 
 async function saveOperatorModelPct(operatorId, modelId){

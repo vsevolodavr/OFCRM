@@ -1,3 +1,4 @@
+import json
 import re
 from datetime import datetime, timezone
 
@@ -28,29 +29,55 @@ from app.web.common.responses import jsonify_safe
 
 def _kind_sql(kind: str) -> str:
     if kind == "standard":
-        return "AND COALESCE(n.payload_json->>'type','')='standard' AND COALESCE(n.payload_json->>'cancel','false') <> 'true'"
+        return (
+            "AND COALESCE(n.payload_json->>'type','')='standard' "
+            "AND COALESCE(n.payload_json->>'cancel','false') <> 'true' "
+            "AND COALESCE(n.payload_json->>'kind','') NOT IN "
+            "('split_income_review','split_history','split_income_record')"
+        )
     if kind == "alt":
-        return "AND COALESCE(n.payload_json->>'type','')='alt' AND COALESCE(n.payload_json->>'cancel','false') <> 'true'"
+        return (
+            "AND COALESCE(n.payload_json->>'type','')='alt' "
+            "AND COALESCE(n.payload_json->>'cancel','false') <> 'true' "
+            "AND COALESCE(n.payload_json->>'kind','') NOT IN "
+            "('split_income_review','split_history','split_income_record')"
+        )
     if kind == "kpi":
-        return "AND (COALESCE(n.payload_json->>'kind','')='kpi_info' OR COALESCE(n.payload_json->>'type','')='kpi')"
+        return (
+            "AND (COALESCE(n.payload_json->>'kind','') IN ('kpi_info','kpi_review') "
+            "OR COALESCE(n.payload_json->>'type','')='kpi')"
+        )
     if kind == "late":
         return "AND COALESCE(n.payload_json->>'late_income','false')='true'"
     if kind == "cancel":
         return "AND COALESCE(n.payload_json->>'kind','')='cancel_history'"
+    if kind == "split":
+        return (
+            "AND COALESCE(n.payload_json->>'kind','') IN "
+            "('split_income_review','split_history')"
+        )
     return ""
 
 
 def _income_kind_sql(kind: str) -> str:
     if kind == "standard":
-        return "AND ie.entry_type='standard'"
+        return (
+            "AND ie.entry_type='standard' "
+            "AND COALESCE(ie.meta_json->'split'->>'group_id', '') = ''"
+        )
     if kind == "alt":
-        return "AND ie.entry_type='alt'"
+        return (
+            "AND ie.entry_type='alt' "
+            "AND COALESCE(ie.meta_json->'split'->>'group_id', '') = ''"
+        )
     if kind == "kpi":
         return "AND ie.entry_type='kpi'"
     if kind == "late":
         return "AND COALESCE(ie.meta_json->>'late_income','false')='true'"
     if kind == "cancel":
         return "AND false"
+    if kind == "split":
+        return "AND COALESCE(ie.meta_json->'split'->>'group_id', '') <> ''"
     return ""
 
 
@@ -62,7 +89,7 @@ def _validate_history_args():
         return None, jsonify_safe({"ok": False, "error": "invalid_date_from"}, 400)
     if not re.match(r"^\d{4}-\d{2}-\d{2}$", date_to):
         return None, jsonify_safe({"ok": False, "error": "invalid_date_to"}, 400)
-    if kind not in {"all", "standard", "alt", "kpi", "late", "cancel"}:
+    if kind not in {"all", "standard", "alt", "kpi", "late", "cancel", "split"}:
         return None, jsonify_safe({"ok": False, "error": "invalid_kind"}, 400)
     return (date_from, date_to, kind), None
 
@@ -140,18 +167,33 @@ def register_notification_routes(bp):
                LIMIT 500""",
             (date_from, date_to),
         )
-        notif_income_ids = {
-            to_str((r.get("payload_json") or {}).get("entry_id") or r.get("related_entity_id") or "")
-            for r in notif_rows
-            if r.get("related_entity_type") == "income_entry" or (r.get("payload_json") or {}).get("entry_id")
-        }
+        notif_income_ids = set()
+        for r in notif_rows:
+            payload_row = r.get("payload_json") or {}
+            if isinstance(payload_row, str):
+                try:
+                    payload_row = json.loads(payload_row) if payload_row.strip() else {}
+                except Exception:
+                    payload_row = {}
+            for eid in payload_row.get("entry_ids") or []:
+                if eid:
+                    notif_income_ids.add(to_str(eid))
+            primary = to_str(payload_row.get("entry_id") or r.get("related_entity_id") or "")
+            if primary:
+                notif_income_ids.add(primary)
         synthetic = []
         for row in income_rows:
             entry_id = to_str(row.get("id"))
             if entry_id in notif_income_ids:
                 continue
             meta = row.get("meta_json") or {}
+            if isinstance(meta, str):
+                try:
+                    meta = json.loads(meta) if meta.strip() else {}
+                except Exception:
+                    meta = {}
             proof = meta.get("proof") or {}
+            split_meta = meta.get("split") or {}
             payload = {
                 "entry_id": entry_id,
                 "amount": float(row.get("amount") or 0),
@@ -162,8 +204,13 @@ def register_notification_routes(bp):
                 "operator_username": row.get("operator_username"),
                 "target": "admin",
                 "require_action": False,
-                "kind": "income_record",
+                "kind": "split_income_record" if split_meta else "income_record",
             }
+            if split_meta:
+                payload["split_with_name"] = split_meta.get("with_operator_name") or ""
+                payload["split_with_operator_id"] = split_meta.get("with_operator_id") or ""
+                payload["split_total_amount"] = float(split_meta.get("total_amount") or 0)
+                payload["half_amount"] = float(row.get("amount") or 0)
             if meta.get("note"):
                 payload["note"] = meta.get("note")
             if meta.get("requisite"):
@@ -225,6 +272,7 @@ def register_notification_routes(bp):
             tg_id=g.tg_id,
             resolve_shift_submission_fn=_resolve_shift_submission,
             insert_operator_notification_fn=insert_operator_notification,
+            cleanup_screen_token_fn=cleanup_screen_token,
             to_str_fn=to_str,
         )
         return jsonify_safe(payload, status)

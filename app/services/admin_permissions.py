@@ -9,6 +9,7 @@ ADMIN_PERMISSION_DEFAULTS = {
     "can_manage_payroll": True,
     "can_view_other_teams": True,
     "can_view_analytics": True,
+    "can_delete_income": False,
 }
 
 ADMIN_PERMISSION_FIELDS = tuple(ADMIN_PERMISSION_DEFAULTS.keys())
@@ -33,7 +34,8 @@ def get_admin_permissions(user_id: str | None) -> dict[str, bool]:
                COALESCE(s.can_manage_admins, true) AS can_manage_admins,
                COALESCE(s.can_manage_payroll, true) AS can_manage_payroll,
                COALESCE(s.can_view_other_teams, true) AS can_view_other_teams,
-               COALESCE(s.can_view_analytics, true) AS can_view_analytics
+               COALESCE(s.can_view_analytics, true) AS can_view_analytics,
+               COALESCE(s.can_delete_income, false) AS can_delete_income
            FROM app_users u
            LEFT JOIN miniapp_admin_settings s ON s.user_id = u.id
            WHERE u.id=%s""",
@@ -61,9 +63,10 @@ def upsert_admin_permissions(user_id: str, permissions: dict, updated_by_user_id
                can_manage_payroll,
                can_view_other_teams,
                can_view_analytics,
+               can_delete_income,
                updated_by_user_id
            )
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
            ON CONFLICT (user_id) DO UPDATE
            SET notifications_enabled=EXCLUDED.notifications_enabled,
                can_approve=EXCLUDED.can_approve,
@@ -71,6 +74,7 @@ def upsert_admin_permissions(user_id: str, permissions: dict, updated_by_user_id
                can_manage_payroll=EXCLUDED.can_manage_payroll,
                can_view_other_teams=EXCLUDED.can_view_other_teams,
                can_view_analytics=EXCLUDED.can_view_analytics,
+               can_delete_income=EXCLUDED.can_delete_income,
                updated_at=now(),
                updated_by_user_id=EXCLUDED.updated_by_user_id
            RETURNING *""",
@@ -82,6 +86,7 @@ def upsert_admin_permissions(user_id: str, permissions: dict, updated_by_user_id
             values["can_manage_payroll"],
             values["can_view_other_teams"],
             values["can_view_analytics"],
+            values["can_delete_income"],
             _str(updated_by_user_id),
         ),
     )

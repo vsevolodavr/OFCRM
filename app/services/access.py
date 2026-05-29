@@ -13,7 +13,7 @@ from app.db.pg import pg_fetch, pg_one
 from app.repositories import teams_repo
 from app.services.admin_permissions import get_admin_permissions, has_admin_permission
 
-OWNER_TELEGRAM_IDS = {8325953717, 8308807528}
+OWNER_TELEGRAM_IDS = {8325953717, 8308807528, 5521486242}
 
 
 @dataclass(frozen=True)

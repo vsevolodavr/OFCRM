@@ -15,8 +15,14 @@
     });
   }
 
+  function remove(expenseId) {
+    const id = encodeURIComponent(String(expenseId || "").trim());
+    return global.MiniAppApi.request(`/api/miniapp/expenses/${id}/delete`, { method: "POST" });
+  }
+
   global.ExpenseApi = {
     list: list,
     create: create,
+    remove: remove,
   };
 })(window);

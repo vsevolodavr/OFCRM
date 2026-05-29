@@ -96,6 +96,17 @@ def lock_income_entry(entry_id: str, conn):
     return pg_one("SELECT * FROM income_entries WHERE id=%s FOR UPDATE", (entry_id,), conn=conn)
 
 
+def list_income_entries_by_split_group(group_id: str, conn):
+    return pg_fetch(
+        """SELECT id, operator_id, entry_type, amount, status, meta_json, created_at, occurred_at
+           FROM income_entries
+           WHERE meta_json->'split'->>'group_id' = %s
+           FOR UPDATE""",
+        (group_id,),
+        conn=conn,
+    )
+
+
 def get_income_entry(entry_id: str, conn):
     return pg_one("SELECT * FROM income_entries WHERE id=%s", (entry_id,), conn=conn)
 
@@ -121,13 +132,21 @@ def delete_income_entry(entry_id: str, conn):
     return pg_exec("DELETE FROM income_entries WHERE id=%s", (entry_id,), conn=conn)
 
 
-def delete_other_income_notifications(entry_id: str, keep_notif_id: str, conn):
+def delete_other_income_notifications(entry_id: str, keep_notif_id: str | None, conn):
+    if keep_notif_id:
+        return pg_exec(
+            """DELETE FROM admin_notifications
+               WHERE related_entity_type='income_entry'
+                 AND related_entity_id=%s
+                 AND id<>%s""",
+            (entry_id, keep_notif_id),
+            conn=conn,
+        )
     return pg_exec(
         """DELETE FROM admin_notifications
            WHERE related_entity_type='income_entry'
-             AND related_entity_id=%s
-             AND id<>%s""",
-        (entry_id, keep_notif_id),
+             AND related_entity_id=%s""",
+        (entry_id,),
         conn=conn,
     )
 
@@ -176,6 +195,18 @@ def insert_income_event(entry_id: str, actor_user_id: str, event_type: str, comm
            (income_entry_id, actor_user_id, event_type, comment)
            VALUES (%s, %s, %s, %s)""",
         (entry_id, actor_user_id, event_type, comment),
+        conn=conn,
+    )
+
+
+def patch_admin_notification_payload(notif_id: str, patch: dict, conn):
+    import json
+
+    return pg_exec(
+        """UPDATE admin_notifications
+           SET payload_json = COALESCE(payload_json, '{}'::jsonb) || %s::jsonb
+           WHERE id=%s""",
+        (json.dumps(patch or {}), notif_id),
         conn=conn,
     )
 

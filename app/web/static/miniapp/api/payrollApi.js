@@ -26,6 +26,17 @@
     });
   }
 
+  function assignOperatorBonus(operatorId, payoutId, payload) {
+    return global.MiniAppApi.request(
+      `/api/miniapp/payroll/operators/${operatorId}/payouts/${payoutId}/bonus`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload || {}),
+      }
+    );
+  }
+
   function modelHistory(modelId) {
     return global.MiniAppApi.request(`/api/miniapp/payroll/models/${modelId}/history?_ts=${Date.now()}`, { cache: "no-store" });
   }
@@ -61,16 +72,63 @@
     });
   }
 
+  function bulkSummary(kind) {
+    const k = kind === "models" ? "models" : "operators";
+    return global.MiniAppApi.request(`/api/miniapp/payroll/bulk?kind=${k}&_ts=${Date.now()}`, { cache: "no-store" });
+  }
+
+  function bulkPay(kind, payoutIds) {
+    const k = kind === "models" ? "models" : "operators";
+    return global.MiniAppApi.request("/api/miniapp/payroll/bulk/pay", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: k, payout_ids: payoutIds || [] }),
+    });
+  }
+
+  function materializeCurrent(kind, entityId) {
+    const k = kind === "models" ? "models" : "operators";
+    return global.MiniAppApi.request("/api/miniapp/payroll/bulk/materialize-current", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: k, entity_id: entityId }),
+    });
+  }
+
+  function materializeEarlyBatch(kind, entityIds) {
+    const k = kind === "models" ? "models" : "operators";
+    return global.MiniAppApi.request("/api/miniapp/payroll/bulk/materialize-early-batch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: k, entity_ids: entityIds || [] }),
+    });
+  }
+
+  function cancelEarlyBatch(kind, batchId) {
+    const k = kind === "models" ? "models" : "operators";
+    return global.MiniAppApi.request("/api/miniapp/payroll/bulk/cancel-early-batch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: k, batch_id: batchId }),
+    });
+  }
+
   global.PayrollApi = {
     listOperators: listOperators,
     me: me,
     listModels: listModels,
     operatorHistory: operatorHistory,
     operatorPay: operatorPay,
+    assignOperatorBonus: assignOperatorBonus,
     modelHistory: modelHistory,
     modelPay: modelPay,
     updateModel: updateModel,
     listOperatorModelSettings: listOperatorModelSettings,
     updateOperatorModel: updateOperatorModel,
+    bulkSummary: bulkSummary,
+    bulkPay: bulkPay,
+    materializeCurrent: materializeCurrent,
+    materializeEarlyBatch: materializeEarlyBatch,
+    cancelEarlyBatch: cancelEarlyBatch,
   };
 })(window);

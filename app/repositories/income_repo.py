@@ -62,6 +62,18 @@ def list_expenses(where_sql: str, params: tuple):
     )
 
 
+def delete_expense(expense_id: str):
+    return pg_exec("DELETE FROM miniapp_expenses WHERE id=%s RETURNING id", (expense_id,))
+
+
+def get_expense(expense_id: str):
+    return pg_one(
+        """SELECT id, amount, expense_type, social_source, model_name, comment, occurred_at, created_at
+           FROM miniapp_expenses WHERE id=%s""",
+        (expense_id,),
+    )
+
+
 def create_expense(
     expense_id: str,
     amount: float,
@@ -161,13 +173,14 @@ def get_new_admin_notification_for_income(entry_id: str):
     )
 
 
-def insert_admin_income_notification(entry_id: str, operator_id: str, title: str, body: str, payload_json: str):
+def insert_admin_income_notification(entry_id: str, operator_id: str, title: str, body: str, payload_json: str, conn=None):
     return pg_exec(
         """INSERT INTO admin_notifications
            (type, related_entity_type, related_entity_id, operator_id,
             status, title, body, payload_json)
            VALUES ('payment_confirmation','income_entry',%s,%s,'new',%s,%s,%s::jsonb)""",
         (entry_id, operator_id, title, body, payload_json),
+        conn=conn,
     )
 
 
@@ -180,6 +193,7 @@ def insert_income_entry(
     meta_json: str,
     status: str,
     occurred_at_override,
+    conn=None,
 ):
     return pg_exec(
         """INSERT INTO income_entries
@@ -187,6 +201,7 @@ def insert_income_entry(
            VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, 'operator', COALESCE(%s, now()))
            RETURNING *""",
         (operator_id, model_id, entry_type, entry_subtype, amount, meta_json, status, occurred_at_override),
+        conn=conn,
     )
 
 

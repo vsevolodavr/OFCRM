@@ -7,6 +7,7 @@ const S = (window.MiniAppStore?.createLegacyState || ((initial) => initial))({
   page:"stats", statsOp:null, statsMode:"month",
   incStep:0, incMod:null, incType:null, incSub:null, incSp:null,
   shiftStart:null,
+  operatorRequisitesOpen:false,
   salHistOp:null,
   projTab:"shifts",
   projectPeopleTab:"operators",
@@ -47,6 +48,8 @@ const S = (window.MiniAppStore?.createLegacyState || ((initial) => initial))({
   operatorJournalCalMonth:(new Date()).getMonth(),
   operatorJournalCalYear:(new Date()).getFullYear(),
   operatorJournalModelFilter:"",
+  insightJournalActiveKey:"",
+  insightJournalSessions:{},
   operatorNotifications:[],
   opGoalTab:"team",
   opStatsPeriod:"month",
@@ -120,3 +123,5 @@ window.MiniAppDomainStore?.bind({
   people: { operators: OPS, dbOperators: DB_OPS, admins: ADMINS, models: MODELS },
   expenses: { items: function getExpensesState() { return EXPENSES; } },
 });
+
+window.S = S;

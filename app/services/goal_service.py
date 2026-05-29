@@ -88,6 +88,7 @@ def _build_agency_goal_progress(row: dict | None = None) -> dict:
         breakdown = {}
     return {
         "goal_amount": goal_amount,
+        "photo_url": str(row.get("photo_url") or ""),
         "total": total,
         "pct": pct,
         "standard_amount": float((breakdown or {}).get("standard_amount") or 0),
@@ -367,8 +368,13 @@ def upsert_agency_goal_payload(data: dict, user_id: str, ensure_agency_goal_row_
     if dt_to < dt_from:
         return {"ok": False, "error": "date_range_invalid"}, 400
     ensure_agency_goal_row_fn()
-    row = upsert_agency_goal_settings(goal_amount, date_from, date_to, user_id)
-    return {"ok": True, "agency_goal": row, "can_edit": True}, 200
+    existing = get_agency_goal_row() or {}
+    if "photo_url" in data:
+        photo_url = str(data.get("photo_url") or "").strip()[:400000]
+    else:
+        photo_url = str(existing.get("photo_url") or "")
+    row = upsert_agency_goal_settings(goal_amount, date_from, date_to, user_id, photo_url)
+    return {"ok": True, "agency_goal": _build_agency_goal_progress(row), "can_edit": True}, 200
 
 
 def fix_agency_goal_payload(user_id: str):
@@ -434,11 +440,13 @@ def ensure_agency_goal_row():
                goal_amount numeric(12,2) NOT NULL DEFAULT 0 CHECK (goal_amount >= 0),
                date_from date NOT NULL DEFAULT date_trunc('month', now())::date,
                date_to date NOT NULL DEFAULT (date_trunc('month', now()) + interval '1 month - 1 day')::date,
+               photo_url text NOT NULL DEFAULT '',
                updated_by_user_id uuid REFERENCES app_users(id) ON DELETE SET NULL,
                updated_at timestamptz NOT NULL DEFAULT now(),
                created_at timestamptz NOT NULL DEFAULT now()
            )"""
     )
+    pg_exec("ALTER TABLE miniapp_agency_goal_settings ADD COLUMN IF NOT EXISTS photo_url text NOT NULL DEFAULT ''")
     pg_exec(
         """INSERT INTO miniapp_agency_goal_settings (id, goal_amount, date_from, date_to)
            VALUES (

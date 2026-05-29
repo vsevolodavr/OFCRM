@@ -3,6 +3,9 @@
 import re
 
 from app.repositories import income_repo
+from app.services.access import resolve_scope
+from app.services.admin_permissions import get_admin_permissions
+from app.services.income_delete_service import can_delete_income
 
 
 def list_income_payload(is_admin: bool, operator_id: str | None, date_from: str, date_to: str):
@@ -77,3 +80,17 @@ def create_expense_payload(data: dict, expense_id: str, user_id: str):
         created_by_user_id=user_id,
     )
     return {"ok": True, "expense": row}, 200
+
+
+def delete_expense_payload(expense_id: str, actor_user: dict, operator_id: str | None = None):
+    scope = resolve_scope(actor_user, operator_id)
+    if not scope.is_admin:
+        return {"ok": False, "error": "forbidden"}, 403
+    settings = get_admin_permissions(scope.user_id)
+    if not can_delete_income(scope, settings):
+        return {"ok": False, "error": "forbidden"}, 403
+    row = income_repo.get_expense(expense_id)
+    if not row:
+        return {"ok": False, "error": "not_found"}, 404
+    income_repo.delete_expense(expense_id)
+    return {"ok": True, "expense_id": expense_id}, 200

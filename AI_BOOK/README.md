@@ -1,11 +1,16 @@
-# Agent Notes
+# AI Book
 
-Read order for any future AI agent:
+Main document for AI agents:
 
-1. `STATE.md` - current project/server layout.
-2. `RULES.md` - local working rules.
-3. `RECIPES.md` - short operational patterns.
-4. `TEAM_REFACTOR_PLAN.md` - staging/team architecture/refactor plan.
-5. `SESSION.md` in repo root - chronological work log.
+1. `AI_OPERATIONS_GUIDE.md` - universal project/server/architecture/workflow guide.
+2. `SESSION.md` in repo root - short live handoff context.
 
-Do not store real tokens or passwords here. Store bot usernames, DB names, service names and paths only.
+Scripts:
+- `AI_BOOK/scripts/*`
+- `AI_BOOK/scripts/staging_smoke.py` — общий staging smoke
+- `AI_BOOK/scripts/smoke_teams_payroll_goals.py` — smoke батча «команды / бонус / цели / доход без команды»
+- `AI_BOOK/scripts/run_smoke_teams_payroll_goals.sh` — обёртка запуска
+- `AI_BOOK/scripts/SMOKE_TEAMS_PAYROLL_GOALS.md` — что проверяется и зачем
+
+Security:
+- never store real tokens/passwords in docs.

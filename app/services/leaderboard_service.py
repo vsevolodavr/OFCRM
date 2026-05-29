@@ -1,22 +1,25 @@
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 from app.repositories import leaderboard_repo
 
 
 def _period_bounds(period: str):
-    today = date.today()
+    now = datetime.now(timezone.utc)
+    today = now.date()
     p = (period or "day").strip().lower()
-    if p == "day":
-        return p, today.isoformat(), today.isoformat()
+    if p in ("day", "24h", "sutki"):
+        start = now - timedelta(hours=24)
+        return "day", start.isoformat(), now.isoformat(), "timestamp"
     if p == "week":
         start = today - timedelta(days=today.weekday())
-        return p, start.isoformat(), today.isoformat()
+        return p, start.isoformat(), today.isoformat(), "date"
     if p == "month":
         start = today.replace(day=1)
-        return p, start.isoformat(), today.isoformat()
-    return "day", today.isoformat(), today.isoformat()
+        return p, start.isoformat(), today.isoformat(), "date"
+    start = now - timedelta(hours=24)
+    return "day", start.isoformat(), now.isoformat(), "timestamp"
 
 
 def _visible_team_ids(scope, scope_type: str, team_id: str | None):
@@ -33,24 +36,22 @@ def _visible_team_ids(scope, scope_type: str, team_id: str | None):
 
 
 def leaderboard_payload(scope, period: str, scope_type: str, team_id: str | None = None):
-    period_key, date_from, date_to = _period_bounds(period)
+    period_key, date_from, date_to, range_kind = _period_bounds(period)
     team_ids = _visible_team_ids(scope, scope_type, team_id)
     if scope_type == "team" and team_ids == []:
         return {"ok": False, "error": "forbidden"}, 403
-    rows = leaderboard_repo.period_income_rows(date_from, date_to, team_ids)
+    rows = leaderboard_repo.period_income_rows(date_from, date_to, team_ids, range_kind=range_kind)
     ranked = []
-    prev_amount = None
-    place = 0
     for idx, row in enumerate(rows, start=1):
         amount = float(row.get("amount_total") or 0)
-        if prev_amount is None or amount < prev_amount:
-            place = idx
-            prev_amount = amount
+        shifts_worked = int(row.get("shifts_worked") or 0)
+        amount_per_shift = round(amount / shifts_worked, 2) if shifts_worked > 0 else 0.0
         ranked.append(
             {
-                "rank": place,
+                "rank": idx,
                 "operator_id": str(row.get("operator_id") or ""),
                 "name": row.get("operator_name") or "Operator",
+                "telegram_id": int(row.get("telegram_id") or 0) or None,
                 "team_id": str(row.get("team_id")) if row.get("team_id") else None,
                 "team_name": row.get("team_name") or "",
                 "amount": round(amount, 2),
@@ -58,6 +59,8 @@ def leaderboard_payload(scope, period: str, scope_type: str, team_id: str | None
                 "alt_amount": round(float(row.get("alt_amount") or 0), 2),
                 "kpi_count": int(row.get("kpi_count") or 0),
                 "best_check": round(float(row.get("best_check") or 0), 2),
+                "shifts_worked": shifts_worked,
+                "amount_per_shift": amount_per_shift,
             }
         )
     top3_cutoff = ranked[2]["amount"] if len(ranked) >= 3 else 0.0

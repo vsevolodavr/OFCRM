@@ -114,7 +114,7 @@ vals = {
     "DB_PATH": os.environ["TARGET_DIR"] + "/of_bot.db",
     "DATABASE_URL": os.environ["CLONE_DB_URL"],
     "PADDLE_OCR_PYTHON": os.environ["TARGET_DIR"] + "/ocr_venv/bin/python",
-    "PADDLE_OCR_RUNNER": os.environ["TARGET_DIR"] + "/scripts/ocr_paddle_runner.py",
+    "PADDLE_OCR_RUNNER": os.environ["TARGET_DIR"] + "/AI_BOOK/scripts/ocr_paddle_runner.py",
     "PADDLE_OCR_URL": "http://127.0.0.1:5017/ocr",
 }
 lines = p.read_text().splitlines()
@@ -197,7 +197,7 @@ systemctl reload caddy
 
 echo "== migrations and start =="
 systemctl daemon-reload
-"${TARGET_DIR}/venv/bin/python" "${TARGET_DIR}/scripts/run_miniapp_migrations.py"
+"${TARGET_DIR}/venv/bin/python" "${TARGET_DIR}/AI_BOOK/scripts/run_miniapp_migrations.py"
 "${TARGET_DIR}/venv/bin/python" -m py_compile \
   "${TARGET_DIR}/main_web.py" \
   "${TARGET_DIR}/main_bot.py" \

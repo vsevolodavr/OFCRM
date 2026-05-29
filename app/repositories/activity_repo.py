@@ -3,12 +3,19 @@ from __future__ import annotations
 from app.db.pg import pg_exec, pg_fetch, pg_one
 
 
-def list_feed(limit: int = 50, team_ids: list[str] | None = None):
+def list_feed(limit: int = 50, team_ids: list[str] | None = None, since=None):
     params: list = [max(1, min(int(limit or 50), 200))]
-    where = ""
+    clauses = []
     if team_ids is not None:
-        where = "WHERE (ae.team_id = ANY(%s::uuid[]) OR ae.team_id IS NULL)"
-        params = [[str(x) for x in team_ids], params[0]]
+        clauses.append("(ae.team_id = ANY(%s::uuid[]) OR ae.team_id IS NULL)")
+        params = [[str(x) for x in team_ids], *params]
+    if since:
+        clauses.append("ae.created_at >= %s::timestamptz")
+        if team_ids is not None:
+            params.insert(1, since)
+        else:
+            params.insert(0, since)
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     return pg_fetch(
         f"""SELECT ae.id, ae.event_type, ae.team_id, ae.operator_id, ae.income_entry_id,
                   ae.amount, ae.kpi_count, ae.payload_json, ae.created_at,

@@ -94,6 +94,10 @@ function canManageAdmins(){
   return hasAdminCapability("can_manage_admins");
 }
 
+function isCurrentOwner(){
+  return S.scopeRole === "owner" || !!(S.scope && S.scope.is_owner);
+}
+
 function canManagePayroll(){
   return hasAdminCapability("can_manage_payroll");
 }
@@ -118,9 +122,207 @@ function pickTeamMetric(...values){
   for(const value of values){
     if(value === null || value === undefined || value === "") continue;
     const num = Number(value);
+    if(!Number.isFinite(num)) continue;
+    if(num > 0) return num;
+  }
+  for(const value of values){
+    if(value === null || value === undefined || value === "") continue;
+    const num = Number(value);
     if(Number.isFinite(num)) return num;
   }
   return 0;
+}
+
+function getOperatorTeamMember(op){
+  if(!op) return null;
+  const teams = (S.teamDashboard && Array.isArray(S.teamDashboard.teams)) ? S.teamDashboard.teams : [];
+  for(const team of teams){
+    const member = (team.members || []).find(m=>
+      String(m.operator_id || "") === String(op._uuid || "") ||
+      String(m.telegram_id || "") === String(op.tg || "")
+    );
+    if(member) return { team, member };
+  }
+  return null;
+}
+
+function operatorHasTeam(op){
+  if(S.teamDashboard && S.teamDashboard.has_team === true) return true;
+  if(S.teamDashboard && S.teamDashboard.has_team === false) return false;
+  return !!getOperatorTeamMember(op);
+}
+
+function memberKpiTargets(member){
+  return (member && member.kpi_targets_by_subtype) ? member.kpi_targets_by_subtype : {};
+}
+
+function memberHasAssignedKpi(member){
+  const targets = memberKpiTargets(member);
+  return Object.values(targets).some(v => Number(v) > 0);
+}
+
+function countKpiTotalsFromTargets(targets){
+  let done = 0;
+  let target = 0;
+  Object.entries(targets || {}).forEach(([name, tgt]) => {
+    const t = parseInt(tgt || 0, 10) || 0;
+    if(t <= 0) return;
+    target += t;
+  });
+  return { done, target };
+}
+
+function buildKpiRowsForMember(member, op, goalInfo){
+  const targets = memberKpiTargets(member);
+  if(!memberHasAssignedKpi(member)) return { hasGoal: false, rows: [], totalDone: 0, totalTarget: 0 };
+  const counts = new Map();
+  if(op && goalInfo){
+    getApprovedEntriesByRange(goalInfo.from, goalInfo.to, { opTg: op.tg })
+      .filter(e => (e.typeId || "") === "kpi")
+      .forEach(e => {
+        const key = (e.subtype || "Без подтипа").trim();
+        counts.set(key, (counts.get(key) || 0) + 1);
+      });
+  }
+  const rows = Object.entries(targets)
+    .map(([name, tgt]) => {
+      const target = parseInt(tgt || 0, 10) || 0;
+      if(target <= 0) return null;
+      const count = counts.get(name) || 0;
+      return { name, count, target };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.target - a.target || b.count - a.count || a.name.localeCompare(b.name, "ru"));
+  const totalDone = rows.reduce((s, x) => s + x.count, 0);
+  const totalTarget = rows.reduce((s, x) => s + x.target, 0);
+  return { hasGoal: totalTarget > 0, rows, totalDone, totalTarget };
+}
+
+const _goalPeriodChartInst = {};
+function drawGoalPeriodBarChart(canvasId, dailySeries, earned){
+  const cc = document.getElementById(canvasId);
+  if(!cc || typeof Chart === "undefined") return null;
+  if(_goalPeriodChartInst[canvasId]){
+    _goalPeriodChartInst[canvasId].destroy();
+    delete _goalPeriodChartInst[canvasId];
+  }
+  const labels = dailySeries?.labels || [];
+  const totals = dailySeries?.totals || [];
+  const totalEarned = Number(earned || totals.reduce((s, v) => s + Number(v || 0), 0) || 0);
+  const avgVal = Math.round(totalEarned / Math.max(labels.length, 1));
+  _goalPeriodChartInst[canvasId] = new Chart(cc, {
+    type: "bar",
+    data: {
+      labels,
+      datasets: [
+        { label: "Факт", data: totals, backgroundColor: "rgba(251,146,60,.55)", borderColor: "#fb923c", borderWidth: 1, borderRadius: 3 },
+        { label: "Среднее", data: labels.map(() => avgVal), type: "line", borderColor: "rgba(255,255,255,.25)", borderDash: [4, 3], borderWidth: 1.5, fill: false, pointRadius: 0 },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: { duration: 300 },
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { grid: { display: false }, ticks: { color: "rgba(255,255,255,.25)", font: { size: 9 }, maxTicksLimit: 10 } },
+        y: { grid: { color: "rgba(255,255,255,.04)" }, ticks: { color: "rgba(255,255,255,.25)", font: { size: 9 }, callback: v => "$" + v } },
+      },
+    },
+  });
+  return _goalPeriodChartInst[canvasId];
+}
+
+const TEAM_PHOTO_MAX_DATA_URL_LEN = 390000;
+const TEAM_PHOTO_MAX_EDGE_PX = 512;
+
+async function loadImageFromFile(file){
+  if(typeof createImageBitmap === "function"){
+    try{
+      return await createImageBitmap(file);
+    }catch(_e){}
+  }
+  return new Promise((resolve, reject)=>{
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = ()=>{ URL.revokeObjectURL(url); resolve(img); };
+    img.onerror = ()=>{ URL.revokeObjectURL(url); reject(new Error("load_failed")); };
+    img.src = url;
+  });
+}
+
+async function compressImageFileToDataUrl(file, opts = {}){
+  const maxDataUrlLen = Number(opts.maxDataUrlLen || TEAM_PHOTO_MAX_DATA_URL_LEN);
+  const maxEdge = Number(opts.maxEdge || TEAM_PHOTO_MAX_EDGE_PX);
+  const minEdge = Number(opts.minEdge || 96);
+  const minQuality = Number(opts.minQuality || 0.42);
+  if(!file || !String(file.type || "").startsWith("image/")) throw new Error("not_image");
+
+  const source = await loadImageFromFile(file);
+  const srcW = Number(source.width || source.naturalWidth || 0);
+  const srcH = Number(source.height || source.naturalHeight || 0);
+  if(!srcW || !srcH){
+    if(source.close) source.close();
+    throw new Error("invalid_image");
+  }
+
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d", { alpha: false });
+  if(!ctx){
+    if(source.close) source.close();
+    throw new Error("no_canvas");
+  }
+
+  const paint = (edgePx)=>{
+    const scale = Math.min(1, edgePx / Math.max(srcW, srcH));
+    const w = Math.max(1, Math.round(srcW * scale));
+    const h = Math.max(1, Math.round(srcH * scale));
+    canvas.width = w;
+    canvas.height = h;
+    ctx.fillStyle = "#0d1528";
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(source, 0, 0, w, h);
+  };
+
+  try{
+    let edge = maxEdge;
+    while(edge >= minEdge){
+      paint(edge);
+      let quality = 0.92;
+      while(quality >= minQuality){
+        const dataUrl = canvas.toDataURL("image/jpeg", quality);
+        if(dataUrl.length <= maxDataUrlLen) return dataUrl;
+        quality -= 0.07;
+      }
+      edge = Math.round(edge * 0.82);
+    }
+    paint(minEdge);
+    const fallback = canvas.toDataURL("image/jpeg", minQuality);
+    if(fallback.length <= maxDataUrlLen) return fallback;
+    throw new Error("too_large");
+  }finally{
+    if(source.close) source.close();
+  }
+}
+
+function buildTeamGoalPeriodDailySeries(team){
+  const goalInfo = getGoalPeriodInfoFromDates(team?.goal?.date_from, team?.goal?.date_to);
+  const tgSet = new Set((team?.members || []).map(m => Number(m.telegram_id || m.tg || 0)).filter(Boolean));
+  const entries = getApprovedEntriesByRange(goalInfo.from, goalInfo.to).filter(e => tgSet.has(Number(e.tg)));
+  const rows = buildDailyRowsFromEntries(entries, goalInfo.from, goalInfo.to);
+  return {
+    labels: rows.map(row => row.date.getDate()),
+    totals: rows.map(row => Math.round(Number(row.value || 0))),
+  };
+}
+
+function buildOperatorGoalPeriodDailySeries(op, goalInfo){
+  const entries = getApprovedEntriesByRange(goalInfo.from, goalInfo.to, { opTg: op.tg });
+  const rows = buildDailyRowsFromEntries(entries, goalInfo.from, goalInfo.to);
+  return {
+    labels: rows.map(row => row.date.getDate()),
+    totals: rows.map(row => Math.round(Number(row.value || 0))),
+  };
 }
 
 function syncTeamOperatorTargets(rows){
@@ -158,10 +360,10 @@ function getTeamOperatorTarget(op){
       break;
     }
   }
-  if(byId || byTg){
+  if(byDashboard || byId || byTg){
     return {
-      targetAmount:pickTeamMetric(byId?.targetAmount, byTg?.target_amount, byTg?.targetAmount, byDashboard?.targetAmount, op.goal),
-      total:pickTeamMetric(byId?.total, byTg?.total, byDashboard?.total),
+      targetAmount:pickTeamMetric(byDashboard?.targetAmount, byId?.targetAmount, byTg?.target_amount, byTg?.targetAmount, op.goal),
+      total:pickTeamMetric(byDashboard?.total, byId?.total, byTg?.total),
       shiftDaysTotal:pickTeamMetric(byId?.shiftDaysTotal, byTg?.shift_days_total),
       shiftDaysLeft:pickTeamMetric(byId?.shiftDaysLeft, byTg?.shift_days_left),
       shiftDaysWorked:pickTeamMetric(byId?.shiftDaysWorked, byTg?.shift_days_worked),
@@ -182,6 +384,10 @@ function humanizeApiError(err, msg){
   if(err==="operator_conflict_admin_exists") return "Этот ID уже назначен администратором. Сначала удалите его из админов.";
   if(err==="cannot_delete_self") return "Нельзя удалить самого себя из админов.";
   if(err==="cannot_delete_super_admin") return "Нельзя удалить супер-админа.";
+  if(err==="forbidden_owner_admin") return "Тимлиды не могут изменять owner.";
+  if(err==="forbidden") return "Недостаточно прав";
+  if(err==="not_found") return "Запись не найдена";
+  if(err==="entry_not_found") return "Запись не найдена";
   if(msg) return msg;
   return err || "неизвестная ошибка";
 }
@@ -236,8 +442,14 @@ function recalcOperator(op){
 }
 
 function recalcAllData(){
-  OPS.forEach(recalcOperator);
-  DB_OPS.forEach(recalcOperator);
+  OPS.forEach(op=>{
+    recalcOperator(op);
+    syncOperatorAlltimeFromHistory(op);
+  });
+  DB_OPS.forEach(op=>{
+    recalcOperator(op);
+    syncOperatorAlltimeFromHistory(op);
+  });
 }
 
 function buildPersistableState(){
@@ -365,6 +577,7 @@ async function loadStateFromBackend(){
   await loadShifts();
   await loadShiftSession();
   await loadPaymentRequisites(S.isAdmin);
+  if(typeof loadKpiSubtypes === "function") await loadKpiSubtypes(S.isAdmin);
   await loadIncomeHistory();
   recalcTeamStats();
   if(S.isAdmin) await loadExpenses();
@@ -375,10 +588,12 @@ async function loadStateFromBackend(){
 }
 
 function toIncomeTypeLabel(t){
-  if(t==="standard") return "Оплата";
+  if(t==="split") return "Разделение";
+  if(typeof incomeEntryTypeLabel === "function" && ["standard","alt","kpi"].includes(String(t||""))) return incomeEntryTypeLabel(t);
+  if(t==="standard") return "OnlyFans";
   if(t==="kpi") return "KPI";
-  if(t==="alt") return "На реквизиты";
-  return t || "Оплата";
+  if(t==="alt") return "Crypto";
+  return t || "OnlyFans";
 }
 function toIncomeStatusLabel(s){
   if(s==="pending_admin") return "на подтверждении";
@@ -390,9 +605,10 @@ function toIncomeStatusLabel(s){
 }
 
 const INCOME_TYPE_META = {
-  standard: { label:"Стандарт", color:"#2563eb", icon:"💵" },
+  standard: { label:"OnlyFans", color:"#2563eb", icon:"💵" },
+  split:    { label:"Разделение", color:"#38bdf8", icon:"➗" },
   kpi:      { label:"KPI",      color:"#8b5cf6", icon:"🏆" },
-  alt:      { label:"Реквизиты",color:"#f59e0b", icon:"💳" },
+  alt:      { label:"Crypto",   color:"#f59e0b", icon:"💳" },
 };
 const MODEL_COLOR_POOL = ["#ec4899","#8b5cf6","#06b6d4","#f59e0b","#10b981","#2563eb","#fb7185","#22c55e","#0ea5e9","#a78bfa"];
 
@@ -548,9 +764,110 @@ function buildTypeBreakdown(entries, totalFallback=0){
     pct: total > 0 ? Math.round((x.amount / total) * 100) : 0,
   }));
   if(!out.length && totalFallback > 0){
-    out = [{ id:"standard", name:"Стандарт", color:"#2563eb", icon:"💵", amount:totalFallback, count:0, pct:100 }];
+    out = [{ id:"standard", name:"OnlyFans", color:"#2563eb", icon:"💵", amount:totalFallback, count:0, pct:100 }];
   }
   return out;
+}
+
+function operatorPeriodBreakdown(pay, op){
+  const p = pay || {};
+  const o = op || {};
+  let periodStandard = Number(p.period_standard_earned ?? 0);
+  let periodAlt = Number(p.period_alt_earned ?? 0);
+  let periodKpi = Number(p.period_kpi_count ?? 0);
+  const revenue = Number(p.revenue_amount ?? 0);
+  if(revenue > 0 && periodStandard + periodAlt === 0 && periodKpi === 0){
+    const fb = payoutPeriodIncomeBreakdown(
+      o._uuid || p.operator_id,
+      p.period_from,
+      p.period_to
+    );
+    periodStandard = fb.standard;
+    periodAlt = fb.alt;
+    periodKpi = fb.kpi;
+  }
+  return { periodStandard, periodAlt, periodKpi };
+}
+
+function payrollPeriodBreakdownLabel(pay, op){
+  const { periodStandard, periodAlt, periodKpi } = operatorPeriodBreakdown(pay, op);
+  return `За период: станд. ${fmtA(periodStandard)} · рекв. ${fmtA(periodAlt)} · KPI ${periodKpi}`;
+}
+
+function payrollPeriodBreakdownMetricHtml(pay, op){
+  return `<span class="salary-metric-breakdown" title="Внесено за текущий payroll-период по типам">${payrollPeriodBreakdownLabel(pay, op)}</span>`;
+}
+
+function syncOperatorAlltimeFromHistory(op){
+  if(!op || !Array.isArray(INCOME_HISTORY)) return;
+  const uuid = String(op._uuid || "");
+  if(!uuid) return;
+  let standard = 0, alt = 0, kpi = 0;
+  INCOME_HISTORY.forEach(h=>{
+    if(String(h.operatorId || "") !== uuid) return;
+    if((h.status || "") !== "approved") return;
+    const t = (h.typeId || "").trim();
+    if(t === "kpi"){ kpi += 1; return; }
+    const amt = Math.max(0, Number(h.amt || 0));
+    if(t === "alt") alt += amt;
+    else standard += amt;
+  });
+  const fromHistory = standard + alt;
+  const apiTotal = Number(op.alltime_earned || 0);
+  if(fromHistory > 0){
+    op.alltime_earned = Math.max(apiTotal, fromHistory);
+    if(standard + alt > 0 || kpi > 0){
+      op.standard_earned = standard;
+      op.alt_earned = alt;
+      op.kpi_count = kpi;
+    }
+  }
+}
+
+function operatorIncomeDetailHtml(op, opts={}){
+  const alltime = Number(op.alltime_earned || 0);
+  const standard = Number(op.standard_earned || 0);
+  const alt = Number(op.alt_earned || 0);
+  const kpi = Number(op.kpi_count || 0);
+  const compact = !!opts.compact;
+  if(compact){
+    return `<div style="font-size:10px;color:var(--hint);line-height:1.45;margin-top:4px">
+      Всего ${fmtA(alltime)} · станд. ${fmtA(standard)} · рекв. ${fmtA(alt)} · KPI ${kpi}
+    </div>`;
+  }
+  return `<div style="margin-top:4px">
+    <div style="font-size:22px;font-weight:800;color:var(--green);margin-bottom:8px">${fmtA(alltime)}</div>
+    <div style="background:rgba(255,255,255,.04);border-radius:10px;padding:10px;font-size:11px;line-height:1.5">
+      <div>OnlyFans: <b style="color:var(--text)">${fmtA(standard)}</b></div>
+      <div>Crypto: <b style="color:var(--text)">${fmtA(alt)}</b></div>
+      <div>KPI: <b style="color:var(--text)">${kpi}</b></div>
+    </div>
+  </div>`;
+}
+
+function modelIncomeDetailHtml(m){
+  return `<div style="margin-top:8px;background:rgba(255,255,255,.04);border-radius:10px;padding:10px;font-size:11px;line-height:1.5">
+    <div>Всего: <b style="color:var(--green)">${fmtA(m.alltime_earned||0)}</b></div>
+    <div>OnlyFans: <b>${fmtA(m.standard_earned||0)}</b> · Crypto: <b>${fmtA(m.alt_earned||0)}</b> · KPI: <b>${m.kpi_count||0}</b></div>
+  </div>`;
+}
+
+function payoutPeriodIncomeBreakdown(operatorUuid, periodFrom, periodTo){
+  const from = periodFrom ? new Date(periodFrom) : null;
+  const to = periodTo ? new Date(periodTo) : null;
+  let standard = 0, alt = 0, kpi = 0;
+  (INCOME_HISTORY||[]).forEach(h=>{
+    if(String(h.operatorId||"")!==String(operatorUuid||"")) return;
+    if((h.status||"")!=="approved") return;
+    const d = _entryDate(h);
+    if(from && d && d < from) return;
+    if(to && d && d > to) return;
+    const t = (h.typeId||"").trim();
+    if(t==="kpi"){ kpi += 1; return; }
+    const amt = Math.max(0, Number(h.amt||0));
+    if(t==="alt") alt += amt; else standard += amt;
+  });
+  return { standard, alt, kpi };
 }
 
 function buildModelBreakdown(entries, totalFallback=0){
@@ -591,7 +908,7 @@ function rebuildAdminRealtimeFromIncome(){
       const t = (h.typeId || "").trim();
       const st = (h.status || "").trim();
       if(st !== "approved") return false;
-      if(t === "standard" || t === "kpi" || t === "alt") return true;
+      if(t === "standard" || t === "kpi" || t === "alt" || t === "split") return true;
       return false;
     })
     .slice()
@@ -640,15 +957,19 @@ async function loadIncomeHistory(){
         ? created.toLocaleTimeString("ru-RU", {hour:"2-digit", minute:"2-digit"})
         : "сейчас";
       const meta = e.meta_json || {};
+      const splitMeta = meta.split || null;
       const proof = meta.proof || {};
       const metaLabel = meta.note || (meta.requisite?.title || meta.requisite?.network || "") || (proof.screen_token ? "есть скрин" : "");
+      const entryTypeId = splitMeta ? "split" : (e.entry_type || "");
       INCOME_HISTORY.push({
         _uuid: e.id,
         operatorId: e.operator_id || "",
         operatorName: op?.name || e.operator_name || "",
         model: e.model_name || "—",
-        type: toIncomeTypeLabel(e.entry_type),
-        typeId: e.entry_type || "",
+        type: toIncomeTypeLabel(entryTypeId),
+        typeId: entryTypeId,
+        splitWithName: splitMeta?.with_operator_name || "",
+        splitTotalAmount: splitMeta?.total_amount != null ? Number(splitMeta.total_amount) : null,
         subtype: e.entry_subtype || "",
         subtypeId: e.entry_subtype || "",
         subtypeIcon: "",
@@ -938,14 +1259,18 @@ async function loadExpenses(){
 function mapAdminNotificationRow(n){
   const p = n.payload_json || {};
   const isShift = p.kind === "shift_request" || n.related_entity_type === "shift_submission";
-  const isKpiInfo = p.kind === "kpi_info" || p.type === "kpi";
+  const isKpiInfo = p.kind === "kpi_info" || (p.type === "kpi" && p.require_action === false);
   const isLateIncome = !!p.late_income || p.kind === "late_income_info";
   let kind;
   if(isShift) kind = "shift";
   else if(isKpiInfo) kind = "kpi_info";
   else if(p.cancel || p.kind === "cancel_history") kind = "cancel";
+  else if(p.kind === "split_income_review" || p.kind === "split_income_record" || p.kind === "split_history") kind = "split";
   else if(isLateIncome) kind = "late_income";
   else kind = "payment";
+  const splitAmt = kind === "split"
+    ? parseFloat(p.half_amount || p.halfAmount || p.amount || 0)
+    : parseFloat(p.amount || 0);
   return {
     _uuid: n.id,
     kind,
@@ -955,7 +1280,8 @@ function mapAdminNotificationRow(n){
     type: toIncomeTypeLabel(p.type || "standard"),
     typeId: p.type || "",
     subtype: p.subtype || "",
-    amt: parseFloat(p.amount || 0),
+    amt: splitAmt,
+    halfAmount: parseFloat(p.half_amount || p.halfAmount || 0) || null,
     hasScreen: !!p.screen_token,
     screenToken: p.screen_token || "",
     operatorTgId: p.operator_tg_id || 0,
@@ -964,6 +1290,8 @@ function mapAdminNotificationRow(n){
     operatorUsername: p.operator_username || "",
     createdAt: n.created_at || "",
     resolvedAt: n.resolved_at || "",
+    resolvedByName: p.resolved_by_name || "",
+    resolvedByUserId: p.resolved_by_user_id || "",
     comment: p.comment || "",
     note: p.note || "",
     requisite: p.requisite || null,
@@ -988,6 +1316,9 @@ function mapAdminNotificationRow(n){
     body: n.body || "",
     title: n.title || "",
     isShift,
+    entryId: p.entry_id || (n.related_entity_type === "income_entry" ? n.related_entity_id : "") || "",
+    kindRaw: p.kind || "",
+    splitWithName: p.split_with_name || "",
   };
 }
 
@@ -1005,6 +1336,7 @@ async function loadAdminNotifications(){
     const notifRows = (d.notifications || []);
     const adminCanApprove = d.can_approve !== false;
     S.adminCanApprove = adminCanApprove;
+    S.adminCanDeleteIncome = d.can_delete_income === true;
     S.adminPaymentApprovals = notifRows.map(n=>{
       const row = mapAdminNotificationRow(n);
       row.requireAction = (n.payload_json || {}).require_action !== false && adminCanApprove;

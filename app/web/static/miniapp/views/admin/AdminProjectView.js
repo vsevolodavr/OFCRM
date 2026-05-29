@@ -254,15 +254,19 @@ function renderProject(){
     const adminsSection = peopleTab==="admins" ? `<div style="margin:4px 0 8px;font-size:11px;font-weight:700;color:var(--hint);text-transform:uppercase;letter-spacing:.5px">Тимлиды</div>
       ${(ADMINS.length ? ADMINS : []).map(a=>{
         const usernameLine = a.username ? `@${a.username}` : "username не задан";
+        const isOwner = a.is_owner === true;
+        const canEditThisAdmin = isCurrentOwner() || !isOwner;
         const notifyOn = a.notifications_enabled !== false;
         const approveOn = a.can_approve !== false;
         const manageAdminsOn = a.can_manage_admins !== false;
         const managePayrollOn = a.can_manage_payroll !== false;
         const viewOtherTeamsOn = a.can_view_other_teams !== false;
         const viewAnalyticsOn = a.can_view_analytics !== false;
+        const deleteIncomeOn = a.can_delete_income === true;
         const accessLines = [
           `Уведомления: ${notifyOn ? "включены" : "выключены"}`,
           `Апрув оплат: ${approveOn ? "включен" : "выключен"}`,
+          `Удаление доходов: ${deleteIncomeOn ? "включено" : "выключено"}`,
           `Управление тимлидами: ${manageAdminsOn ? "включено" : "выключено"}`,
           `Зарплаты: ${managePayrollOn ? "включены" : "выключены"}`,
           `Просмотр чужих команд: ${viewOtherTeamsOn ? "включен" : "выключен"}`,
@@ -272,21 +276,22 @@ function renderProject(){
           <div style="display:flex;align-items:center;gap:8px;margin-bottom:7px;min-height:36px">
             ${adminAva(a,34)}
             <div style="flex:1;min-width:0">
-              <div style="font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${a.name || "Тимлид"}</div>
+              <div style="font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${a.name || (isOwner ? "Owner" : "Тимлид")}${isOwner ? `<span style="margin-left:6px;font-size:9px;font-weight:900;color:#4ade80;background:rgba(34,197,94,.14);border:1px solid rgba(34,197,94,.35);padding:2px 6px;border-radius:999px;vertical-align:middle">OWNER</span>` : ""}</div>
               <div style="font-size:10px;color:var(--blue)">${usernameLine}</div>
               <div style="font-size:10px;color:var(--hint);margin-top:1px">ID: ${a.tg || "?"}</div>
             </div>
-            <button class="pbtn ${notifyOn?"green":"red"}" onclick="toggleAdminSetting('${a._uuid}','notifications_enabled',${notifyOn?0:1})" title="Уведомления">🔔</button>
+            ${canEditThisAdmin ? `<button class="pbtn ${notifyOn?"green":"red"}" onclick="toggleAdminSetting('${a._uuid}','notifications_enabled',${notifyOn?0:1})" title="Уведомления">🔔</button>
             <button class="pbtn ${approveOn?"green":"red"}" onclick="toggleAdminSetting('${a._uuid}','can_approve',${approveOn?0:1})" title="Апрув оплат">✓</button>
             <button class="pbtn ${manageAdminsOn?"green":"red"}" onclick="toggleAdminSetting('${a._uuid}','can_manage_admins',${manageAdminsOn?0:1})" title="Управление тимлидами">TL</button>
             <button class="pbtn ${managePayrollOn?"green":"red"}" onclick="toggleAdminSetting('${a._uuid}','can_manage_payroll',${managePayrollOn?0:1})" title="Доступ к зарплатам">₽</button>
             <button class="pbtn ${viewOtherTeamsOn?"green":"red"}" onclick="toggleAdminSetting('${a._uuid}','can_view_other_teams',${viewOtherTeamsOn?0:1})" title="Просмотр чужих команд">👁</button>
             <button class="pbtn ${viewAnalyticsOn?"green":"red"}" onclick="toggleAdminSetting('${a._uuid}','can_view_analytics',${viewAnalyticsOn?0:1})" title="Доступ к аналитике">📈</button>
-            <button class="pbtn red" onclick="showRemoveAdminSheet('${a._uuid}','${(a.name||'Тимлид').replace(/'/g,'&#39;')}')" title="Убрать тимлида">✕</button>
+            <button class="pbtn ${deleteIncomeOn?"green":"red"}" onclick="toggleAdminSetting('${a._uuid}','can_delete_income',${deleteIncomeOn?0:1})" title="Удаление доходов">🗑</button>
+            <button class="pbtn red" onclick="showRemoveAdminSheet('${a._uuid}','${(a.name||'Тимлид').replace(/'/g,'&#39;')}')" title="Убрать тимлида">✕</button>` : ""}
           </div>
           <div style="background:rgba(255,255,255,.05);border-radius:9px;padding:9px 10px;margin-bottom:7px">
             <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px">Роль</div>
-            <div style="font-size:11px;font-weight:700;color:var(--text);margin-bottom:6px">teamlead</div>
+            <div style="font-size:11px;font-weight:700;color:var(--text);margin-bottom:6px">${isOwner ? "owner" : "teamlead"}</div>
             ${accessLines}
           </div>
           <button onclick="showAdminProfileSheet('${a._uuid}')" style="width:100%;height:32px;background:rgba(37,99,235,.12);border:1.5px solid rgba(37,99,235,.3);color:var(--blue);border-radius:9px;padding:6px;font-size:11px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px">
@@ -380,16 +385,15 @@ function openDeletedOperatorJournal(operatorId){
 }
 
 async function showDeletedOperatorsSheet(){
-  showSheet(`<div class="journal-shell">
+  openJournalSubpage("deleted-operators", () => `<div class="journal-shell">
     <div class="journal-header">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
         <div style="font-size:14px;font-weight:900">Удаленные операторы</div>
-        <button onclick="closeSheet()" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--hint);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">Закрыть</button>
       </div>
       <div style="font-size:11px;color:var(--hint)">Деактивированные операторы остаются в доходах, командах и выплатах.</div>
     </div>
     <div class="journal-list" id="deleted-operators-list"><div style="font-size:12px;color:var(--hint);padding:12px 4px">Загрузка...</div></div>
-  </div>`, { fullscreen:true });
+  </div>`);
   try{
     const items = await loadDeletedOperators();
     const html = items.length ? items.map(op=>{
@@ -458,11 +462,10 @@ async function showDeletedOperatorPayHistory(operatorId){
     }).join("")
     : `<div class="empty"><div class="empty-icon">₽</div><div>Выплат еще не было</div></div>`;
   const pendingTotal=payouts.filter(p=>(p.status||"pending")==="pending").reduce((s,p)=>s+Number(p.total_amount||0),0);
-  showSheet(`<div class="journal-shell">
+  openJournalSubpage(`deleted-pay-${operatorId}`, () => `<div class="journal-shell">
     <div class="journal-header">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
         <div style="font-size:14px;font-weight:900">К выплатам — ${escapeHtml(op.name)}</div>
-        <button onclick="closeSheet()" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--hint);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">Закрыть</button>
       </div>
       <div style="display:flex;gap:6px;margin-bottom:8px">
         ${[["pending","Ожидает"],["paid","Выплачено"],["all","Все"]].map(([id,label])=>`<button onclick="S.payoutFilter='${id}';showDeletedOperatorPayHistory('${op._uuid}')" style="flex:1;background:${filter===id?"rgba(245,158,11,.18)":"rgba(255,255,255,.05)"};border:1px solid ${filter===id?"rgba(245,158,11,.38)":"rgba(255,255,255,.09)"};color:${filter===id?"var(--orange)":"var(--text)"};font-size:11px;font-weight:800;padding:8px;border-radius:10px;cursor:pointer">${label}</button>`).join("")}
@@ -473,7 +476,7 @@ async function showDeletedOperatorPayHistory(operatorId){
       </div>
     </div>
     <div class="journal-list">${visible.length?rows:`<div class="empty"><div class="empty-icon">₽</div><div>По фильтру записей нет</div></div>`}</div>
-  </div>`, { fullscreen:true });
+  </div>`, { replace: false });
 }
 
 function markDeletedOperatorPaid(operatorId, payoutId=""){
@@ -626,6 +629,8 @@ async function confirmAddAdmin(){
 
 function showRemoveAdminSheet(adminId, adminName){
   if(!canManageAdmins()){ toast("No access"); return; }
+  const a = ADMINS.find(x => String(x._uuid) === String(adminId));
+  if(a && a.is_owner === true && !isCurrentOwner()){ toast("Тимлиды не могут изменять owner"); return; }
   showSheet(`<h3>Убрать тимлида?</h3>
     <div style="text-align:center;padding:14px 0 18px">
       <div style="font-size:34px;margin-bottom:8px">⚠️</div>
@@ -652,6 +657,8 @@ async function confirmRemoveAdmin(adminId){
 function showAdminProfileSheet(adminId){
   const a = ADMINS.find(x => String(x._uuid) === String(adminId));
   if(!a) return;
+  const isOwner = a.is_owner === true;
+  const canEditThisAdmin = isCurrentOwner() || !isOwner;
   const dispName = (a.name || "").trim() || "Тимлид";
   const uname = (a.username || "").replace(/^@/, "");
   showSheet(`
@@ -695,15 +702,15 @@ function showAdminProfileSheet(adminId){
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px">
       <div style="background:rgba(37,99,235,.08);border-radius:12px;padding:12px">
         <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">РОЛЬ</div>
-        <div style="font-size:13px;font-weight:700">teamlead</div>
+        <div style="font-size:13px;font-weight:700">${isOwner ? "owner" : "teamlead"}</div>
       </div>
       <div style="background:rgba(74,222,128,.06);border-radius:12px;padding:12px">
         <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">СТАТУС</div>
         <div style="font-size:13px;font-weight:700;color:${(a.status||'active')==='active'?'var(--green)':'var(--hint)'}">${a.status||'active'}</div>
       </div>
     </div>
-    <button class="sheetbtn" onclick="closeSheet();showEditAdminSheet('${a._uuid}')" style="background:rgba(37,99,235,.15);border:1px solid rgba(37,99,235,.3);color:var(--blue)">Редактировать</button>
-    <button class="sheetbtn" onclick="closeSheet();showRemoveAdminSheet('${a._uuid}','${(dispName||'Тимлид').replace(/'/g,'&#39;')}')" style="background:rgba(248,113,113,.1);border:1px solid rgba(248,113,113,.3);color:var(--red)">Убрать из тимлидов</button>
+    ${canEditThisAdmin ? `<button class="sheetbtn" onclick="closeSheet();showEditAdminSheet('${a._uuid}')" style="background:rgba(37,99,235,.15);border:1px solid rgba(37,99,235,.3);color:var(--blue)">Редактировать</button>
+    <button class="sheetbtn" onclick="closeSheet();showRemoveAdminSheet('${a._uuid}','${(dispName||'Тимлид').replace(/'/g,'&#39;')}')" style="background:rgba(248,113,113,.1);border:1px solid rgba(248,113,113,.3);color:var(--red)">Убрать из тимлидов</button>` : ""}
     <button class="sheetbtn cancel" onclick="closeSheet()">Закрыть</button>
   `);
 }
@@ -712,6 +719,7 @@ function showEditAdminSheet(adminId){
   if(!canManageAdmins()){ toast("No access"); return; }
   const a = ADMINS.find(x => String(x._uuid) === String(adminId));
   if(!a) return;
+  if(a.is_owner === true && !isCurrentOwner()){ toast("Тимлиды не могут изменять owner"); return; }
   const colors=["#2563eb","#6366f1","#ec4899","#f59e0b","#10b981","#8b5cf6","#06b6d4","#f97316","#84cc16","#a855f7"];
   const curColor=a.color||"#2563eb";
   const colorPickers=colors.map((c,i)=>`<button id="eac-${i}" onclick="selectEditAdminColor('${c}',${i})" style="width:28px;height:28px;border-radius:50%;background:${c};border:2px solid ${curColor===c?'#fff':'transparent'};cursor:pointer"></button>`).join("");
@@ -772,6 +780,7 @@ async function toggleAdminSetting(adminId, field, value){
   if(!canManageAdmins()){ toast("No access"); return; }
   const a = ADMINS.find(x => String(x._uuid) === String(adminId));
   if(!a) return;
+  if(a.is_owner === true && !isCurrentOwner()){ toast("Тимлиды не могут изменять owner"); return; }
   const payload = {
     admin_notifications_enabled: a.notifications_enabled !== false,
     admin_can_approve: a.can_approve !== false,
@@ -779,6 +788,7 @@ async function toggleAdminSetting(adminId, field, value){
     admin_can_manage_payroll: a.can_manage_payroll !== false,
     admin_can_view_other_teams: a.can_view_other_teams !== false,
     admin_can_view_analytics: a.can_view_analytics !== false,
+    admin_can_delete_income: a.can_delete_income === true,
   };
   if(field === "notifications_enabled") payload.admin_notifications_enabled = !!value;
   if(field === "can_approve") payload.admin_can_approve = !!value;
@@ -786,6 +796,7 @@ async function toggleAdminSetting(adminId, field, value){
   if(field === "can_manage_payroll") payload.admin_can_manage_payroll = !!value;
   if(field === "can_view_other_teams") payload.admin_can_view_other_teams = !!value;
   if(field === "can_view_analytics") payload.admin_can_view_analytics = !!value;
+  if(field === "can_delete_income") payload.admin_can_delete_income = !!value;
   try{
     const r = await TeamApi.updateAdminUser(adminId, payload);
     const d = await r.json().catch(()=>({}));
@@ -812,13 +823,33 @@ function removeOpFromTeam(tg){
 }
 async function confirmRemoveOp(tg){
   const op=OPS.find(o=>o.tg===tg);
-  if(!op) return;
+  if(!op || !op._uuid) return;
   closeSheet();
-  if(op._uuid){
-    try{
-      const r=await TeamApi.deleteOperator(op._uuid);
-      if(!r.ok){ toast("Ошибка удаления"); return; }
-    }catch(e){ toast("Ошибка соединения"); return; }
+  try{
+    await loadTeamDashboard(true);
+    const d = typeof getLoadedTeamDashboard === "function" ? getLoadedTeamDashboard() : (S.teamDashboard || {});
+    const opId = String(op._uuid);
+    const team = (d.teams || []).find(t => (t.members || []).some(m => String(m.operator_id) === opId));
+    if(!team){
+      toast("Оператор не состоит в команде");
+      return;
+    }
+    const memberIds = (team.members || [])
+      .map(m => String(m.operator_id))
+      .filter(id => id && id !== opId);
+    const r = await TeamApi.saveTeam({ id: team.id, operator_ids: memberIds });
+    const res = await r.json().catch(() => ({}));
+    if(!r.ok || !res.ok){
+      toast("Ошибка: " + (res.error || "не удалось обновить состав"));
+      return;
+    }
+    S.teamDashboard = res;
+    S.teamDashboardLoaded = true;
+    if(typeof _afterTeamRosterSave === "function") await _afterTeamRosterSave(res);
+    else if(typeof loadTeamRosterEvents === "function") await loadTeamRosterEvents(true);
+  }catch(e){
+    toast("Ошибка соединения");
+    return;
   }
   await loadRealData();
   toast("Оператор убран из команды");
@@ -931,10 +962,9 @@ function showOpProfileSheet(tg){
         <div style="font-size:13px;font-weight:700">${dur||"—"}</div>
         ${op.joined?`<div style="font-size:10px;color:var(--hint);margin-top:2px">с ${op.joined}</div>`:""}
       </div>
-      <div style="background:rgba(74,222,128,.06);border-radius:12px;padding:12px">
-        <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">ДОХОД</div>
-        <div style="font-size:15px;font-weight:700;color:var(--green)">${fmtA(op.earned||0)}</div>
-        <div style="font-size:10px;color:var(--hint);margin-top:2px">в месяц</div>
+      <div style="background:rgba(74,222,128,.06);border-radius:12px;padding:12px;grid-column:1/-1">
+        <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">ДОХОД · за всё время</div>
+        ${operatorIncomeDetailHtml(op)}
       </div>
     </div>
 
@@ -1090,9 +1120,9 @@ function showModelProfileSheet(modelUuid){
         <div style="font-size:13px;font-weight:600">${dur}</div>
         <div style="font-size:10px;color:var(--hint);margin-top:2px">с ${m.joined||"—"}</div>
       </div>
-      <div style="background:rgba(74,222,128,.08);border:1px solid rgba(74,222,128,.2);border-radius:12px;padding:12px">
-        <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">💰 Общая сумма</div>
-        <div style="font-size:15px;font-weight:700;color:var(--green)">${fmtA(m.alltime_earned||0)}</div>
+      <div style="background:rgba(74,222,128,.08);border:1px solid rgba(74,222,128,.2);border-radius:12px;padding:12px;grid-column:1/-1">
+        <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">💰 Доход</div>
+        ${modelIncomeDetailHtml(m)}
       </div>
     </div>
 

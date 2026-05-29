@@ -109,17 +109,19 @@ def admin_settings_for_user(user_id: str | None = None) -> dict:
         return {"notifications_enabled": True, "can_approve": True}
     row = pg_one(
         """SELECT COALESCE(s.notifications_enabled, true) AS notifications_enabled,
-                  COALESCE(s.can_approve, true) AS can_approve
+                  COALESCE(s.can_approve, true) AS can_approve,
+                  COALESCE(s.can_delete_income, false) AS can_delete_income
            FROM app_users u
            LEFT JOIN miniapp_admin_settings s ON s.user_id = u.id
            WHERE u.id=%s""",
         (to_str(uid),),
     )
     if not row:
-        return {"notifications_enabled": True, "can_approve": True}
+        return {"notifications_enabled": True, "can_approve": True, "can_delete_income": False}
     return {
         "notifications_enabled": bool(row.get("notifications_enabled", True)),
         "can_approve": bool(row.get("can_approve", True)),
+        "can_delete_income": bool(row.get("can_delete_income", False)),
     }
 
 

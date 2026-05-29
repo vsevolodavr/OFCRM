@@ -2,9 +2,15 @@
 // INIT
 
 async function initAuth() {
-  const tg = window.Telegram?.WebApp;
-  if (tg) { try { tg.ready(); tg.expand(); } catch(e) {} }
-  const initData = String(tg?.initData || "");
+  if (window.MiniAppTelegram && typeof window.MiniAppTelegram.ready === "function") {
+    window.MiniAppTelegram.ready();
+  } else {
+    const tg = window.Telegram?.WebApp;
+    if (tg) { try { tg.ready(); tg.expand(); } catch(e) {} }
+  }
+  const initData = window.MiniAppTelegram && typeof window.MiniAppTelegram.initData === "function"
+    ? window.MiniAppTelegram.initData()
+    : String(window.Telegram?.WebApp?.initData || "");
   try {
     const r = await AuthApi.login(initData);
     const data = await r.json().catch(()=>({}));
@@ -25,6 +31,7 @@ async function initAuth() {
     S.operatorId = data.operator_id || null;
     S.adminPermissions = data.admin_permissions || {};
     S.adminCanApprove = data.can_approve !== false;
+    S.adminCanDeleteIncome = data.can_delete_income === true;
     if (data.display_name) S.me = data.display_name;
     window.MiniAppSessionStore?.bind(S);
     return true;

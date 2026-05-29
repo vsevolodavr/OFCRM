@@ -2,7 +2,9 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#09111f">
+<meta name="color-scheme" content="dark">
 <title>OF Panel v2</title>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
@@ -27,6 +29,12 @@
 <div class="page" id="page-wiki"></div>
 <div class="page" id="page-analytics"></div>
 
+<div id="subpage-layer" class="subpage-layer" aria-hidden="true">
+  <div id="subpage-panel" class="subpage-panel"></div>
+</div>
+<button type="button" id="nav-back-fab" class="nav-back-fab" aria-label="Назад" onclick="popSubpage()">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg>
+</button>
 <nav class="bnav" id="bnav" style="display:none"></nav>
 
 <div class="overlay" id="overlay" onclick="if(event.target===this)closeSheet()">
@@ -52,17 +60,30 @@
 <script src="/static/miniapp/api/goalApi.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/api/notificationApi.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/api/requisiteApi.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/api/kpiSubtypeApi.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/router.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/core/appData.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/state/legacyState.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/actions/dataActions.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/components/NotificationsRuntime.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/components/BottomNav.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/components/SubpageNav.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/components/journalFilterSheets.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/components/InsightCarousel.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/insights/insightApp.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/insights/insightConfig.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/insights/insightVisibility.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/insights/insightSlideBuilder.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/insights/insightData.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/insights/insightSlides.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/insights/insightActions.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/insights/renderInsightBanners.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/views/shared/StatsView.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/views/operator/OperatorIncomeView.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/views/admin/AdminPayrollView.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/views/admin/AdminProjectView.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/views/admin/AdminAnalyticsView.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/views/admin/RequisitesAdminView.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/views/shared/ProfileView.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/views/operator/OperatorProfileView.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/views/shared/WikiView.js?v={{ mini_app_version }}"></script>

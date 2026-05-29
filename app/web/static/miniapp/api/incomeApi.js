@@ -14,6 +14,14 @@
     });
   }
 
+  function remove(entryId) {
+    return global.MiniAppApi.request(`/api/miniapp/income/${entryId}/delete`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    });
+  }
+
   function cancel(entryId, payload) {
     return global.MiniAppApi.request(`/api/miniapp/income/${entryId}/cancel`, {
       method: "POST",
@@ -33,11 +41,17 @@
     return `/api/miniapp/income/screens/${token}`;
   }
 
+  function lateIncomeBounds() {
+    return global.MiniAppApi.request("/api/miniapp/income/late-income-bounds", { cache: "no-store" });
+  }
+
   global.IncomeApi = {
     list: list,
     create: create,
+    remove: remove,
     cancel: cancel,
     uploadScreen: uploadScreen,
     screenUrl: screenUrl,
+    lateIncomeBounds: lateIncomeBounds,
   };
 })(window);

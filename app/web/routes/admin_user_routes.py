@@ -16,6 +16,10 @@ from app.web.miniapp_auth import (
 )
 
 
+def _actor_is_owner() -> bool:
+    return bool(getattr(getattr(g, "scope", None), "is_owner", False))
+
+
 def register_admin_user_routes(bp):
     @bp.route("/admin/users", methods=["GET"])
     @require_admin_permission("can_manage_admins")
@@ -39,7 +43,12 @@ def register_admin_user_routes(bp):
     @bp.route("/admin/users/<user_id>", methods=["DELETE"])
     @require_admin_permission("can_manage_admins")
     def delete_admin_user_route(user_id):
-        payload, status = delete_admin_user_payload(user_id, current_user_id=g.user_id, to_str_fn=to_str)
+        payload, status = delete_admin_user_payload(
+            user_id,
+            current_user_id=g.user_id,
+            to_str_fn=to_str,
+            actor_is_owner=_actor_is_owner(),
+        )
         return jsonify_safe(payload, status)
 
     @bp.route("/admin/users/<user_id>", methods=["PUT"])
@@ -51,5 +60,6 @@ def register_admin_user_routes(bp):
             current_user_id=g.user_id,
             to_str_fn=to_str,
             clean_name_fn=clean_name,
+            actor_is_owner=_actor_is_owner(),
         )
         return jsonify_safe(payload, status)

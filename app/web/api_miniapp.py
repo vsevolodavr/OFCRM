@@ -15,11 +15,11 @@ from app.web.routes.operator_routes import register_operator_routes
 from app.web.routes.payroll_routes import register_payroll_routes
 from app.web.routes.requisite_routes import register_requisite_routes
 from app.web.routes.activity_routes import register_activity_routes
+from app.web.routes.insight_best_check_routes import register_insight_best_check_routes
 from app.web.routes.risk_routes import register_risk_routes
 from app.web.routes.shift_routes import register_shift_routes
 from app.web.routes.stage4_analytics_routes import register_stage4_analytics_routes
 from app.web.routes.team_routes import register_team_routes
-from app.web.routes.telegram_aggregator_routes import register_telegram_aggregator_routes
 
 api_miniapp = Blueprint("api_miniapp", __name__, url_prefix="/api/miniapp")
 
@@ -32,6 +32,7 @@ register_expense_routes(api_miniapp)
 register_goal_routes(api_miniapp)
 register_leaderboard_routes(api_miniapp)
 register_activity_routes(api_miniapp)
+register_insight_best_check_routes(api_miniapp)
 register_risk_routes(api_miniapp)
 register_stage4_analytics_routes(api_miniapp)
 register_payroll_routes(api_miniapp)
@@ -40,4 +41,3 @@ register_team_routes(api_miniapp)
 register_notification_routes(api_miniapp)
 register_notification_rule_routes(api_miniapp)
 register_admin_user_routes(api_miniapp)
-register_telegram_aggregator_routes(api_miniapp)

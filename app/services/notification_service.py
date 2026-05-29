@@ -6,8 +6,26 @@ import json
 from app.db.pg import pg_conn
 from app.repositories import activity_repo
 from app.repositories import notifications_repo
+from app.repositories import teams_repo
 from app.services.activity_service import add_activity_event
+from app.services.income_split_service import approve_split_notification, reject_split_notification
+from app.services.income_delete_service import (
+    entry_activity_fields,
+    hard_delete_income_entry_in_conn,
+    operator_team_id,
+    proof_screen_token,
+    resolved_by_patch,
+)
 from app.services.notification_rules_service import dispatch_event
+from app.services.payroll_service import reconcile_operator_payroll_after_income
+
+
+def _resolved_by_patch(user_id: str, decided_at: str) -> dict:
+    return {
+        "resolved_by_user_id": str(user_id or ""),
+        "resolved_by_name": teams_repo.get_user_display_name(user_id),
+        "decision_at": decided_at,
+    }
 
 
 def _entry_activity_fields(entry: dict | None):
@@ -33,9 +51,10 @@ def admin_notifications_payload(status_filter: str, settings: dict):
             "ok": True,
             "notifications": [],
             "count_new": 0,
-            "can_approve": bool(settings.get("can_approve", True)),
-            "notifications_enabled": False,
-        }, 200
+        "can_approve": bool(settings.get("can_approve", True)),
+        "can_delete_income": bool(settings.get("can_delete_income", False)),
+        "notifications_enabled": False,
+    }, 200
     rows = notifications_repo.list_admin_payment_notifications(status_filter or "new")
     count = notifications_repo.count_new_admin_payment_notifications()
     return {
@@ -43,6 +62,7 @@ def admin_notifications_payload(status_filter: str, settings: dict):
         "notifications": rows,
         "count_new": count["c"] if count else 0,
         "can_approve": bool(settings.get("can_approve", True)),
+        "can_delete_income": bool(settings.get("can_delete_income", False)),
         "notifications_enabled": True,
     }, 200
 
@@ -124,6 +144,7 @@ def approve_notification_payload(
         return shifted
 
     pending_activity_event_ids = []
+    payroll_reconcile_operator_ids = set()
 
     def _record_activity_event(*args, **kwargs):
         row = add_activity_event(*args, **kwargs)
@@ -144,16 +165,31 @@ def approve_notification_payload(
         if n["related_entity_type"] == "income_entry" and n["related_entity_id"]:
             eid = to_str_fn(n["related_entity_id"])
             operator_id = to_str_fn(n.get("operator_id"))
+
+            if payload.get("kind") == "split_income_review":
+                result, status = approve_split_notification(
+                    notif_id,
+                    payload,
+                    user_id,
+                    maybe_send_goal_milestone_fn=maybe_send_goal_milestone_fn,
+                    record_activity_fn=_record_activity_event,
+                    to_str_fn=to_str_fn,
+                    conn=conn,
+                )
+                if not result.get("ok"):
+                    return result, status
+                notifications_repo.patch_admin_notification_payload(
+                    notif_id, _resolved_by_patch(user_id, decided_at), conn=conn
+                )
+                for event_id in pending_activity_event_ids:
+                    dispatch_event(event_id)
+                return {"ok": True}, 200
+
             entry = notifications_repo.lock_income_entry(eid, conn=conn)
             if not entry:
                 return {"ok": False, "error": "entry_not_found"}, 404
 
             if payload.get("cancel"):
-                meta = entry.get("meta_json") or {}
-                proof = meta.get("proof") or {}
-                screen_token = proof.get("screen_token") if entry.get("entry_type") == "standard" else None
-                amount, kpi_count = _entry_activity_fields(entry)
-                team_id = _operator_team_id(operator_id, conn)
                 original_created_at = entry.get("created_at").isoformat() if entry.get("created_at") else None
                 original_occurred_at = entry.get("occurred_at").isoformat() if entry.get("occurred_at") else None
                 cancel_history_payload = {
@@ -173,38 +209,23 @@ def approve_notification_payload(
                     "original_occurred_at": original_occurred_at,
                     "cancel_requested_at": requested_at,
                     "cancelled_at": decided_at,
+                    **resolved_by_patch(user_id, decided_at),
                 }
-                notifications_repo.delete_income_entry_events(eid, conn=conn)
-                notifications_repo.delete_income_entry(eid, conn=conn)
-                notifications_repo.delete_other_income_notifications(eid, notif_id, conn=conn)
-                notifications_repo.mark_cancel_notification_approved(
-                    notif_id,
-                    f"Отмена · {payload.get('model') or '—'} · ${float(payload.get('amount') or 0):.2f}",
-                    "Платеж удален после подтверждения отмены.",
-                    json.dumps(cancel_history_payload),
-                    conn=conn,
-                )
-                _record_activity_event(
-                    "income_cancel_approved",
-                    team_id=team_id,
-                    operator_id=operator_id,
-                    amount=amount,
-                    kpi_count=kpi_count,
-                    payload={
-                        "notification_id": notif_id,
-                        "entry_id": eid,
-                        "model": payload.get("model"),
-                        "type": payload.get("type"),
-                        "subtype": payload.get("subtype"),
-                    },
-                    dedupe_key=f"notif:{notif_id}:cancel_approved",
-                    conn=conn,
-                )
-                insert_operator_notification_fn(
-                    operator_id,
-                    "Отмена платежа подтверждена",
-                    "Администратор подтвердил удаление платежа.",
-                    {
+                result, status = hard_delete_income_entry_in_conn(
+                    eid,
+                    user_id,
+                    conn,
+                    keep_notification_id=notif_id,
+                    cancel_history_payload=cancel_history_payload,
+                    cancel_history_title=f"Отмена · {payload.get('model') or '—'} · ${float(payload.get('amount') or 0):.2f}",
+                    cancel_history_body="Платеж удален после подтверждения отмены.",
+                    cleanup_screen_token_fn=cleanup_screen_token_fn,
+                    insert_operator_notification_fn=insert_operator_notification_fn,
+                    record_activity_fn=_record_activity_event,
+                    notify_operator=True,
+                    operator_notify_title="Отмена платежа подтверждена",
+                    operator_notify_body="Администратор подтвердил удаление платежа.",
+                    operator_notify_payload={
                         "entry_id": eid,
                         "kind": "cancel_approved",
                         "amount": payload.get("amount"),
@@ -216,10 +237,17 @@ def approve_notification_payload(
                         "decision_at": decided_at,
                         "operator_tg_id": tg_id,
                     },
-                    conn=conn,
+                    activity_event_type="income_cancel_approved",
+                    activity_dedupe_key=f"notif:{notif_id}:cancel_approved",
+                    activity_extra_payload={
+                        "notification_id": notif_id,
+                        "model": payload.get("model"),
+                        "type": payload.get("type"),
+                        "subtype": payload.get("subtype"),
+                    },
                 )
-                if screen_token:
-                    cleanup_screen_token_fn(screen_token)
+                if not result.get("ok"):
+                    return result, status
             else:
                 notifications_repo.approve_income_entry(eid, conn=conn)
                 entry = notifications_repo.get_income_entry(eid, conn=conn) or entry
@@ -227,6 +255,9 @@ def approve_notification_payload(
                 amount, kpi_count = _entry_activity_fields(entry)
                 team_id = _operator_team_id(operator_id, conn)
                 notifications_repo.insert_income_event(eid, user_id, "approved", None, conn=conn)
+                notifications_repo.patch_admin_notification_payload(
+                    notif_id, _resolved_by_patch(user_id, decided_at), conn=conn
+                )
                 notifications_repo.mark_admin_notification_status(notif_id, "approved", conn=conn)
                 _record_activity_event(
                     "income_approved",
@@ -324,8 +355,16 @@ def approve_notification_payload(
                     },
                     conn=conn,
                 )
+                entry_op_id = to_str_fn(entry.get("operator_id")) or operator_id
+                if entry_op_id:
+                    payroll_reconcile_operator_ids.add(entry_op_id)
         else:
+            notifications_repo.patch_admin_notification_payload(
+                notif_id, _resolved_by_patch(user_id, decided_at), conn=conn
+            )
             notifications_repo.mark_admin_notification_status(notif_id, "approved", conn=conn)
+    for op_id in payroll_reconcile_operator_ids:
+        reconcile_operator_payroll_after_income(op_id)
     for event_id in pending_activity_event_ids:
         dispatch_event(event_id)
     return {"ok": True}, 200
@@ -338,6 +377,7 @@ def reject_notification_payload(
     tg_id,
     resolve_shift_submission_fn,
     insert_operator_notification_fn,
+    cleanup_screen_token_fn,
     to_str_fn,
 ):
     comment = (data.get("comment", "") or "").strip()
@@ -366,6 +406,26 @@ def reject_notification_payload(
         if n["related_entity_type"] == "income_entry" and n["related_entity_id"]:
             eid = to_str_fn(n["related_entity_id"])
             operator_id = to_str_fn(n.get("operator_id"))
+
+            if payload.get("kind") == "split_income_review":
+                result, status = reject_split_notification(
+                    notif_id,
+                    payload,
+                    user_id,
+                    comment,
+                    cleanup_screen_token_fn=cleanup_screen_token_fn,
+                    to_str_fn=to_str_fn,
+                    conn=conn,
+                )
+                if not result.get("ok"):
+                    return result, status
+                notifications_repo.patch_admin_notification_payload(
+                    notif_id, _resolved_by_patch(user_id, decided_at), conn=conn
+                )
+                for event_id in pending_activity_event_ids:
+                    dispatch_event(event_id)
+                return {"ok": True}, 200
+
             entry = notifications_repo.lock_income_entry(eid, conn=conn)
             if not entry:
                 return {"ok": False, "error": "entry_not_found"}, 404
@@ -421,6 +481,9 @@ def reject_notification_payload(
                 amount, kpi_count = _entry_activity_fields(entry)
                 team_id = _operator_team_id(operator_id, conn)
                 notifications_repo.insert_income_event(eid, user_id, "rejected", comment, conn=conn)
+                notifications_repo.patch_admin_notification_payload(
+                    notif_id, _resolved_by_patch(user_id, decided_at), conn=conn
+                )
                 notifications_repo.mark_admin_notification_status(notif_id, "rejected", conn=conn)
                 _record_activity_event(
                     "income_rejected",
@@ -460,6 +523,9 @@ def reject_notification_payload(
                     conn=conn,
                 )
         else:
+            notifications_repo.patch_admin_notification_payload(
+                notif_id, _resolved_by_patch(user_id, decided_at), conn=conn
+            )
             notifications_repo.mark_admin_notification_status(notif_id, "rejected", conn=conn)
     for event_id in pending_activity_event_ids:
         dispatch_event(event_id)

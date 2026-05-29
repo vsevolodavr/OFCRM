@@ -69,7 +69,10 @@ function apiOpToUi(o) {
     photo_url:    o.photo_url || "",
     goal:         parseFloat(o.goal_amount_month) || 0,
     joined:       joined,
-    alltime_earned: 0,
+    alltime_earned: Number(o.total_earned || 0),
+    standard_earned: Number(o.standard_earned || 0),
+    alt_earned: Number(o.alt_earned || 0),
+    kpi_count: Number(o.kpi_count || 0),
     tg_contact:   uname ? "@"+uname : "",
     contact_other: o.other_contact || "",
     profile_note:  o.note || "",
@@ -102,7 +105,10 @@ function apiModelToUi(m, i, prevByUuid){
     _uuid: m.id,
     name: m.name,
     joined: m.joined_at || "",
-    alltime_earned: prev.alltime_earned || 0,
+    alltime_earned: Number(m.total_earned ?? prev.alltime_earned ?? 0),
+    standard_earned: Number(m.standard_earned ?? prev.standard_earned ?? 0),
+    alt_earned: Number(m.alt_earned ?? prev.alt_earned ?? 0),
+    kpi_count: Number(m.kpi_count ?? prev.kpi_count ?? 0),
     tg_contact: m.telegram_contact || "",
     contact_other: m.other_contact || "",
     profile_note: m.note || "",
@@ -126,7 +132,10 @@ function upsertModelFromApi(apiModel){
     _uuid: apiModel.id,
     name: apiModel.name,
     joined: apiModel.joined_at || "",
-    alltime_earned: idx>=0 ? (MODELS[idx].alltime_earned || 0) : 0,
+    alltime_earned: Number(apiModel.total_earned ?? (idx>=0 ? MODELS[idx].alltime_earned : 0) ?? 0),
+    standard_earned: Number(apiModel.standard_earned ?? (idx>=0 ? MODELS[idx].standard_earned : 0) ?? 0),
+    alt_earned: Number(apiModel.alt_earned ?? (idx>=0 ? MODELS[idx].alt_earned : 0) ?? 0),
+    kpi_count: Number(apiModel.kpi_count ?? (idx>=0 ? MODELS[idx].kpi_count : 0) ?? 0),
     tg_contact: apiModel.telegram_contact || "",
     contact_other: apiModel.other_contact || "",
     profile_note: apiModel.note || "",
@@ -228,6 +237,7 @@ async function loadRealData() {
             tg: parseInt(u.telegram_id) || 0,
             username: uname,
             name: displayName,
+            is_owner: u.is_owner === true,
             photo_url: u.photo_url || "",
             color: u.avatar_color || "#2563eb",
             contact_other: u.other_contact || "",
@@ -239,6 +249,7 @@ async function loadRealData() {
             can_manage_payroll: u.admin_can_manage_payroll !== false,
             can_view_other_teams: u.admin_can_view_other_teams !== false,
             can_view_analytics: u.admin_can_view_analytics !== false,
+            can_delete_income: u.admin_can_delete_income === true,
           });
         });
     } else {
@@ -305,6 +316,66 @@ function reqGroupKey(r){
   const network=normalizeReqNetwork(type, r?.network||"");
   return `${type}:${network}`;
 }
+function _isCryptoBucketRequisite(r){
+  if(String(r?.bucket||"")==="crypto") return true;
+  const pt = normalizeReqType(r?.payment_type);
+  return pt==="paypal" || pt==="card" || pt==="crypto";
+}
+function getOperatorCryptoRequisiteLines(){
+  const lines = [];
+  const bucket = (PAYMENT_REQUISITES_TREE.buckets||[]).find(b=>b.id==="crypto");
+  function walk(groups, pathNames){
+    (groups||[]).slice()
+      .sort((a,b)=>(a.sort_order-b.sort_order)||String(a.name||"").localeCompare(String(b.name||"")))
+      .forEach(g=>{
+        if(g.is_active===false) return;
+        const path = pathNames.concat([String(g.name||"").trim()].filter(Boolean));
+        const groupName = String(g.name||"").trim() || "Crypto";
+        (g.requisites||[]).slice()
+          .sort((a,b)=>(parseInt(a.sort_order||100,10)-parseInt(b.sort_order||100,10)))
+          .forEach(r=>{
+            if(r.is_active===false) return;
+            lines.push({
+              id: String(r.id||""),
+              groupName,
+              value: String(r.value||"").trim(),
+              pathKey: path.join("\0"),
+              sort_order: parseInt(r.sort_order||100,10)||100,
+            });
+          });
+        walk(g.children, path);
+      });
+  }
+  if(bucket && (bucket.groups||[]).length) walk(bucket.groups, []);
+  if(!lines.length){
+    PAYMENT_REQUISITES.filter(r=>r.is_active && _isCryptoBucketRequisite(r)).forEach(r=>{
+      const path = Array.isArray(r.group_path)?r.group_path.filter(Boolean):[];
+      const groupName = path.length ? path[path.length-1] : reqGroupLabel(r.payment_type, r.network);
+      lines.push({
+        id: r.id,
+        groupName: String(groupName||"").trim(),
+        value: String(r.value||"").trim(),
+        pathKey: path.join("\0"),
+        sort_order: r.sort_order,
+      });
+    });
+  }
+  lines.sort((a,b)=>(a.pathKey.localeCompare(b.pathKey))||(a.sort_order-b.sort_order)||a.groupName.localeCompare(b.groupName));
+  return lines.filter(x=>x.value);
+}
+function renderOperatorCryptoRequisitesListHtml(){
+  const lines = getOperatorCryptoRequisiteLines();
+  if(!lines.length){
+    return `<div style="font-size:11px;color:var(--hint);text-align:center;padding:14px 8px">Нет активных реквизитов Crypto</div>`;
+  }
+  return lines.map(row=>{
+    const text = `${row.groupName} ${row.value}`.trim();
+    return `<div class="operator-req-line">
+      <span class="operator-req-line-text">${escapeHtml(text)}</span>
+      <button type="button" class="operator-req-copy" onclick='copyToClipboard(${escapeHtml(jsArg(row.value))})' title="Копировать адрес">⧉</button>
+    </div>`;
+  }).join("");
+}
 function reqWalletTitle(r, idx=0){
   const type=normalizeReqType(r?.payment_type);
   const network=normalizeReqNetwork(type, r?.network||"");
@@ -314,51 +385,180 @@ function reqWalletTitle(r, idx=0){
   if(type==="card") return `Карта ${idx+1}`;
   return `Кошелек ${idx+1}`;
 }
+const INCOME_ENTRY_TYPE_LABELS = { standard: "OnlyFans", alt: "Crypto", kpi: "KPI" };
+function incomeEntryTypeLabel(id){
+  const key = String(id || "").trim().toLowerCase();
+  return INCOME_ENTRY_TYPE_LABELS[key] || id || "—";
+}
 function setPaymentRequisites(rows, version){
-  const before = JSON.stringify(PAYMENT_REQUISITES.map(r=>[r.id,r.payment_type,r.network,r.value,r.is_active,r.updated_at]));
+  const before = JSON.stringify(PAYMENT_REQUISITES.map(r=>[r.id,r.group_id,r.payment_type,r.network,r.value,r.is_active,r.updated_at]));
   PAYMENT_REQUISITES.splice(0, PAYMENT_REQUISITES.length, ...(Array.isArray(rows)?rows:[]).map(r=>({
     id:String(r.id||""),
+    group_id:String(r.group_id||""),
+    group_path:Array.isArray(r.group_path)?r.group_path.slice():[],
+    bucket:String(r.bucket||""),
+    match_kind:String(r.match_kind||""),
+    match_value:String(r.match_value||""),
     payment_type:normalizeReqType(r.payment_type),
     network:String(r.network||""),
     title:String(r.title||""),
     value:String(r.value||""),
     note:String(r.note||""),
+    limit_amount:parseFloat(r.limit_amount||0)||0,
+    limit_note:String(r.limit_note||""),
     is_active:r.is_active!==false,
     sort_order:parseInt(r.sort_order||100,10)||100,
     updated_at:r.updated_at||"",
     created_at:r.created_at||"",
   })));
   PAYMENT_REQUISITES_VERSION = String(version||"");
-  const after = JSON.stringify(PAYMENT_REQUISITES.map(r=>[r.id,r.payment_type,r.network,r.value,r.is_active,r.updated_at]));
+  const after = JSON.stringify(PAYMENT_REQUISITES.map(r=>[r.id,r.group_id,r.payment_type,r.network,r.value,r.is_active,r.updated_at]));
   return before !== after;
+}
+function setPaymentRequisitesTree(tree){
+  PAYMENT_REQUISITES_TREE = tree && tree.buckets ? tree : { buckets: [] };
+}
+function buildRequisitesTreeClient(groups, requisites){
+  const bucketDefs = [
+    ["onlyfans", "OnlyFans"],
+    ["kpi", "KPI"],
+    ["crypto", "Crypto"],
+  ];
+  const groupRows = Array.isArray(groups) ? groups.slice() : [];
+  const reqRows = Array.isArray(requisites) ? requisites.slice() : [];
+  const byId = {};
+  groupRows.forEach(g=>{
+    const id = String(g.id || "");
+    if(!id) return;
+    byId[id] = {
+      id,
+      bucket: String(g.bucket || "crypto"),
+      parent_id: g.parent_id ? String(g.parent_id) : null,
+      name: String(g.name || ""),
+      sort_order: parseInt(g.sort_order || 100, 10) || 100,
+      is_active: g.is_active !== false,
+      match_kind: String(g.match_kind || ""),
+      match_value: String(g.match_value || ""),
+      children: [],
+      requisites: [],
+    };
+  });
+  if(!groupRows.length && reqRows.length){
+    reqRows.forEach(r=>{
+      const pt = normalizeReqType(r.payment_type);
+      const net = normalizeReqNetwork(pt, r.network || "");
+      const gid = String(r.group_id || "");
+      const key = gid || `synth:${pt}:${net}`;
+      if(!byId[key]){
+        let match_kind = "";
+        let match_value = "";
+        if(pt==="paypal"){ match_kind="paypal"; match_value="PayPal"; }
+        else if(pt==="card"){ match_kind="card"; match_value="Карта"; }
+        else if(pt==="crypto"){ match_kind="crypto_network"; match_value=net || reqGroupLabel("crypto", net); }
+        const path = Array.isArray(r.group_path) ? r.group_path : [];
+        byId[key] = {
+          id: key,
+          bucket: String(r.bucket || "crypto"),
+          parent_id: null,
+          name: path.length ? path[path.length - 1] : reqGroupLabel(pt, net),
+          sort_order: parseInt(r.sort_order || 100, 10) || 100,
+          is_active: true,
+          match_kind,
+          match_value,
+          children: [],
+          requisites: [],
+        };
+      }
+      byId[key].requisites.push(r);
+    });
+  } else {
+    reqRows.forEach(r=>{
+      const gid = String(r.group_id || "");
+      if(gid && byId[gid]) byId[gid].requisites.push(r);
+    });
+  }
+  function nest(bucket, parentId){
+    const nodes = Object.values(byId)
+      .filter(g=>g.bucket===bucket && (parentId ? g.parent_id===parentId : !g.parent_id))
+      .sort((a,b)=>(a.sort_order-b.sort_order)||a.name.localeCompare(b.name));
+    return nodes.map(g=>({
+      ...g,
+      children: nest(bucket, g.id),
+      requisites: (g.requisites || []).slice().sort((a,b)=>(a.sort_order-b.sort_order)||String(a.title).localeCompare(String(b.title))),
+    }));
+  }
+  return {
+    buckets: bucketDefs.map(([id,label])=>({ id, label, groups: nest(id, null) })),
+  };
+}
+function _requisitesTreeHasGroups(tree){
+  return (tree?.buckets || []).some(b=>(b.groups || []).length > 0);
 }
 async function loadPaymentRequisites(includeInactive=false){
   try{
-    let r = await RequisiteApi.list(S.isAdmin ? null : S.operatorId, includeInactive);
+    const isAdmin = !!S.isAdmin;
+    let r = isAdmin
+      ? await RequisiteApi.tree(includeInactive)
+      : await RequisiteApi.list(isAdmin ? null : S.operatorId, includeInactive);
     if(r.status===401){
       const ok = await initAuth();
       if(!ok) return false;
-      r = await RequisiteApi.list(S.isAdmin ? null : S.operatorId, includeInactive);
+      r = isAdmin
+        ? await RequisiteApi.tree(includeInactive)
+        : await RequisiteApi.list(isAdmin ? null : S.operatorId, includeInactive);
+    }
+    if(isAdmin && !r.ok){
+      r = await RequisiteApi.list(null, includeInactive);
     }
     if(!r.ok) return false;
     const d = await r.json();
     if(!d.ok) return false;
-    return setPaymentRequisites(d.requisites||[], d.version||"");
+    const changed = setPaymentRequisites(d.requisites||[], d.version||"");
+    const rows = PAYMENT_REQUISITES.slice();
+    if(d.tree && _requisitesTreeHasGroups(d.tree)){
+      setPaymentRequisitesTree(d.tree);
+    } else {
+      setPaymentRequisitesTree(buildRequisitesTreeClient(d.groups || [], rows));
+    }
+    return changed;
   }catch(e){
     console.warn("loadPaymentRequisites failed", e);
+  }
+  return false;
+}
+function _requisiteMatchesIncomeSub(r, subtype){
+  const groupId = String(S.incSub?.groupId || "").trim();
+  if(groupId && String(r.group_id||"")===groupId) return true;
+  const kind = String(r.match_kind || "").trim();
+  const val = String(r.match_value || "").trim();
+  const subKind = String(S.incSub?.match_kind || "").trim();
+  if(subKind && kind===subKind){
+    if(kind==="crypto_network"){
+      const network = normalizeReqNetwork("crypto", S.incSub?.match_value || S.incMeta.cryptoSub || "");
+      return normalizeReqNetwork("crypto", val) === network;
+    }
+    return true;
+  }
+  if(kind==="paypal" && subtype==="paypal") return true;
+  if(kind==="card" && subtype==="card") return true;
+  if(kind==="crypto_network" && subtype==="crypto"){
+    const network = normalizeReqNetwork("crypto", S.incMeta.cryptoSub || S.incSub?.match_value || "");
+    return normalizeReqNetwork("crypto", val) === network;
+  }
+  if(!kind){
+    if(subtype==="paypal") return r.payment_type==="paypal";
+    if(subtype==="card") return r.payment_type==="card";
+    if(subtype==="crypto"){
+      const network = normalizeReqNetwork("crypto", S.incMeta.cryptoSub || S.incSub?.match_value || "");
+      return r.payment_type==="crypto" && normalizeReqNetwork("crypto", r.network) === network;
+    }
   }
   return false;
 }
 function activeRequisitesForCurrentIncome(){
   if(S.incType?.id!=="alt" || !S.incSub) return [];
   const subtype = S.incSub.id;
-  if(subtype==="paypal") return PAYMENT_REQUISITES.filter(r=>r.is_active && r.payment_type==="paypal");
-  if(subtype==="card") return PAYMENT_REQUISITES.filter(r=>r.is_active && r.payment_type==="card");
-  if(subtype==="crypto"){
-    const network=normalizeReqNetwork("crypto", S.incMeta.cryptoSub||"");
-    return PAYMENT_REQUISITES.filter(r=>r.is_active && r.payment_type==="crypto" && normalizeReqNetwork("crypto", r.network)===network);
-  }
-  return [];
+  return PAYMENT_REQUISITES.filter(r=>r.is_active && _requisiteMatchesIncomeSub(r, subtype));
 }
 function selectedIncomeRequisite(){
   return PAYMENT_REQUISITES.find(r=>String(r.id)===String(S.incMeta.requisiteId||"")) || null;
@@ -386,7 +586,7 @@ function renderIncomeRequisitePicker(){
       Нет активных реквизитов для выбранного типа. Сообщите админу.
     </div>`;
   }
-  const groupLabel = reqGroupLabel(S.incSub?.id==="crypto"?"crypto":S.incSub?.id, S.incMeta.cryptoSub||"");
+  const groupLabel = S.incSub?.label || reqGroupLabel(S.incSub?.id==="crypto"?"crypto":S.incSub?.id, S.incMeta.cryptoSub||S.incSub?.match_value||"");
   const selectedIndex = list.findIndex(r=>String(r.id)===String(selected?.id||""));
   const selectedTitle = selected ? reqWalletTitle(selected, selectedIndex < 0 ? 0 : selectedIndex) : "выберите";
   return `<details open style="margin:8px 14px 0;background:rgba(74,222,128,.06);border:1px solid rgba(74,222,128,.22);border-radius:12px;overflow:hidden">
@@ -529,6 +729,73 @@ _ALL_DAILY.forEach((v,i)=>{if(v>_ALL_DAILY[_bestDayIdx])_bestDayIdx=i;if(v<_ALL_
 const INCOME_HISTORY = [];
 const PAYMENT_REQUISITES = [];
 let PAYMENT_REQUISITES_VERSION = "";
+let PAYMENT_REQUISITES_TREE = { buckets: [] };
+let REQ_ADMIN_BUCKET = "crypto";
+let REQ_SHOW_INACTIVE = false;
+const KPI_SUBTYPES = [];
+
+async function loadKpiSubtypes(includeInactive=false){
+  try{
+    const params = new URLSearchParams();
+    if(includeInactive) params.set("include_inactive", "1");
+    params.set("_ts", String(Date.now()));
+    const r = await MiniAppApi.request(`/api/miniapp/kpi-subtypes?${params.toString()}`, { cache: "no-store" });
+    if(!r.ok) return false;
+    const d = await r.json().catch(()=>({}));
+    if(!d.ok) return false;
+    KPI_SUBTYPES.splice(0, KPI_SUBTYPES.length, ...(d.subtypes||[]).map(s=>({
+      id: String(s.id||""),
+      external_id: String(s.external_id||""),
+      label: String(s.label||""),
+      icon: String(s.icon||"🎯"),
+      sort_order: parseInt(s.sort_order||100, 10)||100,
+      is_active: s.is_active !== false,
+    })));
+    return true;
+  }catch(e){
+    console.warn("loadKpiSubtypes failed", e);
+  }
+  return false;
+}
+function getKpiSubtypesForIncome(){
+  const rows = KPI_SUBTYPES.filter(s=>s.is_active).sort((a,b)=>(a.sort_order-b.sort_order)||a.label.localeCompare(b.label));
+  return rows.map(s=>({
+    id: String(s.external_id||s.id),
+    label: s.label,
+    icon: s.icon || "🎯",
+    _uuid: s.id,
+  }));
+}
+function flattenCryptoLeafGroups(groups, pathLabels=[]){
+  const out = [];
+  (groups||[]).forEach(g=>{
+    if(g.is_active===false) return;
+    const path = pathLabels.concat([g.name||""]);
+    const kind = String(g.match_kind||"").trim();
+    if(kind){
+      out.push({ ...g, pathLabels: path });
+      return;
+    }
+    if((g.children||[]).length){
+      out.push(...flattenCryptoLeafGroups(g.children, path));
+    }
+  });
+  return out.sort((a,b)=>(a.sort_order-b.sort_order)||String(a.name).localeCompare(String(b.name)));
+}
+function getCryptoIncomePickGroups(){
+  const bucket = (PAYMENT_REQUISITES_TREE.buckets||[]).find(b=>b.id==="crypto")||{};
+  return flattenCryptoLeafGroups(bucket.groups||[]);
+}
+function reqAdminErrorText(code, d, httpStatus){
+  const cg = d?.child_groups||0;
+  const cr = d?.child_reqs||0;
+  if(code==="group_has_active_children"){
+    return `В типе ${cr} кошелёк(ов)${cg?` и ${cg} подтипов`:""}. Удалите их или подтвердите каскадное удаление.`;
+  }
+  if(code==="not_found" || code==="group_not_found") return "Не найдено. Обновите список.";
+  if(httpStatus===404 || httpStatus===405) return "API недоступен — перезапустите ofbot_web.";
+  return code || "ошибка";
+}
 
 // Смены загружаются из backend. Объект оставлен как индекс для старых UI-хелперов.
 const SHIFTS = {};

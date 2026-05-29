@@ -207,6 +207,11 @@ def auth_payload(data: dict):
         "can_approve",
         is_owner=scope.is_owner,
     )
+    can_delete_income = is_admin and has_admin_permission(
+        admin_permissions,
+        "can_delete_income",
+        is_owner=scope.is_owner,
+    )
     return {
         "ok": True,
         "role": "admin" if is_admin else "operator",
@@ -223,6 +228,7 @@ def auth_payload(data: dict):
         "can_view_other_teams": can_view_other_teams,
         "can_view_analytics": can_view_analytics,
         "can_approve": can_approve,
+        "can_delete_income": can_delete_income,
     }, 200
 
 
