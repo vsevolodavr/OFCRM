@@ -8,12 +8,15 @@ function renderSalary(){
   const currentMods=MODEL_PAYROLL.reduce((s,m)=>s+Number(m.total_amount||0),0);
   const currentOpsRevenue=OPERATOR_PAYROLL.reduce((s,p)=>s+Number(p.revenue_amount||0),0);
   const currentModsRevenue=MODEL_PAYROLL.reduce((s,m)=>s+Number(m.revenue_amount||0),0);
+  const previousOpsRevenue=OPERATOR_PAYROLL.reduce((s,p)=>s+Number(p.previous_period_revenue||0),0);
+  const previousModsRevenue=MODEL_PAYROLL.reduce((s,m)=>s+Number(m.previous_period_revenue||0),0);
   const previousOps=OPERATOR_PAYROLL.reduce((s,p)=>s+Number(p.previous_period_total||0),0);
   const previousMods=MODEL_PAYROLL.reduce((s,m)=>s+Number(m.previous_period_total||0),0);
   const previousPendingOps=OPERATOR_PAYROLL.reduce((s,p)=>s+Number(p.previous_period_pending_count||0),0);
   const previousPendingMods=MODEL_PAYROLL.reduce((s,m)=>s+Number(m.previous_period_pending_count||0),0);
   const currentPeriodTotal=t==="mods"?currentMods:currentOps;
   const currentPeriodRevenue=t==="mods"?currentModsRevenue:currentOpsRevenue;
+  const previousPeriodRevenue=t==="mods"?previousModsRevenue:previousOpsRevenue;
   const previousPeriodTotal=t==="mods"?previousMods:previousOps;
   const hasPreviousPending=(t==="mods"?previousPendingMods:previousPendingOps)>0;
   const currentPeriodLabel=(t==="mods"?MODEL_PAYROLL:OPERATOR_PAYROLL).find(p=>p.period_label)?.period_label || "";
@@ -30,18 +33,23 @@ function renderSalary(){
     <div class="salary-page-title">💵 Зарплаты</div>
     <div class="salary-header-metrics" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:stretch">
       <div class="salary-header-metric-pill" style="min-width:0">
-        <span class="salary-header-metric-label" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.15">Прошлый период</span>
-        <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px">
-          <b class="salary-header-metric-value">${fmtA(previousPeriodTotal)}</b>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+          <span class="salary-header-metric-label" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.15">Прошлый период</span>
           ${previousPeriodLabel?`<span style="font-size:10px;font-weight:900;color:rgba(255,255,255,.62);line-height:1;white-space:nowrap">${escapeHtml(shortPayrollPeriodLabel(previousPeriodLabel))}</span>`:""}
+        </div>
+        <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;line-height:1.15;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+          <span style="font-size:13px;font-weight:900;color:#39e991">+${fmtA(previousPeriodRevenue)}</span>
+          <b class="salary-header-metric-value" style="font-size:13px;font-weight:900">ЗП -${fmtA(previousPeriodTotal)}</b>
         </div>
       </div>
       <div class="salary-header-metric-pill" style="min-width:0">
-        <span class="salary-header-metric-label" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.15">За текущий период</span>
-        <div style="font-size:11px;font-weight:900;color:#39e991;line-height:1.15;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">+${fmtA(currentPeriodRevenue)}</div>
-        <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:1px">
-          <b class="salary-header-metric-value">-${fmtA(currentPeriodTotal)}</b>
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+          <span class="salary-header-metric-label" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.15">За текущий период</span>
           ${currentPeriodLabel?`<span style="font-size:10px;font-weight:900;color:rgba(255,255,255,.62);line-height:1;white-space:nowrap">${escapeHtml(shortPayrollPeriodLabel(currentPeriodLabel))}</span>`:""}
+        </div>
+        <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;line-height:1.15;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
+          <span style="font-size:13px;font-weight:900;color:#39e991">+${fmtA(currentPeriodRevenue)}</span>
+          <b class="salary-header-metric-value" style="font-size:13px;font-weight:900">ЗП -${fmtA(currentPeriodTotal)}</b>
         </div>
       </div>
       <button class="salary-summary-pill" onclick="showPayrollSummary()" style="min-width:74px;padding-left:10px;padding-right:10px">Касса${hasPreviousPending?`<span style="margin-left:6px;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:rgba(248,113,113,.22);border:1px solid rgba(248,113,113,.45);color:#ff8080;font-size:12px;line-height:1;font-weight:900">!</span>`:""}</button>

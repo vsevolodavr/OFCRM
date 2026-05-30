@@ -548,6 +548,7 @@ def list_operator_payroll_payload(
     for op in ops:
         op_id = to_str_fn(op["id"])
         calc = operator_period_calc_fn(op_id, current_period, op)
+        previous_calc = operator_period_calc_fn(op_id, previous_period, op)
         pending_current = payroll_repo.get_operator_pending_payout_for_period(
             op_id,
             current_period["from"],
@@ -579,6 +580,7 @@ def list_operator_payroll_payload(
         calc["pending_payouts_total"] = float((pending or {}).get("total") or 0)
         calc["previous_period_label"] = previous_period.get("label") or ""
         calc["previous_period_total"] = float((previous or {}).get("total") or 0)
+        calc["previous_period_revenue"] = float((previous_calc or {}).get("revenue_amount") or 0)
         calc["previous_period_payouts_count"] = int((previous or {}).get("c") or 0)
         calc["previous_period_pending_count"] = int((previous or {}).get("pending_c") or 0)
         calc["previous_period_pending_total"] = float((previous or {}).get("pending_total") or 0)
@@ -732,6 +734,7 @@ def list_model_payroll_payload(
     for model in models:
         model_id = to_str_fn(model["id"])
         calc = model_period_calc_fn(model_id, current_period, model)
+        previous_calc = model_period_calc_fn(model_id, previous_period, model)
         last = payroll_repo.get_last_model_payout(model_id)
         pending = payroll_repo.get_model_pending_summary(model_id)
         previous = payroll_repo.get_model_period_payout_summary(
@@ -744,6 +747,7 @@ def list_model_payroll_payload(
         calc["pending_payouts_total"] = float((pending or {}).get("total") or 0)
         calc["previous_period_label"] = previous_period.get("label") or ""
         calc["previous_period_total"] = float((previous or {}).get("total") or 0)
+        calc["previous_period_revenue"] = float((previous_calc or {}).get("revenue_amount") or 0)
         calc["previous_period_payouts_count"] = int((previous or {}).get("c") or 0)
         calc["previous_period_pending_count"] = int((previous or {}).get("pending_c") or 0)
         calc["previous_period_pending_total"] = float((previous or {}).get("pending_total") or 0)
