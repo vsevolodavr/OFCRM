@@ -65,6 +65,7 @@ async function goPage(p){
   }
   if(p==="project"){
     await loadRealData();
+    await loadShifts();
     renderProject();
   }
   if(p==="profile"){
