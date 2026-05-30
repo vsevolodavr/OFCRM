@@ -639,7 +639,7 @@ function renderAnalyticsFinance(){
     }, new Map()).entries()).sort((a,b)=>b[1]-a[1]);
 
   const forecastText = (() => {
-    if(monthTotal >= TEAM_GOAL) return `<span style="color:var(--green);margin-left:6px">· цель месяца уже закрыта</span>`;
+    if(monthTotal >= TEAM_GOAL) return ``;
     if(!f.daysToGoal) return `<span style="color:var(--orange);margin-left:6px">· недостаточно данных для прогноза</span>`;
     if(f.daysToGoal <= f.left) return `<span style="color:var(--green);margin-left:6px">· при текущем темпе до цели ~${f.daysToGoal} дн.</span>`;
     return `<span style="color:var(--red);margin-left:6px">· отставание: нужно ~${f.daysToGoal} дн., осталось ${f.left} дн.</span>`;
@@ -774,23 +774,9 @@ function renderAnalyticsOperators(){
   const prevRange=getPreviousRange(periodFrom, periodTo);
   const prevPeriodTotal=sumEntriesAmount(getApprovedEntriesByExplicitRange(prevRange.from, prevRange.to, {opTg: op.tg}));
   const opChgPct=changePct(opTotal, prevPeriodTotal);
-  const opEntriesAll=(INCOME_HISTORY||[]).filter(h=>String(h.tg)===String(op.tg));
-  const opApproved=opEntries.length;
-  const convRate=(opEntriesAll.length ? (opApproved/opEntriesAll.length*100) : 0).toFixed(1);
-  let streak=0;
-  for(let i=dayRows.length-1;i>=0;i--){
-    if((dayRows[i].value||0)>0) streak++;
-    else break;
-  }
-  const vsLastMonth=changePct(opTotal, prevPeriodTotal);
-  const activeChats=Math.round((opTotal||0)/50);
 
   const incomeByType = buildTypeBreakdown(opEntries, opTotal);
   const modelStats = buildModelBreakdown(opEntries, opTotal);
-  const payrollRow = OPERATOR_PAYROLL.find(p=>String(p.operator_id)===String(op._uuid)) || {};
-  const periodSalary = Number(payrollRow.total_amount || 0);
-  const periodRevenue = Number(payrollRow.revenue_amount || opTotal || 0);
-  const periodOwed = Number(payrollRow.pending_payouts_total ?? periodSalary);
   const allPeriodTotals = new Map();
   getApprovedEntries().forEach(e=>{
     const key=String(e.tg||"");
@@ -869,75 +855,17 @@ function renderAnalyticsOperators(){
       </div>
     </div>
 
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
+    <div style="display:grid;grid-template-columns:1fr;gap:8px;margin-bottom:10px">
       <div class="card" style="margin-bottom:0">
         <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">📅 ЭТА НЕДЕЛЯ</div>
         <div style="font-size:18px;font-weight:700;color:var(--blue)">${fmtA(twTotal)}</div>
         <div style="font-size:10px;margin-top:2px;color:${changeBadgeColor(wkChg)}">${wkChg===null?"нет данных":`${wkChg>=0?"+":""}${wkChg}% vs пред. нед.`}</div>
-      </div>
-      <div class="card" style="margin-bottom:0">
-        <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">📆 VS ПРОШЛЫЙ МЕС.</div>
-        <div style="font-size:18px;font-weight:700;color:${changeBadgeColor(vsLastMonth)}">${vsLastMonth===null?"—":`${vsLastMonth>=0?"+":""}${vsLastMonth}%`}</div>
-        <div style="font-size:10px;color:var(--hint);margin-top:2px">аналогичный период</div>
-      </div>
-    </div>
-
-    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px">
-      <div class="card" style="margin-bottom:0">
-        <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px">🔁 КОНВЕРСИЯ</div>
-        <div style="font-size:17px;font-weight:700;color:var(--orange)">${convRate}%</div>
-        <div style="font-size:9px;color:var(--hint);margin-top:2px">фанов → покупка</div>
-      </div>
-      <div class="card" style="margin-bottom:0">
-        <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px">🔥 СТРИК</div>
-        <div style="font-size:17px;font-weight:700;color:var(--green)">${streak} дн.</div>
-        <div style="font-size:9px;color:var(--hint);margin-top:2px">выполнение плана</div>
-      </div>
-      <div class="card" style="margin-bottom:0">
-        <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px">💬 ЧАТОВ</div>
-        <div style="font-size:17px;font-weight:700;color:var(--blue)">${activeChats}</div>
-        <div style="font-size:9px;color:var(--hint);margin-top:2px">активных за период</div>
-      </div>
-    </div>
-
-    <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-        <div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px">🎯 ВЫПОЛНЕНИЕ ЦЕЛИ</div>
-        <span style="font-size:16px;font-weight:700;color:${pct>=100?"var(--green)":"var(--blue)"}">${pct}%</span>
-      </div>
-      <div style="height:6px;background:rgba(255,255,255,.08);border-radius:3px;overflow:hidden;margin-bottom:8px">
-        <div style="height:100%;width:${pct}%;background:${pct>=100?"var(--green)":"var(--btn)"};border-radius:3px;transition:width .6s"></div>
-      </div>
-      <div style="display:flex;justify-content:space-between;font-size:12px">
-        <span style="color:var(--hint)">Заработано: <b style="color:var(--blue)">${fmtA(opTotal)}</b></span>
-        <span style="color:var(--hint)">Цель: <b style="color:var(--text)">${fmtA(periodGoal)}</b></span>
       </div>
     </div>
 
     <div class="card">
       <div class="ct">По дням</div>
       <div style="position:relative;height:130px;width:100%;overflow:hidden"><canvas id="a-op-chart"></canvas></div>
-    </div>
-
-    <div class="card">
-      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:2px">
-        <div class="ct" style="margin-bottom:0">💵 Зарплата</div>
-        <span style="font-size:16px;font-weight:700;color:var(--orange)">${fmtA(periodSalary)}</span>
-      </div>
-      <div style="display:flex;gap:8px;margin-top:8px">
-        <div style="flex:1;background:rgba(255,255,255,.04);border-radius:8px;padding:8px;text-align:center">
-          <div style="font-size:13px;font-weight:700;color:var(--blue)">${fmtA(periodRevenue)}</div>
-          <div style="font-size:9px;color:var(--hint);margin-top:2px">Доход</div>
-        </div>
-        <div style="flex:1;background:rgba(255,255,255,.04);border-radius:8px;padding:8px;text-align:center">
-          <div style="font-size:13px;font-weight:700;color:var(--green)">${fmtA(periodSalary)}</div>
-          <div style="font-size:9px;color:var(--hint);margin-top:2px">По моделям</div>
-        </div>
-        <div style="flex:1;background:rgba(255,255,255,.04);border-radius:8px;padding:8px;text-align:center">
-          <div style="font-size:13px;font-weight:700;color:var(--red)">${fmtA(periodOwed)}</div>
-          <div style="font-size:9px;color:var(--hint);margin-top:2px">К выплате</div>
-        </div>
-      </div>
     </div>
 
     <div class="card">
@@ -1217,5 +1145,4 @@ function selectAnalyticsOp(tg){
   renderAnalytics();
 }
 function setAnalyticsTab(t){ S.analyticsTab=t; renderAnalytics(); }
-
 

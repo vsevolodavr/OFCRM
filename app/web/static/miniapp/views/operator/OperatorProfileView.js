@@ -700,20 +700,6 @@ function _renderOpStatsContent(op){
   const worstDayLabel=stat.worstRow?stat.worstRow.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"—";
 
   const opEntries=stat.entries;
-  const opEntriesAll=(INCOME_HISTORY||[]).filter(h=>{
-    if(String(h.tg)!==String(op.tg)) return false;
-    const d=_entryDate(h);
-    if(!d) return false;
-    return d>=stat.range.from && d<=stat.range.to;
-  });
-  const opApproved=opEntries.length;
-  const convRate=(opEntriesAll.length ? (opApproved/opEntriesAll.length*100) : 0).toFixed(1);
-  let streak=0;
-  for(let i=op.spark.length-1;i>=0;i--){
-    if((op.spark[i]||0)>0) streak++;
-    else break;
-  }
-  const activeChats=Math.round((op.earned||0)/50);
   const periodLabel = _opStatsPeriodLabel();
   const chips=renderOpStatsPeriodChips("profile");
 
@@ -731,11 +717,6 @@ function _renderOpStatsContent(op){
       <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">📊 СР. В ДЕНЬ</div>
       <div style="font-size:18px;font-weight:700;color:var(--blue)">${fmtA(avgDay)}</div>
     </div>
-    <div class="card" style="margin-bottom:0">
-      <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">🔁 КОНВЕРСИЯ</div>
-      <div style="font-size:18px;font-weight:700;color:var(--orange)">${convRate}%</div>
-      <div style="font-size:9px;color:var(--hint);margin-top:2px">фанов → покупка</div>
-    </div>
     <div class="card" style="margin-bottom:0;cursor:pointer" onclick="showDayStatsSheet(${bestDayNum})">
       <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">🔥 ЛУЧШИЙ ДЕНЬ</div>
       <div style="font-size:18px;font-weight:700;color:var(--green)">${fmtA(bestVal)}</div>
@@ -745,16 +726,6 @@ function _renderOpStatsContent(op){
       <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">📉 ХУДШИЙ ДЕНЬ</div>
       <div style="font-size:18px;font-weight:700;color:var(--red)">${fmtA(worstVal)}</div>
       <div style="font-size:10px;color:var(--hint);margin-top:2px">${worstDayLabel}${worstDayNum?" →":""}</div>
-    </div>
-    <div class="card" style="margin-bottom:0">
-      <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">🔥 СТРИК</div>
-      <div style="font-size:18px;font-weight:700;color:var(--green)">${streak} дн.</div>
-      <div style="font-size:9px;color:var(--hint);margin-top:2px">выполнение плана</div>
-    </div>
-    <div class="card" style="margin-bottom:0">
-      <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">💬 ЧАТОВ</div>
-      <div style="font-size:18px;font-weight:700;color:var(--blue)">${activeChats}</div>
-      <div style="font-size:9px;color:var(--hint);margin-top:2px">активных за период</div>
     </div>
   </div>`;
 
