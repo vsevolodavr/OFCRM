@@ -216,7 +216,7 @@ body.subpage-open .page.active{
 .agency-goal-amounts{gap:10px;flex:1;min-width:0}
 .agency-goal-earned{font-size:20px;font-weight:950;color:var(--blue);line-height:1.05}
 .goal-card-v3.agency-goal--done .agency-goal-earned{color:var(--green)}
-.agency-goal-target{font-size:20px!important;letter-spacing:-.4px}
+.agency-goal-target{font-size:20px!important;letter-spacing:-.4px;color:#fbbf24}
 .agency-goal-divider{width:1px;height:32px;background:rgba(255,255,255,.08);flex:0 0 1px}
 .agency-goal-avatar{background:linear-gradient(135deg,#1d4ed8,#60a5fa)!important;font-size:18px}
 .agency-goal-avatar-wrap{position:relative;flex:0 0 auto}
@@ -253,7 +253,7 @@ body.subpage-open .page.active{
 .goal-card-v3.agency-goal.agency-goal--done.agency-goal--hero{border-color:rgba(74,222,128,.28);box-shadow:0 12px 40px rgba(34,197,94,.1),inset 0 1px 0 rgba(255,255,255,.06)}
 .goal-card-v3.agency-goal.agency-goal--done.agency-goal--hero:before{background:radial-gradient(circle at 12% 0%,rgba(74,222,128,.22),transparent 50%)}
 .goal-card-v3.agency-goal .agency-goal-avatar{box-shadow:0 0 20px rgba(96,165,250,.25),inset 0 0 0 2px rgba(255,255,255,.18)}
-.goal-card-v3.agency-goal .ring{box-shadow:0 0 16px rgba(96,165,250,.18)}
+.goal-card-v3.agency-goal .ring{box-shadow:0 0 16px rgba(251,191,36,.2);background:conic-gradient(#fbbf24 calc(var(--pct)*1%),rgba(255,255,255,.09) 0)}
 .goal-card-v3.agency-goal .agency-goal-hero-head{margin-bottom:8px}
 .td2-metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:9px}
 .td2-metrics--compact{grid-template-columns:repeat(3,1fr)}
