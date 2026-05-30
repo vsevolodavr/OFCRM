@@ -1,4 +1,4 @@
-﻿:root {
+:root {
   --bg:#09111f; --bg-soft:#0e1930; --sec:#121d34; --sec-2:#182644; --text:#f8fbff; --hint:#90a0c3;
   --btn:#4f8cff; --btntxt:#ffffff; --r:18px;
   --green:#4ade80; --red:#ff7f88; --blue:#7bb2ff; --orange:#ffb45c;
@@ -353,23 +353,48 @@ body.operator-req-overlay-open{overflow:hidden}
 .salary-actions{display:flex;gap:5px;min-width:0}
 .salary-action-btn{flex:1;height:30px;padding:0 7px;border-radius:9px;font-size:10px;font-weight:700;border:1.5px solid rgba(37,99,235,.28);background:rgba(37,99,235,.1);color:var(--blue);cursor:pointer;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:background .15s,border-color .15s,color .15s}
 .salary-action-btn:active{background:rgba(37,99,235,.16);border-color:rgba(37,99,235,.38)}
+.model-payroll-titleline{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.model-payroll-name-wrap{display:flex;align-items:center;gap:7px;min-width:0;white-space:nowrap}
+.model-payroll-name{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.model-payroll-period{flex:0 0 auto;font-size:10px;font-weight:900;color:rgba(255,255,255,.72)}
+.model-payroll-earned{flex:0 1 auto;min-width:0;color:#4ade80;font-size:10px;font-weight:900;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.salary-widget--operator .model-payroll-titleline{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px}
+.salary-widget--operator .model-payroll-name-wrap{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:7px}
+.salary-widget--operator .model-payroll-earned{min-width:38px;max-width:58px;text-align:right}
+.model-payroll-metrics{grid-template-columns:minmax(94px,.9fr) minmax(0,1.1fr);align-items:stretch}
+.model-payroll-breakdown{display:flex;flex-direction:column;justify-content:center;gap:3px;min-width:0;background:rgba(16,185,129,.075);border-radius:9px;padding:6px 8px;color:#4ade80;font-size:9px;font-weight:800;line-height:1.12}
+.model-payroll-breakdown span{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0;white-space:nowrap}
+.model-payroll-breakdown b{font-size:8px;text-transform:uppercase;color:rgba(187,247,208,.72);letter-spacing:.25px;overflow:hidden;text-overflow:ellipsis}
+.model-payroll-actions{display:grid;grid-template-columns:34px minmax(0,1fr);gap:6px}
+.model-pct-square-btn{width:34px;height:30px;border-radius:9px;border:1px solid rgba(74,222,128,.28);background:rgba(74,222,128,.12);color:var(--green);font-size:10px;font-weight:900;line-height:1;cursor:pointer;white-space:nowrap}
+.model-payroll-payout-btn{width:100%;min-width:0}
 .salary-status-badge{align-self:flex-start;display:inline-flex;align-items:center;max-width:100%;height:19px;padding:0 7px;border-radius:999px;font-size:9px;font-weight:800;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.045);color:var(--hint)}
 .salary-status-badge.pending{color:var(--orange);background:rgba(245,158,11,.1);border-color:rgba(245,158,11,.22)}
 .salary-status-badge.paid{color:var(--green);background:rgba(74,222,128,.08);border-color:rgba(74,222,128,.18)}
 @media (max-width:430px){.salary-list{grid-template-columns:1fr}}
-.payroll-bulk-sheet .payroll-bulk-body{max-height:52vh;overflow-y:auto;margin-bottom:10px}
+.payroll-bulk-shell .payroll-bulk-body{max-height:none;overflow:visible;margin-bottom:0}
+.payroll-bulk-shell{display:flex;flex-direction:column;min-height:calc(100vh - 24px)}
+.payroll-bulk-shell .journal-list{flex:1;min-height:0;overflow:auto}
+.payroll-bulk-shell .payroll-bulk-footer{margin-top:10px;max-width:calc(100% - 58px)}
+.payroll-bulk-footer-sticky{position:sticky;bottom:0;z-index:2;background:linear-gradient(180deg,rgba(14,25,46,0),rgba(14,25,46,.92) 24%,rgba(14,25,46,.98));padding-bottom:4px}
+.payroll-bulk-skeleton{padding:8px 0}
+.payroll-bulk-skeleton-line{height:44px;border-radius:12px;background:rgba(255,255,255,.06);margin-bottom:8px;animation:pulse 1.2s ease-in-out infinite}
+.payroll-bulk-skeleton-line.short{height:28px;width:70%}
+@keyframes pulse{0%,100%{opacity:.55}50%{opacity:1}}
 .payroll-bulk-total{display:flex;align-items:center;justify-content:space-between;gap:10px;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.22);border-radius:12px;padding:11px 12px;margin-bottom:10px}
 .payroll-bulk-total span{font-size:11px;color:var(--hint);font-weight:800;text-transform:uppercase;letter-spacing:.35px}
 .payroll-bulk-total b{font-size:18px;font-weight:900;color:var(--orange)}
-.payroll-bulk-period-row{display:flex;align-items:stretch;gap:8px;margin-bottom:7px}
-.payroll-bulk-period-row .payroll-bulk-period{flex:1;min-width:0;margin-bottom:0}
-.payroll-bulk-period-row .payroll-bulk-cancel-batch-btn{align-self:center}
-.payroll-bulk-period{width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--sec);border:1px solid rgba(255,255,255,.07);border-radius:12px;padding:10px 11px;cursor:pointer;text-align:left;color:inherit}
+.payroll-bulk-period-card{margin-bottom:7px;background:var(--sec);border:1px solid rgba(255,255,255,.07);border-radius:12px;overflow:hidden}
+.payroll-bulk-period-card.open{border-color:rgba(37,99,235,.28)}
+.payroll-bulk-period{width:100%;display:grid;grid-template-columns:1fr auto auto;grid-template-areas:"label amt chevron" "meta amt chevron";align-items:center;gap:4px 10px;background:transparent;border:none;border-radius:0;padding:10px 11px;cursor:pointer;text-align:left;color:inherit}
+.payroll-bulk-period-expand{border-top:1px solid rgba(255,255,255,.08);padding:8px 10px 10px;background:rgba(255,255,255,.02)}
+.payroll-bulk-period-expand-actions{padding:0 10px 8px}
+.payroll-bulk-period-chevron{grid-area:chevron;font-size:10px;color:var(--hint);padding-left:2px}
 .payroll-bulk-period:active{background:rgba(255,255,255,.06)}
 .payroll-bulk-period-tag{display:inline-block;margin-left:6px;font-size:9px;font-weight:800;color:#93c5fd;background:rgba(96,165,250,.12);border:1px solid rgba(96,165,250,.24);border-radius:999px;padding:2px 6px;vertical-align:middle}
-.payroll-bulk-period-label{font-size:13px;font-weight:800;color:var(--text)}
-.payroll-bulk-period-meta{font-size:10px;color:var(--hint);margin-top:2px}
-.payroll-bulk-period-amt{font-size:14px;font-weight:900;color:var(--orange);white-space:nowrap}
+.payroll-bulk-period-label{grid-area:label;font-size:13px;font-weight:800;color:var(--text)}
+.payroll-bulk-period-meta{grid-area:meta;font-size:10px;color:var(--hint)}
+.payroll-bulk-period-amt{grid-area:amt;font-size:14px;font-weight:900;color:var(--orange);white-space:nowrap;align-self:center}
 .payroll-bulk-back{background:none;border:none;color:var(--blue);font-size:11px;font-weight:800;padding:0 0 8px;cursor:pointer}
 .payroll-bulk-period-head{margin-bottom:8px}
 .payroll-bulk-row-actions{display:flex;gap:10px;margin-bottom:8px}
@@ -382,7 +407,7 @@ body.operator-req-overlay-open{overflow:hidden}
 .payroll-bulk-row-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .payroll-bulk-row-name{font-size:12px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .payroll-bulk-row-amt{font-size:13px;font-weight:900;color:var(--orange);white-space:nowrap}
-.payroll-bulk-row-sub{font-size:10px;color:var(--hint);margin-top:3px;line-height:1.25}
+.payroll-bulk-row-sub{font-size:10px;color:var(--hint);margin-top:3px;line-height:1.35}
 .payroll-bulk-row-tags{display:flex;gap:4px;margin-top:4px;flex-wrap:wrap}
 .payroll-bulk-row-tags span{font-size:9px;font-weight:800;color:#93c5fd;background:rgba(96,165,250,.12);border:1px solid rgba(96,165,250,.24);border-radius:999px;padding:2px 6px}
 .payroll-bulk-mini-btn{flex-shrink:0;height:26px;padding:0 8px;border-radius:8px;font-size:9px;font-weight:800;border:1px solid rgba(37,99,235,.3);background:rgba(37,99,235,.12);color:var(--blue);cursor:pointer}
@@ -397,12 +422,15 @@ body.operator-req-overlay-open{overflow:hidden}
 .payroll-bulk-early-sub{font-size:11px;color:var(--text);font-weight:700;margin-top:2px}
 .payroll-bulk-early-mode-btn{flex-shrink:0;height:28px;padding:0 12px;border-radius:999px;font-size:10px;font-weight:800;border:1px solid rgba(37,99,235,.28);background:rgba(37,99,235,.1);color:var(--blue);cursor:pointer;white-space:nowrap}
 .payroll-bulk-early-mode-btn.active{background:rgba(37,99,235,.22);border-color:rgba(37,99,235,.45);color:#bfdbfe}
-.payroll-bulk-early-row{display:grid;grid-template-columns:1fr auto;gap:6px;align-items:center;padding:6px 0}
-.payroll-bulk-early-row.with-check{grid-template-columns:auto 1fr auto}
-.payroll-bulk-early-check,.payroll-bulk-early-check-spacer{width:16px;flex-shrink:0}
-.payroll-bulk-early-check-spacer{display:inline-block;height:16px}
-.payroll-bulk-early-name{font-size:12px;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.payroll-bulk-early-amt{font-size:12px;font-weight:900;color:var(--blue)}
+.payroll-bulk-early-list{border:1px solid rgba(255,255,255,.08);border-radius:12px;overflow:hidden;background:rgba(255,255,255,.02)}
+.payroll-bulk-early-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 12px;border-bottom:1px solid rgba(255,255,255,.08)}
+.payroll-bulk-early-main{flex:1;min-width:0}
+.payroll-bulk-early-metrics{font-size:10px;color:var(--hint);margin-top:2px;line-height:1.35}
+.payroll-bulk-early-row:last-child{border-bottom:none}
+.payroll-bulk-early-row.with-check{gap:8px}
+.payroll-bulk-early-check{width:16px;height:16px;flex-shrink:0;margin:0}
+.payroll-bulk-early-name{flex:1;min-width:0;font-size:12px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.2}
+.payroll-bulk-early-amt{flex-shrink:0;font-size:12px;font-weight:900;color:var(--blue);line-height:1.2;text-align:right}
 .payroll-bulk-period-head--with-action{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
 .payroll-bulk-cancel-batch-btn{flex-shrink:0;height:28px;padding:0 10px;border-radius:8px;font-size:10px;font-weight:800;border:1px solid rgba(239,68,68,.35);background:rgba(239,68,68,.12);color:#fca5a5;cursor:pointer;white-space:nowrap}
 /* legacy salary classes (sheets / other views) */
@@ -460,6 +488,7 @@ body.operator-req-overlay-open{overflow:hidden}
 /* ── Sheet ── */
 .overlay{position:fixed;inset:0;background:rgba(0,0,0,.68);backdrop-filter:blur(8px);z-index:200;display:none;align-items:flex-end}
 .overlay.open{display:flex}
+.overlay.over-subpage{z-index:320}
 .sheet{background:linear-gradient(180deg,#17233d,#10182d);border-radius:24px 24px 0 0;padding:22px 18px 24px;width:100%;max-height:82vh;overflow-y:auto;border-top:1px solid rgba(255,255,255,.08);box-shadow:0 -16px 40px rgba(0,0,0,.4)}
 .sheet.fullscreen{border-radius:0;max-height:100vh;height:100vh;padding:10px 10px 12px}
 .sheet h3{font-size:17px;font-weight:800;margin-bottom:16px}
@@ -493,6 +522,16 @@ option:hover{
   flex:none;
   overflow:visible;
   min-height:0;
+}
+.subpage-panel .journal-shell.payroll-bulk-shell{
+  display:flex;
+  flex-direction:column;
+  min-height:calc(100vh - 24px);
+}
+.subpage-panel .payroll-bulk-shell .journal-list{
+  flex:1;
+  min-height:0;
+  overflow:auto;
 }
 .subpage-panel .journal-footer{
   margin-top:10px;
@@ -726,7 +765,72 @@ canvas{max-width:100%;display:block;}
 /* ── Codex UI overrides: teams, agency goal, payroll ── */
 .owner-team-mock .team-card{display:flex;flex-direction:column;min-height:198px;width:100%;max-width:100%;padding:12px}
 .owner-team-mock .team-card .between:first-child{align-items:flex-start;gap:10px}
-.owner-team-mock .team-card .team-grid{margin:8px 0 10px}
+
+
+.team-card-head{display:grid;width:100%;margin-bottom:2px;grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"avatar title meta" "avatar sub meta";column-gap:10px;row-gap:2px;align-items:start}
+.team-card-head-avatar{grid-area:avatar;display:flex;align-items:flex-start}
+.team-card-head-title{grid-area:title;min-width:0}
+.team-card-head-sub{grid-area:sub;min-width:0;line-height:1.25}
+.team-card-title-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;width:100%;flex-wrap:nowrap}
+.team-card-title-row .team-name{min-width:0;flex:0 1 auto;font-size:15px;font-weight:900;line-height:1.15}
+.team-card-title-meta{display:flex;align-items:baseline;justify-content:flex-end;gap:8px;flex-shrink:0;margin-left:auto}
+.team-card-today{font-size:10px;color:var(--hint);font-weight:800;white-space:nowrap;flex-shrink:0;line-height:1.2}
+.team-card-srok{font-size:10px;font-weight:900;color:#bfdbfe;white-space:nowrap;line-height:1.2;text-align:right}
+.team-card-srok.is-overdue{color:#fb923c}
+.team-card-days-inline{font-size:10px;font-weight:900;color:#bfdbfe;white-space:nowrap;flex-shrink:0;line-height:1.2}
+.team-card-days-inline.is-overdue{color:#fb923c}
+.team-card--static{cursor:default;pointer-events:none}
+.team-card--static .team-card-online,.team-card--static .team-card-detail-actions,.team-card--static .team-card-metric--clickable,.team-card--static .ui-chip-btn,.team-card--static button,.team-card--static .team-operators-sheet-trigger{pointer-events:auto;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.owner-team-mock .team-card.team-card--static{cursor:default;pointer-events:none}
+.owner-team-mock .team-card.team-card--static:active{transform:none;border-color:rgba(255,255,255,.08)}
+.team-card--detail{margin-bottom:12px}
+.team-card-detail-actions{display:flex;align-items:center;gap:4px;flex-shrink:0;margin-right:6px}
+.team-card .ui-chip-btn--xs{height:24px;padding:0 7px;border-radius:8px;font-size:9px;font-weight:800}
+.team-card-goal-remaining-row{display:flex;align-items:baseline;justify-content:flex-end;gap:6px;flex-wrap:nowrap;text-align:right;min-width:0;max-width:min(46vw,170px)}
+.team-card-goal-days-inline,.team-card-goal-remaining-text{font-size:clamp(11px,3.1vw,13px);font-weight:950;line-height:1.1;white-space:nowrap}
+.team-card-goal-days-inline{color:#bfdbfe;flex-shrink:0}
+.team-card-goal-days-inline.is-overdue{color:#fb923c}
+.team-card-goal-remaining-text{color:#cbd5e1}
+.team-card-head-meta{grid-area:meta;display:flex;align-items:flex-end;gap:8px;justify-content:flex-end;align-self:start;text-align:right;flex-wrap:wrap}
+.team-card-days-left{font-size:10px;font-weight:900;color:#bfdbfe;white-space:nowrap;line-height:1.35;padding-bottom:1px}
+.team-card-days-left.is-overdue{color:#fb923c}
+.team-card-online{text-align:right;flex-shrink:0;background:transparent;border:0;padding:0;cursor:pointer}
+.team-card-online-label{display:block;font-size:9px;color:var(--hint);text-transform:uppercase;font-weight:800;letter-spacing:.35px;line-height:1.1}
+.team-card-online-val{display:block;font-size:clamp(13px,3.6vw,15px);font-weight:950;line-height:1.05;margin-top:2px}
+.team-card-online-count{color:var(--green)!important}
+.team-card-online-total{color:var(--hint);font-weight:800;font-size:clamp(11px,3.1vw,12px)}
+.team-card-goal-row{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin:6px 0 8px}
+.team-card-goal-main{min-width:0;flex:1}
+.team-card-goal-target{font-size:clamp(22px,6vw,28px);font-weight:950;letter-spacing:-.6px;line-height:1;color:var(--blue)}
+.team-card-goal-earned{margin-top:6px;font-size:10px;font-weight:950;color:#93c5fd;line-height:1.2}
+.team-card-goal-side{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.team-card-goal-side .team-card-goal-remaining-text{font-size:clamp(11px,3.1vw,13px);font-weight:950;color:#cbd5e1;line-height:1.1;white-space:nowrap;text-align:right}
+
+.team-card .ring{width:var(--app-ring);height:var(--app-ring);border-radius:50%;background:conic-gradient(from -90deg,var(--blue) 0deg,var(--purple) calc(var(--pct)*3.6deg),rgba(255,255,255,.09) calc(var(--pct)*3.6deg));display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.team-card .ring span{width:var(--app-ring-inner);height:var(--app-ring-inner);border-radius:50%;background:#0d1528;display:flex;align-items:center;justify-content:center;font-size:clamp(10px,3vw,11px);font-weight:950;color:var(--blue)}
+.team-card-metrics-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(52px,auto));gap:6px;width:100%;margin:8px 0 10px}
+.team-card-metrics-grid .team-card-metric{background:rgba(255,255,255,.045);border-radius:10px;padding:clamp(6px,1.9vw,8px);min-height:52px;display:flex;flex-direction:column;justify-content:center;min-width:0;text-align:left}
+.team-card-metrics-grid span{display:block;font-size:clamp(8px,2.3vw,9px);color:var(--hint);text-transform:uppercase;font-weight:800;letter-spacing:.2px}
+.team-card-metrics-grid b{display:block;font-size:clamp(11px,3.1vw,12px);font-weight:950;line-height:1.15;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.team-card-metrics-grid b.metric-blue{color:var(--blue)}
+.team-card-metrics-grid b.metric-green{color:var(--green)}
+.team-card-metrics-grid b.metric-red{color:var(--red)}
+.team-card-metric--clickable{cursor:pointer;transition:background .12s,border-color .12s;border:1px solid transparent;border-radius:10px}
+.team-card-metric--clickable:active{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.08)}
+.team-metrics-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px;margin:8px 0 10px;width:100%}
+.team-metrics-grid .team-metric-cell{background:rgba(255,255,255,.045);border-radius:10px;padding:clamp(6px,1.9vw,8px);min-height:52px;display:flex;flex-direction:column;justify-content:center;min-width:0;text-align:left}
+.team-metrics-grid .team-metric-cell:nth-child(-n+3){grid-column:span 4}
+.team-metrics-grid .team-metric-cell:nth-child(n+4){grid-column:span 3}
+.team-metrics-grid span{display:block;font-size:clamp(8px,2.3vw,9px);color:var(--hint);text-transform:uppercase;font-weight:800;letter-spacing:.2px}
+.team-metrics-grid b{display:block;font-size:clamp(11px,3.1vw,12px);font-weight:950;line-height:1.15;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.team-metrics-grid b.metric-blue{color:var(--blue)}
+.team-metrics-grid b.metric-green{color:var(--green)}
+.team-metrics-grid b.metric-red{color:var(--red)}
+@media (max-width:430px){
+  .team-metrics-grid .team-metric-cell:nth-child(-n+3){grid-column:span 12}
+  .team-metrics-grid .team-metric-cell:nth-child(n+4){grid-column:span 6}
+  .team-card-metrics-grid{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(48px,auto))}
+}
 .owner-team-mock .team-card-bottom{margin-top:8px;gap:8px;align-items:center}
 .owner-team-mock .team-card-bottom .row{flex-shrink:0;flex-wrap:wrap;justify-content:flex-end}
 .owner-team-mock .team-operators-sheet-trigger{display:inline-flex;align-items:center;justify-content:flex-start;gap:6px;flex:0 0 auto;width:auto;min-height:30px;border:1px solid rgba(255,255,255,.10);background:rgba(255,255,255,.04);color:#dbe6ff;border-radius:11px;padding:6px 10px;font-size:11px;font-weight:800;cursor:pointer;box-shadow:none}

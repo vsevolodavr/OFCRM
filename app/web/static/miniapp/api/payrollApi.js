@@ -72,9 +72,12 @@
     });
   }
 
-  function bulkSummary(kind) {
+  function bulkSummary(kind, opts) {
     const k = kind === "models" ? "models" : "operators";
-    return global.MiniAppApi.request(`/api/miniapp/payroll/bulk?kind=${k}&_ts=${Date.now()}`, { cache: "no-store" });
+    const lite = opts && opts.lite !== false;
+    const q = new URLSearchParams({ kind: k, _ts: String(Date.now()) });
+    if (lite) q.set("lite", "1");
+    return global.MiniAppApi.request(`/api/miniapp/payroll/bulk?${q.toString()}`, { cache: "no-store" });
   }
 
   function bulkPay(kind, payoutIds) {

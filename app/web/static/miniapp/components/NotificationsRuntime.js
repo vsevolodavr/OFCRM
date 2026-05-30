@@ -143,28 +143,47 @@ async function performDeleteIncomeEntry(entryId){
   }
 }
 
-function openIncomeScreen(token){
-  if(!token){ toast("Скрин не найден"); return; }
-  const src = IncomeApi.screenUrl(token);
-  const body = `<div class="journal-shell" style="padding:12px 14px 24px">
-    <div class="journal-header"><div style="font-size:14px;font-weight:900">Скрин платежа</div></div>
-    <div style="background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:8px;margin-bottom:10px">
-      <img src="${src}" style="width:100%;height:auto;max-height:70vh;object-fit:contain;border-radius:10px" onerror="this.style.display='none';document.getElementById('screen-open-fallback').style.display='block'">
-      <div id="screen-open-fallback" style="display:none;font-size:12px;color:var(--hint);padding:8px 4px">Не удалось открыть скрин в этом окне.</div>
+let __incomeScreenBlobUrl = null;
+
+function revokeIncomeScreenBlob(){
+  if(__incomeScreenBlobUrl){
+    try { URL.revokeObjectURL(__incomeScreenBlobUrl); } catch(e) {}
+    __incomeScreenBlobUrl = null;
+  }
+}
+
+function _incomeScreenViewerHtml(blobUrl){
+  const safeSrc = String(blobUrl || "").replace(/"/g, "&quot;");
+  return `<div style="background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:8px;margin-bottom:10px">
+      <img src="${safeSrc}" style="width:100%;height:auto;max-height:70vh;object-fit:contain;border-radius:10px">
     </div>
-    <button class="sheetbtn" onclick="window.open('${src}','_blank')">Открыть в браузере</button>
-  </div>`;
-  if(typeof isSubpageStackActive === "function" && isSubpageStackActive() && typeof pushSubpage === "function"){
-    pushSubpage({ key:`screen-${token}`, render:()=>body, replace:false });
+    <button class="sheetbtn" onclick="window.open('${safeSrc}','_blank')">Открыть в браузере</button>`;
+}
+
+async function openIncomeScreen(token){
+  if(!token){ toast("Скрин не найден"); return; }
+  revokeIncomeScreenBlob();
+  let blobUrl = "";
+  try{
+    blobUrl = await IncomeApi.fetchScreenObjectUrl(token);
+    __incomeScreenBlobUrl = blobUrl;
+  }catch(e){
+    toast("Не удалось открыть скрин");
     return;
   }
-  showSheet(`<h3>Скрин платежа</h3>
-    <div style="background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:8px;margin-bottom:10px">
-      <img src="${src}" style="width:100%;height:auto;max-height:70vh;object-fit:contain;border-radius:10px" onerror="this.style.display='none';document.getElementById('screen-open-fallback').style.display='block'">
-      <div id="screen-open-fallback" style="display:none;font-size:12px;color:var(--hint);padding:8px 4px">Не удалось открыть скрин в этом окне.</div>
-    </div>
-    <button class="sheetbtn" onclick="window.open('${src}','_blank')">Открыть в браузере</button>
-    <button class="sheetbtn cancel" onclick="closeSheet()">Закрыть</button>`);
+  const viewer = _incomeScreenViewerHtml(blobUrl);
+  if(typeof isSubpageStackActive === "function" && isSubpageStackActive() && typeof pushSubpage === "function"){
+    pushSubpage({
+      key:`screen-${token}`,
+      render:()=>`<div class="journal-shell" style="padding:12px 14px 24px">
+        <div class="journal-header"><div style="font-size:14px;font-weight:900">Скрин платежа</div></div>
+        ${viewer}
+      </div>`,
+      replace:false,
+    });
+    return;
+  }
+  showSheet(`<h3>Скрин платежа</h3>${viewer}<button class="sheetbtn cancel" onclick="closeSheet()">Закрыть</button>`);
 }
 
 async function markOperatorNotificationsReadAll(){
@@ -219,12 +238,14 @@ async function startLivePolling(){
         }
         lastOpCount=nextOpCount;
       }
-      if(S.page==="income" && !isIncomeDraftFocused()) renderIncome();
-      else if(typeof refreshInsightBannersSoft==="function"){
+      if(typeof refreshInsightBannersSoft==="function"){
         const now = Date.now();
         if(document.visibilityState === "visible" && (now - lastInsightRefreshAt) >= INSIGHT_REFRESH_MS){
           lastInsightRefreshAt = now;
-          ["insight-banners-agency","insight-banners-team","insight-banners-income","insight-banners-admin"].forEach((id)=>{
+          const bannerIds = S.page==="income"
+            ? ["insight-banners-income"]
+            : ["insight-banners-agency","insight-banners-team","insight-banners-admin"];
+          bannerIds.forEach((id)=>{
             const bannerEl=document.getElementById(id);
             if(!bannerEl || !bannerEl.querySelector(".insight-carousel")) return;
             const rect = bannerEl.getBoundingClientRect();
@@ -232,6 +253,9 @@ async function startLivePolling(){
             if(visible) refreshInsightBannersSoft(id);
           });
         }
+      }
+      if(S.page==="stats" && typeof refreshTeamOnlineCounts==="function"){
+        refreshTeamOnlineCounts();
       }
       if(S.page==="profile") renderProfile();
       buildNav();

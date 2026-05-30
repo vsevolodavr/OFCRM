@@ -189,9 +189,6 @@
     if (!ctx.sections.length) return;
 
     try {
-      if (typeof global.invalidateInsightCache === "function") {
-        global.invalidateInsightCache();
-      }
       const period = appState().insightLeaderboardPeriod || "day";
       const data = await global.loadInsightData(ctx, period, { skipCache: true });
       const slidesPack = global.buildInsightSlides(data, ctx, period);
@@ -541,7 +538,18 @@
       const teamId = achScope === "team" ? ctx.achievementsTeamId : null;
       const r = await global.TeamApi.activityFeed({ teamId, limit: 200, scope: achScope });
       const j = await r.json().catch(() => ({ ok: false }));
-      return j.ok ? (j.items || []) : [];
+      const activity = j.ok ? (j.items || []) : [];
+      let bestChecks = [];
+      if (global.TeamApi.bestChecks) {
+        const scopes = [achScope === "agency" ? "agency" : "team"];
+        const bcR = await global.TeamApi.bestChecks({
+          teamId,
+          scopes: scopes.join(","),
+        });
+        const bcJ = await bcR.json().catch(() => ({ ok: false }));
+        bestChecks = bcJ.ok ? (bcJ.items || []) : [];
+      }
+      return { activity, bestChecks };
     }
     if (session.sectionId === "risk") {
       const r = await global.TeamApi.riskSummary(ctx.riskTeamId);
@@ -549,6 +557,22 @@
       return j.ok ? (j.items || []) : [];
     }
     return [];
+  }
+
+  function filterBestCheckItems(items, session) {
+    let rows = (items || []).slice();
+    const J = global.JournalFilterSheets;
+    const opSel = session.operatorFilters;
+    if (J && opSel && opSel.size) {
+      rows = rows.filter((x) => opSel.has(String(x.operator_id || "")));
+    } else if (session.operatorFilter) {
+      rows = rows.filter((x) => String(x.operator_id || "") === String(session.operatorFilter));
+    }
+    if (session.mode) {
+      const rg = journalRange(session);
+      rows = rows.filter((x) => inRange(x.occurred_at || x.created_at, rg));
+    }
+    return rows;
   }
 
   function filterItems(items, session, ctx) {
@@ -711,12 +735,24 @@
 
   async function loadInsightJournalList(session, ctx) {
     try {
-      const items = await fetchSectionItems(session, ctx);
+      const loaded = await fetchSectionItems(session, ctx);
+      const items = session.sectionId === "achievements" && loaded && !Array.isArray(loaded)
+        ? (loaded.activity || [])
+        : loaded;
+      const bestChecks = session.sectionId === "achievements" && loaded && !Array.isArray(loaded)
+        ? (loaded.bestChecks || [])
+        : [];
       const filtered = filterItems(items, session, ctx);
+      const filteredBestChecks = session.sectionId === "achievements"
+        ? filterBestCheckItems(bestChecks, session)
+        : [];
       const period = session.sectionId === "leaderboard" ? session.leaderboardPeriod : "day";
-      const data = { leaderboard: [], activity: [], risk: [] };
+      const data = { leaderboard: [], activity: [], risk: [], bestChecks: [] };
       if (session.sectionId === "leaderboard") data.leaderboard = filtered;
-      else if (session.sectionId === "achievements") data.activity = filtered;
+      else if (session.sectionId === "achievements") {
+        data.activity = filtered;
+        data.bestChecks = filteredBestChecks;
+      }
       else data.risk = filtered;
 
       if (typeof global.buildInsightSlides !== "function") return;

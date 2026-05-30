@@ -38,7 +38,22 @@
   }
 
   function screenUrl(token) {
-    return `/api/miniapp/income/screens/${token}`;
+    return `/api/miniapp/income/screens/${encodeURIComponent(String(token || ""))}`;
+  }
+
+  async function fetchScreenObjectUrl(token) {
+    const response = await global.MiniAppApi.request(screenUrl(token), { cache: "no-store" });
+    if (!response.ok) {
+      const data = await response.json().catch(function () {
+        return {};
+      });
+      throw new Error(data.error || data.message || "screen_load_failed");
+    }
+    const blob = await response.blob();
+    if (!blob || !blob.size) {
+      throw new Error("empty_screen");
+    }
+    return URL.createObjectURL(blob);
   }
 
   function lateIncomeBounds() {
@@ -52,6 +67,7 @@
     cancel: cancel,
     uploadScreen: uploadScreen,
     screenUrl: screenUrl,
+    fetchScreenObjectUrl: fetchScreenObjectUrl,
     lateIncomeBounds: lateIncomeBounds,
   };
 })(window);

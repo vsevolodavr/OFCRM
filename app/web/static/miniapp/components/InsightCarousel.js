@@ -97,6 +97,56 @@
     return (Array.isArray(slides) ? slides : []).map(slideSignature).join("|");
   }
 
+  function slidesStructuralSignature(slides) {
+    return (Array.isArray(slides) ? slides : []).map((slide, index) => `${slide && slide.id != null ? slide.id : index}`).join("|");
+  }
+
+  function patchSlideContent(bannerEl, slide) {
+    if (!bannerEl || !slide) return;
+    const who = bannerEl.querySelector(".insight-banner-v2-who");
+    if (who) who.textContent = slide.who || slide.title || "";
+    const headline = bannerEl.querySelector(".insight-banner-v2-headline");
+    if (headline) headline.textContent = slide.headline || slide.title || "";
+    const team = bannerEl.querySelector(".insight-banner-v2-team");
+    const teamText = slide.teamLabel || "";
+    if (team) {
+      if (teamText) team.textContent = teamText;
+      else team.remove();
+    }
+    const ctx = bannerEl.querySelector(".insight-banner-v2-context");
+    const ctxText = slide.context || "";
+    if (ctx) {
+      if (ctxText) ctx.textContent = ctxText;
+      else ctx.remove();
+    } else if (ctxText) {
+      const body = bannerEl.querySelector(".insight-banner-v2-body");
+      if (body) body.insertAdjacentHTML("beforeend", `<span class="insight-banner-v2-context">${escapeHtml(ctxText)}</span>`);
+    }
+    const metricsWrap = bannerEl.querySelector(".insight-banner-v2-metrics");
+    const metricsHtml = renderMetricsHtml(slide.metrics);
+    if (metricsWrap) {
+      if (metricsHtml) metricsWrap.outerHTML = metricsHtml;
+      else metricsWrap.remove();
+    } else if (metricsHtml) {
+      const headlineEl = bannerEl.querySelector(".insight-banner-v2-headline");
+      if (headlineEl) headlineEl.insertAdjacentHTML("afterend", metricsHtml);
+    }
+    const badge = bannerEl.querySelector(".insight-banner-v2-badge-inner");
+    if (badge) badge.textContent = slide.badge || slide.icon || "•";
+    const slideEl = bannerEl.closest(".insight-banner-slide");
+    if (slideEl) slideEl.style.setProperty("--banner-accent", slide.accent || "#14532d");
+  }
+
+  function patchTrackContent(track, slides) {
+    const items = Array.isArray(slides) ? slides : [];
+    items.forEach((slide, logicalIdx) => {
+      track.querySelectorAll(`.insight-banner-slide[data-logical-index="${logicalIdx}"]`).forEach((node) => {
+        const banner = node.querySelector(".insight-banner-v2");
+        if (banner) patchSlideContent(banner, slide);
+      });
+    });
+  }
+
   function buildTrackHtml(slides) {
     const items = Array.isArray(slides) ? slides : [];
     if (items.length <= 1) {
@@ -152,7 +202,6 @@
     let progressTimer = null;
     let dragState = null;
     let suppressClick = false;
-    let pendingFrontUpdate = false;
     let programmaticScroll = false;
     let isLoopJumping = false;
     let phase = "idle";
@@ -302,11 +351,6 @@
     }
 
     function advanceAutoplay(fromIdx) {
-      if (pendingFrontUpdate) {
-        pendingFrontUpdate = false;
-        goToLogicalIndex(0, false, false, null, fromIdx);
-        return;
-      }
       const nextIdx = (fromIdx + 1) % list.length;
       goToLogicalIndex(nextIdx, true, false, "forward", fromIdx);
     }
@@ -559,30 +603,29 @@
       if (!incoming.length) return;
       const nextSignature = slidesSignature(incoming);
       if (nextSignature === currentSignature) return;
-      const frontChanged = incoming[0] && incoming[0].id !== list[0]?.id;
+      const prevStructural = slidesStructuralSignature(list);
+      const nextStructural = slidesStructuralSignature(incoming);
       const prevId = list[active]?.id;
       currentSignature = nextSignature;
       list.splice(0, list.length, ...incoming);
-      track.innerHTML = buildTrackHtml(list);
-      bindBannerClicks();
-      refreshDots(list.length, active);
+
+      if (nextStructural === prevStructural) {
+        patchTrackContent(track, list);
+        return;
+      }
 
       let nextIdx = active;
       if (prevId) {
         const found = list.findIndex((s) => s.id === prevId);
         if (found >= 0) nextIdx = found;
       }
-      if (nextIdx >= list.length) nextIdx = list.length - 1;
+      if (nextIdx >= list.length) nextIdx = Math.max(0, list.length - 1);
 
-      if (frontChanged) {
-        pendingFrontUpdate = true;
-        active = nextIdx;
-        goToLogicalIndex(nextIdx, false, false);
-      } else {
-        pendingFrontUpdate = false;
-        active = nextIdx;
-        goToLogicalIndex(nextIdx, false, false);
-      }
+      track.innerHTML = buildTrackHtml(list);
+      bindBannerClicks();
+      refreshDots(list.length, nextIdx);
+      active = nextIdx;
+      goToLogicalIndex(nextIdx, false, false);
     }
 
     function updateSlides(newSlides) {

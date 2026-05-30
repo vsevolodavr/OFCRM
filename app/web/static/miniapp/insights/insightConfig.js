@@ -1,8 +1,10 @@
 (function initInsightConfig(global) {
   const ACHIEVEMENT_BANNER_TYPES = {
     big_sale_500_plus: { icon: "🔥", accent: "#3b1f0f" },
-    big_sale_600_plus: { icon: "🔥", accent: "#3b1f0f" },
+    big_sale_700_plus: { icon: "🔥", accent: "#3b1f0f" },
     big_sale_1000_plus: { icon: "💎", accent: "#1e1b4b" },
+    big_sale_1500_plus: { icon: "💎", accent: "#1e1b4b" },
+    big_sale_2000_plus: { icon: "👑", accent: "#854d0e" },
     kpi_goal_hit: { icon: "🎯", accent: "#14532d" },
     kpi_day_3_plus: { icon: "⚡", accent: "#422006" },
     team_goal_hit: { icon: "🏁", accent: "#0c4a6e" },

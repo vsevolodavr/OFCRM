@@ -243,22 +243,24 @@ function _renderOpTeamTab(op){
   });
 
   // Одна длинная плашка — ср/лучший/худший
-  const dData=dailySeries.totals;
+  const dayRows=buildDailyRowsFromEntries(getApprovedEntriesByRange(goalInfo.from, goalInfo.to, { opTg: op.tg }), goalInfo.from, goalInfo.to);
+  const dData=dayRows.map(r=>Math.round(Number(r.value||0)));
   const avgDay=Math.round(opPeriodEarned/Math.max(dData.length,1));
-  const bestVal=Math.max(...dData);
-  const worstFiltered=dData.filter(v=>v>0);
-  const worstVal=worstFiltered.length?Math.min(...worstFiltered):0;
-  const bestDay=dData.indexOf(bestVal)+1;
-  const worstDay=dData.indexOf(worstVal)+1;
-  const mn=NOW.toLocaleString("ru",{month:"long"});
+  const positive=dayRows.filter(r=>Number(r.value||0)>0);
+  const bestRow=positive.length?positive.reduce((a,b)=>b.value>a.value?b:a):null;
+  const worstRow=positive.length?positive.reduce((a,b)=>b.value<a.value?b:a):null;
+  const bestVal=bestRow?Math.round(Number(bestRow.value||0)):0;
+  const worstVal=worstRow?Math.round(Number(worstRow.value||0)):0;
+  const bestClick=bestRow&&bestVal>0?`showOpDayDetailSheet(${bestRow.date.getDate()}, ${bestRow.date.getFullYear()}, ${bestRow.date.getMonth()})`:"";
+  const worstClick=worstRow&&worstVal>0?`showOpDayDetailSheet(${worstRow.date.getDate()}, ${worstRow.date.getFullYear()}, ${worstRow.date.getMonth()})`:"";
 
   const statStrip=renderPeriodStatsStrip({
     avg: avgDay,
     best: bestVal,
-    bestDate: bestDay > 0 ? `${bestDay} ${mn}` : "",
+    bestDate: bestRow?bestRow.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"",
     worst: worstVal,
-    worstDate: worstDay > 0 ? `${worstDay} ${mn}` : "",
-  });
+    worstDate: worstRow?worstRow.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"",
+  }, { bestClick, worstClick });
 
   // График по дням + кнопка Детали
   const chartCard=`<div class="card" style="margin-bottom:10px">
@@ -326,8 +328,9 @@ function _drawOpTeamChart(op){
   const { goalInfo } = getOperatorTeamContext(op);
   const dailySeries = buildOperatorGoalPeriodDailySeries(op, goalInfo);
   const earned=Number(targetInfo.total || dailySeries.totals.reduce((sum, value)=>sum + value, 0) || op.earned || 0);
-  const dLabels=dailySeries.labels;
-  const dData=dailySeries.totals;
+  const dayRows=buildDailyRowsFromEntries(getApprovedEntriesByRange(goalInfo.from, goalInfo.to, { opTg: op.tg }), goalInfo.from, goalInfo.to);
+  const dLabels=dayRows.map(r=>r.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit"}));
+  const dData=dayRows.map(r=>Math.round(Number(r.value||0)));
   const avgVal=Math.round(earned/Math.max(dLabels.length,1));
   _opProfChart=new Chart(cc,{type:"bar",data:{labels:dLabels,datasets:[
     {label:"Факт",data:dData,backgroundColor:"rgba(251,146,60,.55)",borderColor:"#fb923c",borderWidth:1,borderRadius:3},
@@ -342,46 +345,69 @@ function _drawOpTeamChart(op){
 function showOpAllDaysSheet(){
   const op=getCurrentOperator();
   const { goalInfo } = getOperatorTeamContext(op);
-  const dailySeries = buildOperatorGoalPeriodDailySeries(op, goalInfo);
-  const mn=goalInfo.from.toLocaleString("ru",{month:"long"});
-  const dData=dailySeries.totals;
-  const bestVal=Math.max(...dData);
-  const filtPos=dData.filter(v=>v>0); const worstVal=filtPos.length?Math.min(...filtPos):0;
-  const rows=dData.map((total,i)=>{
-    const d=i+1;
-    const isBest=total===bestVal&&total>0;
-    const isWorst=total===worstVal&&total>0;
-    return `<div onclick="showOpDayDetailSheet(${d})"
-      style="display:flex;justify-content:space-between;align-items:center;padding:10px 8px;border-radius:10px;cursor:pointer;border-bottom:1px solid rgba(255,255,255,.04)"
-      ontouchstart="this.style.background='rgba(255,255,255,.06)'" ontouchend="this.style.background='transparent'">
-      <div style="font-size:13px;color:var(--hint)">${d<10?"0"+d:d} ${mn}${isBest?" 🔥":isWorst?" 📉":""}</div>
+  const dayRows=buildDailyRowsFromEntries(getApprovedEntriesByRange(goalInfo.from, goalInfo.to, { opTg: op.tg }), goalInfo.from, goalInfo.to);
+  const positive=dayRows.filter(r=>Number(r.value||0)>0);
+  const bestRow=positive.length?positive.reduce((a,b)=>b.value>a.value?b:a):null;
+  const worstRow=positive.length?positive.reduce((a,b)=>b.value<a.value?b:a):null;
+  const rows=dayRows.map((row)=>{
+    const total=Math.round(Number(row.value||0));
+    const d=row.date;
+    const ds=d.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"});
+    const isBest=bestRow && row.key===bestRow.key;
+    const isWorst=worstRow && row.key===worstRow.key;
+    const click=total>0?`showOpDayDetailSheet(${d.getDate()}, ${d.getFullYear()}, ${d.getMonth()})`:"void 0";
+    return `<div onclick="${click}" style="display:flex;justify-content:space-between;align-items:center;padding:10px 8px;border-radius:10px;cursor:${total>0?"pointer":"default"};border-bottom:1px solid rgba(255,255,255,.04)" ontouchstart="this.style.background='rgba(255,255,255,.06)'" ontouchend="this.style.background='transparent'">
+      <div style="font-size:13px;color:var(--hint)">${ds}${isBest?" 🔥":isWorst?" 📉":""}</div>
       <div style="display:flex;align-items:center;gap:8px">
         <div style="font-size:14px;font-weight:700;color:${total>0?"var(--blue)":"rgba(255,255,255,.2)"}">${total>0?fmtA(total):"—"}</div>
         ${total>0?`<span style="color:var(--hint)">›</span>`:""}
       </div>
     </div>`;
   }).join("");
-  const myTotal=dData.reduce((a,b)=>a+b,0);
-  openJournalSubpage("op-all-days", () => `<div class="journal-shell">
-    <div class="journal-header">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
-        <div style="font-size:14px;font-weight:900">📅 Мои дни — ${mn}</div>
-      </div>
-      <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--hint)">
-        <span>${DAY_OF_MONTH} дней данных</span>
-        <span>Итого: <b style="color:var(--blue)">${fmtA(myTotal)}</b></span>
-      </div>
-    </div>
-    <div class="journal-list">${rows}</div>
-  </div>`);
+  const myTotal=dayRows.reduce((s,r)=>s+Number(r.value||0),0);
+  const rangeLabel=`${goalInfo.from.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"})} — ${goalInfo.to.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"})}`;
+  openJournalSubpage("op-all-days", () => `<div class="journal-shell"><div class="journal-header"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px"><div style="font-size:14px;font-weight:900">📅 Мои дни</div></div><div style="display:flex;justify-content:space-between;font-size:12px;color:var(--hint)"><span>${rangeLabel}</span><span>Итого: <b style="color:var(--blue)">${fmtA(myTotal)}</b></span></div></div><div class="journal-list">${rows}</div></div>`);
 }
 
-function showOpDayDetailSheet(dayNum){
+function renderOperatorFinanceCalendar(op){
+  const offset=Math.min(0, S.opStatsDetailMonthOffset||0);
+  S.opStatsDetailMonthOffset=offset;
+  const monthDate=new Date(NOW.getFullYear(), NOW.getMonth()+offset, 1);
+  const y=monthDate.getFullYear();
+  const m=monthDate.getMonth();
+  const firstDow=(new Date(y,m,1).getDay()+6)%7;
+  const daysInMon=new Date(y,m+1,0).getDate();
+  const wk=["Пн","Вт","Ср","Чт","Пт","Сб","Вс"];
+  const entries=getApprovedEntries({ opTg: op.tg });
+  const dailyTotals=_buildDailyTotalsForMonth(entries, monthDate);
+  const maxVal=Math.max(...dailyTotals,1);
+  let cells="";
+  for(let i=0;i<firstDow;i++) cells+=`<div style="aspect-ratio:1;border-radius:8px;background:rgba(255,255,255,.02)"></div>`;
+  for(let d=1; d<=daysInMon; d++){
+    const val=dailyTotals[d-1]||0;
+    const isFuture=offset===0 && d>NOW.getDate();
+    const intensity=val>0?Math.min(val/maxVal,1):0;
+    const bg=isFuture?"rgba(255,255,255,.03)":val>0?`rgba(37,99,235,${0.1+intensity*0.45})`:"rgba(255,255,255,.04)";
+    const click=(!isFuture && val>0)?`showOpDayDetailSheet(${d}, ${y}, ${m})`:"void 0";
+    cells+=`<div onclick="${click}" style="aspect-ratio:1;border-radius:8px;background:${bg};border:1px solid rgba(255,255,255,.06);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;cursor:${(!isFuture && val>0)?"pointer":"default"}"><span style="font-size:9px;color:${isFuture?"rgba(255,255,255,.2)":"rgba(255,255,255,.65)"}">${d}</span>${val>0?`<span style="font-size:8px;font-weight:700;color:#fff">$${val>=1000?(val/1000).toFixed(1)+"k":Math.round(val)}</span>`:""}</div>`;
+  }
+  return `<div style="margin-top:10px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button onclick="S.opStatsDetailMonthOffset=Math.min(0,(S.opStatsDetailMonthOffset||0)-1);renderStats();" style="background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:#fff;border-radius:9px;padding:7px 11px;cursor:pointer">←</button><div style="flex:1;text-align:center;font-size:12px;font-weight:700;color:var(--blue);text-transform:capitalize">${monthDate.toLocaleString("ru-RU",{month:"long",year:"numeric"})}</div><button onclick="if((S.opStatsDetailMonthOffset||0)<0){S.opStatsDetailMonthOffset=(S.opStatsDetailMonthOffset||0)+1;renderStats();}" ${(S.opStatsDetailMonthOffset||0)>=0?"disabled":""} style="background:${(S.opStatsDetailMonthOffset||0)>=0?"rgba(255,255,255,.04)":"rgba(255,255,255,.08)"};border:1px solid rgba(255,255,255,.14);color:${(S.opStatsDetailMonthOffset||0)>=0?"var(--hint)":"#fff"};border-radius:9px;padding:7px 11px;cursor:${(S.opStatsDetailMonthOffset||0)>=0?"default":"pointer"}">→</button></div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-bottom:4px">${wk.map(w=>`<div style="text-align:center;font-size:9px;color:var(--hint);font-weight:600;padding:4px 0">${w}</div>`).join("")}</div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px">${cells}</div></div>`;
+}
+
+function renderOpStatsDetailToolbar(surface){
+  const btn=`<button onclick="S.opStatsDetailOpen=!S.opStatsDetailOpen; ${surface==="profile"?"renderProfile()":"renderStats();"}" style="background:rgba(37,99,235,.14);border:1px solid rgba(37,99,235,.24);color:var(--blue);font-size:11px;font-weight:800;padding:7px 10px;border-radius:10px;cursor:pointer;white-space:nowrap">${S.opStatsDetailOpen?"Скрыть детализацию":"Быстрая детализация"}</button>`;
+  return btn;
+}
+
+function showOpDayDetailSheet(dayNum, yearArg=null, monthArg=null){
   const op=getCurrentOperator();
-  const mn=NOW.toLocaleString("ru",{month:"long"});
-  const dayIdx = dayNum-1;
-  const entries = (INCOME_HISTORY||[]).filter(h=>String(h.tg)===String(op.tg) && (h.status||"")==="approved" && h.dayIndex===dayIdx);
-  const dayAmt = entries.length ? entries.reduce((s,e)=>s+Math.max(0,Number(e.amt||0)),0) : (op.spark[dayIdx]||0);
+  const y=Number.isInteger(yearArg)?yearArg:NOW.getFullYear();
+  const m=Number.isInteger(monthArg)?monthArg:NOW.getMonth();
+  const targetStart=new Date(y,m,dayNum,0,0,0,0);
+  const targetEnd=new Date(y,m,dayNum,23,59,59,999);
+  const mn=targetStart.toLocaleString("ru",{month:"long"});
+  const entries=getApprovedEntriesByExplicitRange(targetStart, targetEnd, { opTg: op.tg });
+  const dayAmt=entries.reduce((s,e)=>s+Math.max(0,Number(e.amt||0)),0);
   const models = buildModelBreakdown(entries, dayAmt).slice(0,4);
   const types = buildTypeBreakdown(entries, dayAmt).slice(0,4);
   const listRows = `
@@ -402,7 +428,7 @@ function showOpDayDetailSheet(dayNum){
   openJournalSubpage(`op-day-${dayNum}`, () => `<div class="journal-shell">
     <div class="journal-header">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
-        <div style="font-size:14px;font-weight:900">📅 ${dayNum} ${mn} — мои данные</div>
+        <div style="font-size:14px;font-weight:900">📅 ${dayNum} ${mn} ${y} — мои данные</div>
       </div>
       <div style="background:rgba(37,99,235,.1);border:1px solid rgba(37,99,235,.22);border-radius:12px;padding:12px 14px">
         <div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Мой доход за день</div>
@@ -623,6 +649,9 @@ function _renderOpGoalsTab(op){
   const worstDayLabel=stat.worstRow?stat.worstRow.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"—";
   const periodLabel=_opStatsPeriodLabel();
   const chips=renderOpStatsPeriodChips("stats");
+  const detailToolbar=`<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px"><div style="flex:1;min-width:0;overflow-x:auto">${chips.replace('margin-bottom:10px','margin-bottom:0')}</div>${renderOpStatsDetailToolbar("stats")}</div>`;
+  const detailCalendar=S.opStatsDetailOpen?`<div class="card" style="margin-bottom:10px">${renderOperatorFinanceCalendar(op)}</div>`:"";
+  const daysListBtn=`<div style="display:flex;justify-content:flex-end;margin:-4px 0 10px"><button onclick="showOpAllDaysSheet()" style="background:rgba(37,99,235,.14);border:1px solid rgba(37,99,235,.24);color:var(--blue);font-size:11px;font-weight:800;padding:7px 10px;border-radius:10px;cursor:pointer">Список дней</button></div>`;
 
   const totalCard=`<div style="background:rgba(37,99,235,.1);border:1px solid rgba(37,99,235,.22);border-radius:14px;padding:12px 14px;margin-bottom:10px">
     <div style="font-size:11px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">📊 Статистика · ${periodLabel}</div>
@@ -633,13 +662,15 @@ function _renderOpGoalsTab(op){
     </div>
   </div>`;
 
+  const bestClick=stat.bestRow&&bestVal>0?`showOpDayDetailSheet(${stat.bestRow.date.getDate()}, ${stat.bestRow.date.getFullYear()}, ${stat.bestRow.date.getMonth()})`:"";
+  const worstClick=stat.worstRow&&worstVal>0?`showOpDayDetailSheet(${stat.worstRow.date.getDate()}, ${stat.worstRow.date.getFullYear()}, ${stat.worstRow.date.getMonth()})`:"";
   const statStrip=renderPeriodStatsStrip({
     avg: avgDay,
     best: bestVal,
     bestDate: bestDayLabel !== "—" ? bestDayLabel : "",
     worst: worstVal,
     worstDate: worstDayLabel !== "—" ? worstDayLabel : "",
-  });
+  }, { bestClick, worstClick });
 
   const _entriesByPeriod = stat.entries;
   const incomeTypes=buildTypeBreakdown(_entriesByPeriod, total);
@@ -684,7 +715,7 @@ function _renderOpGoalsTab(op){
   </div>`;
 
   return `<div style="font-size:13px;font-weight:700;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;margin:0 0 10px">📊 Статистика</div>
-    ${chips}${totalCard}${statStrip}${incomeCard}${modCard}`;
+    ${detailToolbar}${detailCalendar}${daysListBtn}${totalCard}${statStrip}${incomeCard}${modCard}`;
 }
 
 // ── Статистика (в профиле оператора) ─────────────────────────
@@ -702,6 +733,9 @@ function _renderOpStatsContent(op){
   const opEntries=stat.entries;
   const periodLabel = _opStatsPeriodLabel();
   const chips=renderOpStatsPeriodChips("profile");
+  const detailToolbar=`<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px"><div style="flex:1;min-width:0;overflow-x:auto">${chips.replace('margin-bottom:10px','margin-bottom:0')}</div>${renderOpStatsDetailToolbar("profile")}</div>`;
+  const detailCalendar=S.opStatsDetailOpen?`<div class="card" style="margin-bottom:10px">${renderOperatorFinanceCalendar(op)}</div>`:"";
+  const daysListBtn=`<div style="display:flex;justify-content:flex-end;margin:-4px 0 10px"><button onclick="showOpAllDaysSheet()" style="background:rgba(37,99,235,.14);border:1px solid rgba(37,99,235,.24);color:var(--blue);font-size:11px;font-weight:800;padding:7px 10px;border-radius:10px;cursor:pointer">Список дней</button></div>`;
 
   const totalCard=`<div style="background:rgba(37,99,235,.1);border:1px solid rgba(37,99,235,.22);border-radius:14px;padding:13px 14px;margin-bottom:10px">
     <div style="font-size:11px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">📊 Статистика · ${periodLabel}</div>
@@ -717,12 +751,12 @@ function _renderOpStatsContent(op){
       <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">📊 СР. В ДЕНЬ</div>
       <div style="font-size:18px;font-weight:700;color:var(--blue)">${fmtA(avgDay)}</div>
     </div>
-    <div class="card" style="margin-bottom:0;cursor:pointer" onclick="showDayStatsSheet(${bestDayNum})">
+    <div class="card" style="margin-bottom:0;cursor:pointer" onclick="showOpDayDetailSheet(${bestDayNum}, ${stat.bestRow?stat.bestRow.date.getFullYear():NOW.getFullYear()}, ${stat.bestRow?stat.bestRow.date.getMonth():NOW.getMonth()})">
       <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">🔥 ЛУЧШИЙ ДЕНЬ</div>
       <div style="font-size:18px;font-weight:700;color:var(--green)">${fmtA(bestVal)}</div>
       <div style="font-size:10px;color:var(--hint);margin-top:2px">${bestDayLabel}${bestDayNum?" →":""}</div>
     </div>
-    <div class="card" style="margin-bottom:0;cursor:pointer" onclick="showDayStatsSheet(${worstDayNum})">
+    <div class="card" style="margin-bottom:0;cursor:pointer" onclick="showOpDayDetailSheet(${worstDayNum}, ${stat.worstRow?stat.worstRow.date.getFullYear():NOW.getFullYear()}, ${stat.worstRow?stat.worstRow.date.getMonth():NOW.getMonth()})">
       <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">📉 ХУДШИЙ ДЕНЬ</div>
       <div style="font-size:18px;font-weight:700;color:var(--red)">${fmtA(worstVal)}</div>
       <div style="font-size:10px;color:var(--hint);margin-top:2px">${worstDayLabel}${worstDayNum?" →":""}</div>
@@ -790,7 +824,7 @@ function _renderOpStatsContent(op){
   </button>`;
 
   return `<div style="font-size:13px;font-weight:700;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px">📊 Статистика</div>
-    ${chips}${totalCard}${grid}
+    ${detailToolbar}${detailCalendar}${daysListBtn}${totalCard}${grid}
     <div class="card" style="margin-bottom:10px">
       <div class="ct">По дням</div>
       <div style="position:relative;height:120px;width:100%;overflow:hidden"><canvas id="op-stats-chart"></canvas></div>

@@ -92,8 +92,10 @@
     const t = String(item.event_type || "");
     const amt = Number(item.amount || 0);
     if (t.startsWith("best_check_")) return `${fmt(amt)} · лучший чек`;
+    if (t === "big_sale_2000_plus") return `${fmt(amt)} · чек 2000+`;
+    if (t === "big_sale_1500_plus") return `${fmt(amt)} · чек 1500+`;
     if (t === "big_sale_1000_plus") return `${fmt(amt)} · крупный чек`;
-    if (t === "big_sale_600_plus") return `${fmt(amt)} · чек 600+`;
+    if (t === "big_sale_700_plus") return `${fmt(amt)} · чек 700+`;
     if (t === "big_sale_500_plus") return `${fmt(amt)} · чек 500+`;
     if (t === "kpi_goal_hit") return "закрыл KPI";
     if (t === "kpi_day_3_plus") return `${item.kpi_count || 3} KPI за день`;

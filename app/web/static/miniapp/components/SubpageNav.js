@@ -112,6 +112,17 @@
     }
   }
 
+  /** Update top subpage HTML in place (same key) without running onClose. */
+  function updateActiveSubpageRender(key, render) {
+    if (!stack.length) return false;
+    const top = stack[stack.length - 1];
+    if (String(key || "") !== top.key) return false;
+    top.render = typeof render === "function" ? render : () => String(render || "");
+    top._animate = false;
+    syncSubpageNav();
+    return true;
+  }
+
   /** Fullscreen list/detail screens (journals) — FAB back, no header «Закрыть». */
   function openJournalSubpage(key, render, opts) {
     if (typeof global.closeSheet === "function") global.closeSheet();
@@ -130,5 +141,6 @@
   global.clearSubpageStack = clearSubpageStack;
   global.isSubpageStackActive = isSubpageStackActive;
   global.syncSubpageNav = syncSubpageNav;
+  global.updateActiveSubpageRender = updateActiveSubpageRender;
   global.openJournalSubpage = openJournalSubpage;
 })(window);

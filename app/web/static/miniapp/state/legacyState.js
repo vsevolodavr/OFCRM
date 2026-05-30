@@ -90,6 +90,8 @@ const S = (window.MiniAppStore?.createLegacyState || ((initial) => initial))({
   expensesMonthOffset: 0,
   analyticsDetailOpen: false,
   analyticsDetailMonthOffset: 0,
+  opStatsDetailOpen: false,
+  opStatsDetailMonthOffset: 0,
 });
 
 window.MiniAppSessionStore?.bind(S);

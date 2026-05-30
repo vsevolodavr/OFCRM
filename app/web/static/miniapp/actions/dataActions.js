@@ -398,14 +398,18 @@ function toast(msg,dur=2200){
 }
 function showSheet(html, opts={}){
   const sh = document.getElementById("sheet");
+  const ov = document.getElementById("overlay");
   sh.innerHTML = html;
   sh.classList.toggle("fullscreen", !!opts.fullscreen);
-  document.getElementById("overlay").classList.add("open");
+  const overSubpage = typeof isSubpageStackActive === "function" && isSubpageStackActive();
+  ov.classList.toggle("over-subpage", overSubpage || !!opts.fullscreen);
+  ov.classList.add("open");
 }
 function closeSheet(){
   const sh = document.getElementById("sheet");
+  const ov = document.getElementById("overlay");
   sh.classList.remove("fullscreen");
-  document.getElementById("overlay").classList.remove("open");
+  ov.classList.remove("open", "over-subpage");
 }
 
 const API_BASE = `${location.protocol}//${location.host}`;
@@ -497,6 +501,8 @@ function buildPersistableState(){
       lateIncomeMode: S.lateIncomeMode,
       expensesMonthOffset: S.expensesMonthOffset,
       analyticsDetailOpen: S.analyticsDetailOpen,
+      opStatsDetailOpen: S.opStatsDetailOpen,
+      opStatsDetailMonthOffset: S.opStatsDetailMonthOffset,
       analyticsDetailMonthOffset: S.analyticsDetailMonthOffset,
       adminJournalOperatorFilter: S.adminJournalOperatorFilter,
       adminJournalModelFilter: S.adminJournalModelFilter
@@ -560,6 +566,8 @@ function applyLoadedState(data){
   if(typeof ui.lateIncomeMode==="boolean") S.lateIncomeMode = ui.lateIncomeMode;
   if(typeof ui.expensesMonthOffset==="number") S.expensesMonthOffset = ui.expensesMonthOffset;
   if(typeof ui.analyticsDetailOpen==="boolean") S.analyticsDetailOpen = ui.analyticsDetailOpen;
+  if(typeof ui.opStatsDetailOpen==="boolean") S.opStatsDetailOpen = ui.opStatsDetailOpen;
+  if(typeof ui.opStatsDetailMonthOffset==="number") S.opStatsDetailMonthOffset = ui.opStatsDetailMonthOffset;
   if(typeof ui.analyticsDetailMonthOffset==="number") S.analyticsDetailMonthOffset = ui.analyticsDetailMonthOffset;
   if(typeof ui.adminJournalOperatorFilter==="string") S.adminJournalOperatorFilter = ui.adminJournalOperatorFilter;
   if(typeof ui.adminJournalModelFilter==="string") S.adminJournalModelFilter = ui.adminJournalModelFilter;

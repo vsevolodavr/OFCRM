@@ -44,8 +44,10 @@
 
   function achievementTypeLabel(t) {
     const map = {
+      big_sale_2000_plus: "Чек 2000+",
+      big_sale_1500_plus: "Чек 1500+",
       big_sale_1000_plus: "Крупный чек 1000+",
-      big_sale_600_plus: "Чек 600+",
+      big_sale_700_plus: "Чек 700+",
       big_sale_500_plus: "Чек 500+",
       kpi_goal_hit: "KPI закрыт",
       kpi_day_3_plus: "3+ KPI за день",

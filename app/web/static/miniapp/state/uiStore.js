@@ -19,6 +19,8 @@
     "expensesMonthOffset",
     "analyticsDetailOpen",
     "analyticsDetailMonthOffset",
+    "opStatsDetailOpen",
+    "opStatsDetailMonthOffset",
   ];
 
   function snapshot(legacy) {

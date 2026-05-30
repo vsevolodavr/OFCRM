@@ -1,325 +1,389 @@
-# OFBOT AI Operations Guide
+# OFBOT — гайд для AI-агентов
 
-## 1) Purpose and Scope
+Единый источник правил для работы с проектом **`/opt/of_bot_main`** на сервере.
 
-This file is the single source of truth for AI agents working with OFBOT.
-
-Primary target in this repo:
-
-- project path: `/opt/OFBOT`
-- role: staging/refactor line and architecture base for future changes
-
-Related live production project (change only with explicit intent):
-
-- project path: `/opt/of_bot_main`
-- role: active customer runtime
-
-Rule:
-
-- by default, implement and validate new architecture/features in `/opt/OFBOT`
-- do not mix production and staging changes in one batch
+> Актуализировано по коду и systemd на сервере. Если расходится с реальностью — верить коду.
 
 ---
 
-## 2) Project Topology (Server)
+## 1) Назначение и область
 
-- Deployment root: `/opt`
-- Staging/refactor:
-  - path: `/opt/OFBOT`
-  - database: `ofbot_clone_db` (PostgreSQL)
-  - web port: `5002`
-  - services: `ofbot_web`, `ofbot_bot`
-- Production:
-  - path: `/opt/of_bot_main`
-  - database: `ofbot_db` (PostgreSQL)
-  - web port: `5001`
-  - services: `of_web_main`, `of_bot_main`
-- Shared OCR endpoint (currently acceptable): `http://127.0.0.1:5017/ocr`
+**Рабочий проект:** `/opt/of_bot_main`
 
-Never copy tokens/passwords into docs. Secrets live only in `.env` on server.
+Боевой runtime: Telegram-бот + Mini App (доходы, смены, зарплата, цели, команды, уведомления, OCR скринов OnlyFans).
 
----
+**Гайд описывает только этот каталог.** Другие инсталляции на сервере (`/opt/OFBOT` и др.) — отдельные `.env`, БД и systemd; не смешивать без явной команды пользователя.
 
-## 3) Architecture (OFBOT)
+**Правила по умолчанию:**
 
-Current architectural direction:
+- правки и проверки — здесь, в `/opt/of_bot_main`
+- секреты только в `.env` на сервере — не в доках и не в git
+- файлы проекта часто принадлежат **root**; для записи может понадобиться `sudo`
+- `AI_BOOK/` — документация и ручные ops-скрипты; **не** в автозапуске
+- `.cursorignore` исключает `ocr_venv/`, `venv/`, `storage/` из индекса Cursor
 
-- backend layering:
-  - routes: `app/web/routes/*`
-  - services: `app/services/*`
-  - repositories: `app/repositories/*`
-- legacy compatibility module:
-  - `app/web/api_miniapp_legacy.py`
-- frontend split:
-  - `app/web/static/miniapp/*`
+**Перед кодом читать:**
 
-Important transition rule:
-
-- route files must not import legacy monolith directly
-- temporary legacy bridge may exist only in dedicated service modules
-
-Main domain flows:
-
-- auth/session and role scope
-- operators/models/requisites CRUD
-- income workflow (create/approve/reject/cancel/upload screen)
-- shifts
-- payroll
-- goals (team/agency/KPI)
-- notifications
+1. этот файл
+2. `SESSION.md` в корне (свежий operational context)
+3. route → service → repository (или legacy bridge — для части income)
+4. тесты в `tests/` по затронутому домену
 
 ---
 
-## 4) Where Main Logic Lives
-
-Start reading in this order before coding:
-
-1. `AI_BOOK/AI_OPERATIONS_GUIDE.md` (this file)
-2. `SESSION.md` (latest decisions, temporary handoff context)
-3. target route in `app/web/routes/*`
-4. matching domain service in `app/services/*`
-5. matching repository in `app/repositories/*`
-6. related tests in `tests/*`
-
-Practical rule:
-
-- if change is business logic -> service first
-- if change is SQL/data query -> repository first
-- if change is HTTP contract only -> route first
-- if behavior looks "magical", inspect `api_miniapp_legacy.py` and existing service wrappers
-
-High-risk hidden spots (check early):
-
-- access/scope mismatches: role checks can silently filter data (owner/admin/teamlead/operator paths differ)
-- legacy bridge behavior: some income paths still proxy through compatibility handlers and can bypass expected new-layer assumptions
-- env-driven runtime branches: OCR, storage, bot URLs, and service endpoints change behavior without code changes
-- side-effect services: notifications, payroll materialization, and goal milestones may run as chained effects after "simple" updates
-- staging vs production drift: same feature may have different behavior depending on target project and DB state
-
----
-
-## 5) Dependencies and Data Flow
-
-Backend request flow:
-
-- HTTP request -> route handler -> service layer -> repository/DB -> response JSON
-
-Database:
-
-- PostgreSQL only
-- do not reintroduce SQLite paths/modules
-
-Mini App and bot integration:
-
-- Mini App frontend calls `/api/miniapp/*`
-- backend validates session/access
-- services enforce business rules
-- bot notifications may be triggered from service/runtime support helpers
-
-OCR flow:
-
-- income screen uploaded to storage
-- OCR provider selected by env (`MINIAPP_SHIFT_OCR_PROVIDER`)
-- default shared OCR HTTP endpoint can be used
-- fallback/runner path is environment-based
-
----
-
-## 6) Update Strategy (How To Embed Changes Safely)
-
-Use this sequence for any non-trivial update:
-
-1. Scope
-
-- confirm target project (`/opt/OFBOT` vs `/opt/of_bot_main`)
-- define exact API/UI/business outcome
-
-1. Impact map
-
-- locate touched route/service/repo/test files
-- identify side effects (notifications, payroll, goals, role checks)
-
-1. Implement
-
-- keep layers clean (no business rules in route parsing)
-- reuse existing service helpers before adding new abstractions
-- remove dead code from changed area
-
-1. Verify
-
-- run targeted tests first
-- run smoke checks for affected flow
-- compile/lint checks if available
-
-1. Ship
-
-- commit with clear message
-- keep commits small and thematic
-
----
-
-## 6.1) UTF-8 / Mojibake Prevention (Hard Rule)
-
-Never deploy text changes unless UTF-8 safety is confirmed.
-
-Mandatory rules:
-- all source files and templates with Russian text must be UTF-8 (without BOM)
-- never convert project files to `cp1251`/`windows-1251`/`latin1`
-- for Python file IO with text, always use explicit `encoding="utf-8"`
-- for JSON APIs/log payloads with Russian text, do not force ASCII escaping as a storage workaround
-- keep server locale UTF-8 (`LANG`/`LC_ALL` should be UTF-8 compatible)
-
-Before deploy (required):
-- scan changed files for replacement character `�`
-- scan changed UI text for suspicious mojibake fragments like `Ð`, `Ñ`, `Ã`
-- if suspicious fragments exist, stop and re-save affected files in UTF-8 before restart/release
-
-Safe editing/deploy pattern:
-- edit only with UTF-8 capable tools
-- avoid copy/paste from unknown encodings into templates/static JS
-- run quick smoke check in Mini App pages containing Russian labels/buttons after restart
-
----
-
-## 7) Git Workflow (Required)
-
-For this repository:
-
-- keep local git history clean and frequent
-- commit before and after major risky edits
-- one logical change per commit
-- no force-reset/dirty rewrites on shared branch without explicit approval
-
-Recommended pattern:
-
-- `git status`
-- implement small cohesive batch
-- run targeted tests
-- `git add -A`
-- commit with why-focused message
-
----
-
-## 8) Anti-Spaghetti Checklist For AI Agent
-
-Before writing code:
-
-- did I read existing service/repository pattern for this domain?
-- am I duplicating logic that already exists?
-- am I placing SQL in routes by mistake?
-- am I bypassing access scope/role checks?
-- am I changing contracts used by frontend without updating clients?
-
-Before finishing:
-
-- legacy imports not leaked into route modules
-- no duplicate static trees or dead modules introduced
-- tests for touched domain updated/run
-- no secrets added to git
-
----
-
-## 9) Scripts and Operations
-
-Operational scripts are stored in:
-
-- `AI_BOOK/scripts/*`
-
-If script paths are referenced in env or helper tooling, ensure they match the new location under `AI_BOOK/scripts`.
-
----
-
-## 10) Personal Working Preferences (from AI rules, updated)
-
-Agent style requirements:
-
-- analyze first, then edit
-- choose shortest correct path, not fastest hack
-- update all affected dependencies (imports, calls, tests, docs) in same batch
-- keep architecture consistent and scalable
-- proactively remove dead code
-- avoid hidden assumptions; state them when needed
-- verify consequences after each meaningful change
-
-Response style for future agents:
-
-- briefly state plan
-- implement directly when scope is clear
-- report what changed, risks checked
-
----
-
-## 11) SESSION.md Policy (Do We Still Need It With Git?)
-
-Short answer: yes, but lightweight.
-
-Why keep it:
-
-- git tracks code changes, not operational context
-- session captures temporary runtime notes: what was validated, what remains manual, staging/production caveats
-
-How to use now:
-
-- keep only recent and actionable context
-- avoid long historical logs (git already stores history)
-- refresh/trim regularly
-- no secrets
-
----
-
-## 12) Insight Banners (carousel blocks)
-
-Location: `app/web/static/miniapp/insights/*`, `components/InsightCarousel.js`
-
-Purpose: replace legacy Stage4 cards with three banner carousels (Leaderboard, Achievements, Risk zone).
-
-### How to edit after implementation
-
-- **New achievement event type in feed** → `insights/insightSlides.js` + `formatAchievementSlideText()`; add type to `ACHIEVEMENT_BANNER_TYPES` in `insightConfig.js` and `ACHIEVEMENT_EVENT_TYPES` in `app/services/activity_service.py` (do not add routine `income_approved` — payment confirmations use notification flow).
-- **Change who sees a section (e.g. risk)** → one row in `insights/insightVisibility.js` (`resolveInsightContext`).
-- **Colors, icons, slide limits, placeholder copy** → `insights/insightConfig.js`.
-- **New page with banners** → add `<div id="...">` in the view, call `renderInsightBanners(el, { page, teamId, mountId })`, extend visibility matrix in `insightVisibility.js`.
-- **Banner text per type** → `insightSlides.js` (slide builders) + backend payloads: `/leaderboard`, `/activity/feed`, `/risk/summary`.
-- **Backend scope** → leaderboard uses `scope=agency|team`; activity feed uses `scope=agency|team` (operator agency toggle); risk returns `team_name` for agency-scope labels.
-
-Mount points:
-
-- Owner agency list: `#insight-banners-agency`
-- Team page (after chart): `#insight-banners-team`
-- Operator income: `#insight-banners-income`
-- Admin stats: `#insight-banners-admin`
-
----
-
-## 12) Refresh Staging from Production
-
-When staging (`/opt/OFBOT`, `ofbot_clone_db`, miniapp `:8444`) must reflect current production data
-while prod remains the live system (`/opt/of_bot_main`, `ofbot_db`, `:8443`):
-
-- **Production is read-only** for this procedure: `pg_dump` and `rsync` only. Do not write to prod DB,
-  restart prod services, or run migrations on prod.
-- **Only staging** is stopped briefly (`ofbot_web`, `ofbot_bot`).
-
-Full runbook: `AI_BOOK/scripts/SYNC_PROD_TO_OFBOT.md`
-
-Orchestrator:
+## 2) Топология на сервере
+
+| Компонент | Значение |
+|-----------|----------|
+| Корень | `/opt/of_bot_main` |
+| Web entry (systemd) | `main_web.py` → `app/web/web.py` |
+| Bot entry (systemd) | `main_bot.py` → `app/bot/app.py` |
+| Web-порт | `WEB_PORT` в `.env` (сейчас **5001**) |
+| Публичный Mini App | `MINI_APP_URL` (HTTPS, `:8443/miniapp`) |
+| HTTP web URL | `WEB_APP_URL` (сейчас `:5001`) |
+| БД | PostgreSQL, `DATABASE_URL` → **`ofbot_db`** |
+| App venv | `venv/` |
+| OCR venv | `ocr_venv/` (~1.2 GB, PaddleOCR) |
+| OCR scripts | `scripts/ocr_paddle_runner.py`, `ocr_paddle_service.py`, `ocr_wake_proxy.py`, `ocr_idle_stop.sh` |
+| Storage скринов | `MINIAPP_STORAGE_DIR` → `storage/miniapp/` |
+| HTML shell | `templates/miniapp.html` |
+| Frontend | `app/web/static/miniapp/*` (единственное дерево; **`static/miniapp/` в корне не должно существовать**) |
+| Git-ветка | `master` |
+
+### systemd (автозапуск)
+
+| Сервис / timer | Назначение |
+|----------------|------------|
+| `of_web_main` | Flask + `/api/miniapp/*` + `/miniapp` |
+| `of_bot_main` | Telegram bot |
+| `of_ocr_paddle` | OCR backend на **127.0.0.1:5018** |
+| `of_ocr_wake_proxy` | Прокси на **127.0.0.1:5017** — будит OCR и проксирует на 5018 |
+| `of_ocr_idle_stop.timer` | Каждые 2 мин — гасит OCR после idle (через `ocr_idle_stop.sh`) |
+
+**После правок:**
+
+- backend / static → `sudo systemctl restart of_web_main`
+- bot-логика → `sudo systemctl restart of_bot_main`
+- OCR scripts → `sudo systemctl restart of_ocr_wake_proxy` и при необходимости `of_ocr_paddle`
+
+**Не трогать без команды:** `.env`, destructive SQL на prod, `storage/miniapp/income_screens/`.
+
+### Mini App asset guard (prod)
+
+Защита от пропадания `static/miniapp/*` на диске:
+
+| Компонент | Назначение |
+|-----------|------------|
+| `scripts/check_miniapp_assets.py` | проверка 47 refs из `miniapp.html` + git-tracked файлов |
+| `scripts/ensure_miniapp_permissions.sh` | `adminuser` + ACL на miniapp (агент пишет без sudo) |
+| `scripts/install_miniapp_guard.sh` | установка systemd hooks (запускать после деплоя) |
+| `of_web_main` `ExecStartPre` | `--fix` перед каждым restart |
+| `of_miniapp_assets.timer` | `--fix` каждые 15 мин |
+| `of_miniapp_snapshot.timer` | `--snapshot` каждый час → `storage/miniapp_snapshots/` |
+| `of_miniapp_drift.timer` | `--report-drift` ежедневно в 06:00 UTC |
+
+**Restore priority:** snapshot `latest/` → git HEAD (только если файла нет; существующие не перезаписываются).
+
+**Команды:**
 
 ```bash
-cd /opt/OFBOT
-AI_BOOK/scripts/sync_prod_to_ofbot.sh
+/opt/of_bot_main/venv/bin/python3 /opt/of_bot_main/scripts/check_miniapp_assets.py
+/opt/of_bot_main/venv/bin/python3 /opt/of_bot_main/scripts/check_miniapp_assets.py --report-drift
+sudo /opt/of_bot_main/scripts/install_miniapp_guard.sh
 ```
 
-What gets synced:
+**Лог:** `storage/logs/miniapp_assets.log`
 
-- PostgreSQL: full prod snapshot → `ofbot_clone_db`, then OFBOT migrations + team bootstrap
-- Storage: `/opt/of_bot_main/storage/miniapp/` → `/opt/OFBOT/storage/miniapp/`
-- Teams: rebuilt by business rules (emoji markers → «Изподподвыподверта»; archived journal teams restored from pre-sync export)
+**Правило для агентов:** после правок miniapp — **commit в git** (иначе drift) + bump `MINI_APP_VERSION` + `restart of_web_main`.
 
-Dual-entry period:
+---
 
-- Operators may work in both prod and staging during testing.
-- Staging does **not** auto-sync new prod writes; re-run the sync script to refresh, or accept drift.
-- Re-sync overwrites staging-only test data (expected).
+## 3) Архитектура
 
-Rollback uses backups in `.codex_db_backups/` and `.codex_file_backups/` (see runbook).
+### Живой HTTP API
 
+```
+main_web.py
+  └─ app/web/web.py          Flask app, /miniapp, register_blueprint
+       └─ app/web/api_miniapp.py   blueprint /api/miniapp (~20 register_*)
+            └─ app/web/routes/*     ~102 @bp.route — единственные живые эндпоинты
+```
+
+**Слои (целевая модель):** route → service → repository → PostgreSQL
+
+**Общая инфраструктура:**
+
+| Путь | Роль |
+|------|------|
+| `app/web/miniapp_auth.py` | Telegram initData, session, `require_auth` / `require_admin`, scope |
+| `app/web/common/` | `jsonify_safe`, decorators |
+| `app/services/access.py` | role scope (owner / admin / teamlead / operator) |
+| `app/services/admin_permissions.py` | granular admin flags |
+
+**Auth и read-хелперы:** `auth_routes.py` — `/auth` через `auth_payload()` (не legacy) + регистрирует `miniapp_read` / `miniapp_goal_read` routes.
+
+### Legacy-файл (важно)
+
+**`app/web/api_miniapp_legacy.py` (~3080 строк) — не подключён к Flask.**
+
+- В `web.py` **нет** `register_blueprint` для legacy.
+- ~57 декораторов `@api_miniapp.route` внутри — **мёртвый код** (URL не обслуживаются).
+- Файл используется как **библиотека функций**, пока income create/cancel/OCR не перенесены.
+
+**Кто импортирует legacy (prod-код):**
+
+| Файл | Зачем |
+|------|-------|
+| `app/services/income_legacy_bridge.py` | 5 handler'ов income → `income_routes` |
+| `app/services/runtime_support_service.py` | `_maybe_send_goal_milestone_bot` + часть helpers уже вынесена сюда |
+| `app/web/api_miniapp_legacy.py` | сам себя |
+
+`tests/test_architecture_invariants.py` **запрещает** импорт legacy из routes и любых других `app/**` кроме этих трёх файлов.
+
+### Income: новое vs legacy
+
+| HTTP | Где логика |
+|------|------------|
+| `GET /income` | `income_service` → `income_repo` |
+| `POST|DELETE /income/<id>/delete` | `income_delete_service` |
+| `GET /income/late-income-bounds` | `payroll_service` |
+| `POST /income` | legacy `create_income()` → bridge (split через `income_split_service` внутри legacy) |
+| `POST /income/<id>/cancel` | legacy `cancel_income()` → bridge |
+| `POST /income/screens/upload`, `GET /income/screens/<token>`, `GET /admin/screens` | legacy → bridge |
+| OCR на скрине | legacy `_run_money_ocr` → runner subprocess или HTTP (см. §4) |
+
+**Approve/reject уведомлений** — **`notification_routes` → `notification_service`** (современный путь, не legacy).
+
+### Домены (modular routes)
+
+| Домен | Routes | Services |
+|-------|--------|----------|
+| Auth + read helpers | `auth_routes` (+ `miniapp_read`, `miniapp_goal_read`) | `auth` via `miniapp_auth`, `goal_service` |
+| Operators / models | `operator_routes`, `model_routes` | `operator_service`, `model_service` |
+| Income | `income_routes` | см. таблицу выше |
+| Expenses | `expense_routes` | `income_service` (create/list/delete expense) |
+| Requisites | `requisite_routes` | `requisite_service` |
+| Shifts | `shift_routes` | `shift_service` |
+| Payroll | `payroll_routes` | `payroll_service` |
+| Teams / goals | `team_routes`, `goal_routes` | `team_service`, `goal_service` |
+| Notifications | `notification_routes`, `notification_rule_routes` | `notification_service`, `notification_rules_service` |
+| Insights / analytics | `leaderboard_routes`, `activity_routes`, `risk_routes`, `insight_best_check_routes`, `stage4_analytics_routes` | `leaderboard_service`, `activity_service`, `risk_service`, `insight_best_check_service`, `stage4_analytics_service` |
+| Admin users | `admin_user_routes` | `admin_user_service` |
+
+### Скрытые риски
+
+- **Scope по ролям** — тихие фильтры данных без ошибки 500.
+- **Два слоя income** — list/delete/modern approve vs create/cancel/OCR в legacy.
+- **Side effects** — income → payroll materialization, goals, bot notifications, activity events.
+- **Мёртвые routes в legacy** — не путать с живыми `@bp.route`.
+- **Payroll timezone** — `PAYROLL_TIMEZONE` (default `Europe/Moscow`) влияет на периоды.
+- **Права root на файлы** — агент может читать, но не писать без `sudo`.
+
+---
+
+## 4) Зависимости и поток данных
+
+### Типичный запрос (modern path)
+
+1. Mini App → `fetch('/api/miniapp/...')` с session/cookie после `/auth`
+2. `@require_auth` / `@require_admin` → `g.scope`, `g.operator_id`, …
+3. route → service → repository → PostgreSQL
+4. JSON через `jsonify_safe`; bot notify через `runtime_support_service` / `notification_service`
+
+### Income upload (legacy path)
+
+1. `income_routes` → `income_legacy_bridge` → legacy handler
+2. Файл в `storage/miniapp/income_screens/tmp/` → meta JSON
+3. OCR → `_run_shift_ocr_paddle`:
+   - если **`PADDLE_OCR_URL` задан** — HTTP POST на URL (часто `http://127.0.0.1:5017/ocr` через wake proxy)
+   - если **пустой** (сейчас в `.env`) — subprocess: `PADDLE_OCR_PYTHON` + `PADDLE_OCR_RUNNER`
+4. При финализации → `final/`; cleanup старых скринов в legacy (`MINIAPP_SCREEN_RETENTION_DAYS`, default **183**; tmp **1 день**)
+
+### OCR systemd
+
+| Порт | Процесс |
+|------|---------|
+| **5017** | `of_ocr_wake_proxy` — lazy start `of_ocr_paddle`, прокси |
+| **5018** | `of_ocr_paddle` — `ocr_paddle_service.py` (PaddleOCR model in memory) |
+
+`of_ocr_idle_stop.timer` останавливает backend после окна idle (~30 мин wake file).
+
+### База данных
+
+- Только **PostgreSQL** (`DATABASE_URL`).
+- Миграции: `app/db/miniapp_migrations.py` — вызываются при старте `main_web.py`.
+- SQLite не использовать.
+
+### Тесты
+
+- Каталог: `tests/` (5 модулей, **unittest** — `pytest` в venv **не установлен**).
+- Запуск:
+
+```bash
+cd /opt/of_bot_main
+./venv/bin/python -m unittest discover -s tests -q
+# или один файл:
+./venv/bin/python -m unittest tests.test_architecture_invariants -q
+```
+
+| Файл | Что проверяет |
+|------|----------------|
+| `test_architecture_invariants.py` | routes без legacy; нет `static/miniapp/` duplicate |
+| `test_business_flows.py` | сквозные сценарии (импортирует legacy для test harness) |
+| `test_team_service.py`, `test_goal_service.py`, `test_payroll_late_income.py` | domain unit tests |
+
+---
+
+## 5) Стратегия изменений
+
+### 1. Карта влияния
+
+- route / service / repository / miniapp client (`static/miniapp/api/*`, views)
+- side effects: payroll, notifications, goals, activity, bot
+- для income create/OCR — **legacy + bridge**, не только services
+- env-ветки: OCR, storage, timezone, URLs
+
+### 2. Реализация
+
+- новая логика → service + repository
+- routes — HTTP-контракт и вызов service (исключение: income bridge)
+- не импортировать legacy из routes
+- минимальный diff; без «рефакторинга заодно»
+
+### 3. Проверка
+
+- `unittest` по затронутому домену
+- UI → miniapp после `restart of_web_main` + bump `MINI_APP_VERSION` при cache issues
+- UTF-8 (§6)
+- income/payroll → пересчёт периодов
+
+### 4. Выдача
+
+- тематический diff
+- **коммит/push только по просьбе пользователя**
+- restart нужных systemd units
+
+---
+
+## 6) UTF-8 / защита от кракозябр (жёсткое правило)
+
+Не выкатывать текстовые изменения без проверки UTF-8.
+
+- исходники с русским текстом — **UTF-8 без BOM**
+- Python IO: `encoding="utf-8"`
+- не конвертировать в cp1251 / latin1
+- перед deploy — искать `�`, mojibake (`Ð`, `Ñ`, `Ã`) в UI-строках
+- не копипастить кириллицу из Word/чатов с неизвестной кодировкой в `static/miniapp/*`
+- после restart — spot-check русских label в miniapp
+
+---
+
+## 7) Git
+
+- репозиторий на **`master`**
+- **коммит и push — только по явной просьбе пользователя**
+- перед рискованной правкой: `git status`, `git diff`
+- не коммитить: `.env`, `storage/`, `venv/`, `ocr_venv/` (уже в `.gitignore`)
+- без `git push --force` на master без явного разрешения
+
+---
+
+## 8) Anti-spaghetti checklist
+
+### Перед кодом
+
+- [ ] Прочитан pattern домена (route → service → repo)?
+- [ ] Для income create/cancel/upload/OCR — смотрел legacy **и** bridge?
+- [ ] SQL не в route?
+- [ ] Учтены `access.py` / `admin_permissions.py`?
+- [ ] Обновлены miniapp clients при смене API?
+- [ ] Legacy не импортируется из routes?
+- [ ] Side effects: payroll / notifications / goals / activity?
+
+### Перед завершением
+
+- [ ] `test_architecture_invariants` — если трогали routes или imports в `app/`
+- [ ] unittest по домену — или явно указано почему нет
+- [ ] нет секретов в коде/доках
+- [ ] нет `static/miniapp/` в корне репо
+- [ ] русский UI без кракозябр
+- [ ] нет `.bak_*` в `app/` (только git)
+
+### Типичные ошибки
+
+- править UI, забыв route/service payload
+- payroll: путать pending / paid / early batch
+- чинить list/delete income, сломав legacy create/OCR
+- achievement type только во frontend — без `activity_service.py` + `insightConfig.js`
+- править `ocr_venv` вместо `scripts/`
+- считать декораторы в `api_miniapp_legacy.py` живыми routes
+
+---
+
+## 9) Стиль работы агента
+
+**Делать:** короткий план → минимальный diff → все связанные файлы в одном батче → честно сообщать блокеры (sudo, память, нет unittest).
+
+**Не делать:** большие рефакторинги, лишние абстракции, коммиты без просьбы, удаление storage/venv/OCR.
+
+**Отчёт:** что изменилось, что проверено, нужен ли restart (`of_web_main`, `of_bot_main`).
+
+---
+
+## 10) Политика SESSION.md
+
+**Нужен** — лёгкий operational context, который git не заменяет.
+
+| Git | SESSION.md |
+|-----|------------|
+| история кода | что проверить вручную после deploy |
+| diff | временные caveats и решения сессии |
+
+- только свежее и actionable
+- без длинной хронологии
+- без секретов
+- подчищать при устаревании
+
+---
+
+## 11) Insight Banners (карусельные блоки)
+
+Три карусели: **Leaderboard**, **Achievements**, **Risk** (+ API best-checks).
+
+**Frontend (`app/web/static/miniapp/insights/`):**
+
+| Файл | Роль |
+|------|------|
+| `renderInsightBanners.js` | mount, load, UI |
+| `insightSlides.js` | тексты слайдов |
+| `insightConfig.js` | `ACHIEVEMENT_BANNER_TYPES`, цвета, лимиты |
+| `insightVisibility.js` | `resolveInsightContext` — кто что видит |
+| `insightData.js` | fetch API |
+| `insightJournal.js`, `insightActions.js`, `insightSlideBuilder.js`, `insightApp.js` | journal UX, actions |
+| `components/InsightCarousel.js` | карусель |
+
+**Backend:**
+
+| Route | Service |
+|-------|---------|
+| `leaderboard_routes` | `leaderboard_service` |
+| `activity_routes` | `activity_service` (`ACHIEVEMENT_EVENT_TYPES`) |
+| `risk_routes` | `risk_service` |
+| `insight_best_check_routes` → `/insights/best-checks` | `insight_best_check_service` |
+
+**DOM mount points:**
+
+- `#insight-banners-agency` — owner agency (StatsView)
+- `#insight-banners-team` — страница команды
+- `#insight-banners-income` — OperatorIncomeView
+- `#insight-banners-admin` — admin stats
+
+**Как добавить achievement type:**
+
+1. `activity_service.py` → `ACHIEVEMENT_EVENT_TYPES`
+2. `insightConfig.js` → `ACHIEVEMENT_BANNER_TYPES`
+3. `insightSlides.js` → формат текста
+
+Не добавлять routine `income_approved` в banners — оплаты идут через notification flow.
+
+**После правок:** bump `MINI_APP_VERSION` в `.env` + `restart of_web_main`.
