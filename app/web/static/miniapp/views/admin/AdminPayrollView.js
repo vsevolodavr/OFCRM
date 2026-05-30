@@ -6,10 +6,19 @@ function renderSalary(){
   const t=S.salaryTab||"ops";
   const currentOps=OPERATOR_PAYROLL.reduce((s,p)=>s+Number(p.accrued_base_amount ?? p.base_amount ?? p.total_amount ?? 0),0);
   const currentMods=MODEL_PAYROLL.reduce((s,m)=>s+Number(m.total_amount||0),0);
-  const totalOwedOps=OPERATOR_PAYROLL.reduce((s,p)=>s+Number(p.pending_payouts_total||0),0);
-  const totalOwedMods=MODEL_PAYROLL.reduce((s,m)=>s+Number(m.pending_payouts_total||0),0);
+  const currentOpsRevenue=OPERATOR_PAYROLL.reduce((s,p)=>s+Number(p.revenue_amount||0),0);
+  const currentModsRevenue=MODEL_PAYROLL.reduce((s,m)=>s+Number(m.revenue_amount||0),0);
+  const previousOps=OPERATOR_PAYROLL.reduce((s,p)=>s+Number(p.previous_period_total||0),0);
+  const previousMods=MODEL_PAYROLL.reduce((s,m)=>s+Number(m.previous_period_total||0),0);
+  const previousPendingOps=OPERATOR_PAYROLL.reduce((s,p)=>s+Number(p.previous_period_pending_count||0),0);
+  const previousPendingMods=MODEL_PAYROLL.reduce((s,m)=>s+Number(m.previous_period_pending_count||0),0);
   const currentPeriodTotal=t==="mods"?currentMods:currentOps;
-  const totalOwed=t==="mods"?totalOwedMods:totalOwedOps;
+  const currentPeriodRevenue=t==="mods"?currentModsRevenue:currentOpsRevenue;
+  const previousPeriodTotal=t==="mods"?previousMods:previousOps;
+  const hasPreviousPending=(t==="mods"?previousPendingMods:previousPendingOps)>0;
+  const currentPeriodLabel=(t==="mods"?MODEL_PAYROLL:OPERATOR_PAYROLL).find(p=>p.period_label)?.period_label || "";
+  const previousPeriodLabel=(t==="mods"?MODEL_PAYROLL:OPERATOR_PAYROLL).find(p=>p.previous_period_label)?.previous_period_label || "";
+  const shortPayrollPeriodLabel = (label) => (String(label||"").match(/\b\d{1,2}-\d{1,2}\b/) || [""])[0];
 
   const tabs=`<div class="tabs salary-tabs">
     <button class="tab ${t==="ops"?"active":""}" onclick="S.salaryTab='ops';renderSalary()">👤 Операторы</button>
@@ -19,16 +28,23 @@ function renderSalary(){
 
   const header=`<div class="salary-page-header">
     <div class="salary-page-title">💵 Зарплаты</div>
-    <div class="salary-header-metrics">
-      <div class="salary-header-metric-pill">
-        <span class="salary-header-metric-label">За текущий период</span>
-        <b class="salary-header-metric-value">${fmtA(currentPeriodTotal)}</b>
+    <div class="salary-header-metrics" style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:stretch">
+      <div class="salary-header-metric-pill" style="min-width:0">
+        <span class="salary-header-metric-label" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.15">Прошлый период</span>
+        <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px">
+          <b class="salary-header-metric-value">${fmtA(previousPeriodTotal)}</b>
+          ${previousPeriodLabel?`<span style="font-size:10px;font-weight:900;color:rgba(255,255,255,.62);line-height:1;white-space:nowrap">${escapeHtml(shortPayrollPeriodLabel(previousPeriodLabel))}</span>`:""}
+        </div>
       </div>
-      <div class="salary-header-metric-pill">
-        <span class="salary-header-metric-label">Не оплачено</span>
-        <b class="salary-header-metric-value">${fmtA(totalOwed)}</b>
+      <div class="salary-header-metric-pill" style="min-width:0">
+        <span class="salary-header-metric-label" style="display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.15">За текущий период</span>
+        <div style="font-size:11px;font-weight:900;color:#39e991;line-height:1.15;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">+${fmtA(currentPeriodRevenue)}</div>
+        <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:1px">
+          <b class="salary-header-metric-value">-${fmtA(currentPeriodTotal)}</b>
+          ${currentPeriodLabel?`<span style="font-size:10px;font-weight:900;color:rgba(255,255,255,.62);line-height:1;white-space:nowrap">${escapeHtml(shortPayrollPeriodLabel(currentPeriodLabel))}</span>`:""}
+        </div>
       </div>
-      <button class="salary-summary-pill" onclick="showPayrollSummary()">Касса</button>
+      <button class="salary-summary-pill" onclick="showPayrollSummary()" style="min-width:74px;padding-left:10px;padding-right:10px">Касса${hasPreviousPending?`<span style="margin-left:6px;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:rgba(248,113,113,.22);border:1px solid rgba(248,113,113,.45);color:#ff8080;font-size:12px;line-height:1;font-weight:900">!</span>`:""}</button>
     </div>
   </div>`;
 

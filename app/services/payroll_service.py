@@ -544,6 +544,7 @@ def list_operator_payroll_payload(
     ops = list_active_operators_fn()
     result = []
     current_period = payroll_period_for_fn()
+    previous_period = previous_payroll_periods(count=1)[-1]
     for op in ops:
         op_id = to_str_fn(op["id"])
         calc = operator_period_calc_fn(op_id, current_period, op)
@@ -568,9 +569,19 @@ def list_operator_payroll_payload(
             calc["accrued_base_amount"] = live_base
         last = payroll_repo.get_last_operator_payout(op_id)
         pending = payroll_repo.get_operator_pending_summary(op_id)
+        previous = payroll_repo.get_operator_period_payout_summary(
+            op_id,
+            previous_period["from"],
+            previous_period["to"],
+        )
         calc["last_payout"] = last
         calc["pending_payouts_count"] = int((pending or {}).get("c") or 0)
         calc["pending_payouts_total"] = float((pending or {}).get("total") or 0)
+        calc["previous_period_label"] = previous_period.get("label") or ""
+        calc["previous_period_total"] = float((previous or {}).get("total") or 0)
+        calc["previous_period_payouts_count"] = int((previous or {}).get("c") or 0)
+        calc["previous_period_pending_count"] = int((previous or {}).get("pending_c") or 0)
+        calc["previous_period_pending_total"] = float((previous or {}).get("pending_total") or 0)
         calc["is_current_period"] = True
         result.append(calc)
     return {"ok": True, "operators": result}, 200
@@ -716,15 +727,26 @@ def list_model_payroll_payload(
     materialize_model_periods_fn()
     models = payroll_repo.list_active_models()
     current_period = payroll_period_for_fn()
+    previous_period = previous_payroll_periods(count=1)[-1]
     result = []
     for model in models:
         model_id = to_str_fn(model["id"])
         calc = model_period_calc_fn(model_id, current_period, model)
         last = payroll_repo.get_last_model_payout(model_id)
         pending = payroll_repo.get_model_pending_summary(model_id)
+        previous = payroll_repo.get_model_period_payout_summary(
+            model_id,
+            previous_period["from"],
+            previous_period["to"],
+        )
         calc["last_payout"] = last
         calc["pending_payouts_count"] = int((pending or {}).get("c") or 0)
         calc["pending_payouts_total"] = float((pending or {}).get("total") or 0)
+        calc["previous_period_label"] = previous_period.get("label") or ""
+        calc["previous_period_total"] = float((previous or {}).get("total") or 0)
+        calc["previous_period_payouts_count"] = int((previous or {}).get("c") or 0)
+        calc["previous_period_pending_count"] = int((previous or {}).get("pending_c") or 0)
+        calc["previous_period_pending_total"] = float((previous or {}).get("pending_total") or 0)
         calc["is_current_period"] = True
         result.append(calc)
     return {"ok": True, "models": result}, 200

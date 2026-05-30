@@ -35,6 +35,24 @@ def get_operator_pending_summary(operator_id: str):
     )
 
 
+def get_operator_period_payout_summary(operator_id: str, period_from, period_to):
+    return pg_one(
+        """SELECT COUNT(*) AS c,
+                  COALESCE(SUM(total_amount),0) AS total,
+                  COUNT(*) FILTER (
+                    WHERE COALESCE(payload_json->>'status','pending')='pending'
+                  ) AS pending_c,
+                  COALESCE(SUM(total_amount) FILTER (
+                    WHERE COALESCE(payload_json->>'status','pending')='pending'
+                  ),0) AS pending_total
+           FROM miniapp_operator_payouts
+           WHERE operator_id=%s
+             AND period_from=%s
+             AND period_to=%s""",
+        (operator_id, period_from, period_to),
+    )
+
+
 def lock_operator_payout_by_id(payout_id: str, operator_id: str, conn):
     return pg_one(
         """SELECT * FROM miniapp_operator_payouts
@@ -111,6 +129,24 @@ def get_model_pending_summary(model_id: str):
            WHERE model_id=%s
              AND COALESCE(payload_json->>'status','pending')='pending'""",
         (model_id,),
+    )
+
+
+def get_model_period_payout_summary(model_id: str, period_from, period_to):
+    return pg_one(
+        """SELECT COUNT(*) AS c,
+                  COALESCE(SUM(total_amount),0) AS total,
+                  COUNT(*) FILTER (
+                    WHERE COALESCE(payload_json->>'status','pending')='pending'
+                  ) AS pending_c,
+                  COALESCE(SUM(total_amount) FILTER (
+                    WHERE COALESCE(payload_json->>'status','pending')='pending'
+                  ),0) AS pending_total
+           FROM miniapp_model_payouts
+           WHERE model_id=%s
+             AND period_from=%s
+             AND period_to=%s""",
+        (model_id, period_from, period_to),
     )
 
 
