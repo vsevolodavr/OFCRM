@@ -217,6 +217,7 @@ body.subpage-open .page.active{
 .agency-goal-earned{font-size:20px;font-weight:950;color:var(--blue);line-height:1.05}
 .goal-card-v3.agency-goal--done .agency-goal-earned{color:var(--green)}
 .agency-goal-target{font-size:20px!important;letter-spacing:-.4px;color:#fbbf24}
+.goal-card-v3.agency-goal .goal-v3-target.agency-goal-target{color:#fbbf24!important}
 .agency-goal-divider{width:1px;height:32px;background:rgba(255,255,255,.08);flex:0 0 1px}
 .agency-goal-avatar{background:linear-gradient(135deg,#1d4ed8,#60a5fa)!important;font-size:18px}
 .agency-goal-avatar-wrap{position:relative;flex:0 0 auto}
