@@ -197,7 +197,7 @@ function renderProject(){
       </div>`).join("")}
     </div>`:"";
 
-    el.innerHTML=tabs+onlineBlock+`<div class="card">${calHTML}</div>`+notifHTML;
+    el.innerHTML=tabs+onlineBlock+notifHTML;
     schedulePersist();
   }
 
@@ -1269,5 +1269,13 @@ async function rejectShiftSubmission(id){
   }
 }
 
-function setProjTab(t){ S.projTab=t; renderProject(); }
+function setProjTab(t){
+  S.projTab=t;
+  renderProject();
+  if(t==="shifts"){
+    loadShifts().then(()=>{
+      if(S.page==="project" && S.projTab==="shifts") renderProject();
+    }).catch(()=>null);
+  }
+}
 
