@@ -14,15 +14,18 @@ chown -R "$OWNER:$GROUP" \
   "$ROOT/storage/logs" \
   "$ROOT/scripts/check_miniapp_assets.py" \
   "$ROOT/scripts/ensure_miniapp_permissions.sh" \
-  "$ROOT/scripts/install_miniapp_guard.sh"
+  "$ROOT/scripts/install_miniapp_guard.sh" \
+  "$ROOT/scripts/miniapp_guard_status.sh"
 
 find "$ROOT/app/web/static/miniapp" -type d -exec chmod 775 {} +
 find "$ROOT/app/web/static/miniapp" -type f -exec chmod 664 {} +
 chmod 664 "$ROOT/templates/miniapp.html"
 chmod 775 "$ROOT/storage/logs"
-chmod 775 "$ROOT/scripts/check_miniapp_assets.py" \
+chmod 775 \
+  "$ROOT/scripts/check_miniapp_assets.py" \
   "$ROOT/scripts/ensure_miniapp_permissions.sh" \
-  "$ROOT/scripts/install_miniapp_guard.sh"
+  "$ROOT/scripts/install_miniapp_guard.sh" \
+  "$ROOT/scripts/miniapp_guard_status.sh"
 
 if [[ -d "$SNAP" ]]; then
   find "$SNAP" -mindepth 1 -maxdepth 1 -type d ! -name latest -exec chown -R "$OWNER:$GROUP" {} +
