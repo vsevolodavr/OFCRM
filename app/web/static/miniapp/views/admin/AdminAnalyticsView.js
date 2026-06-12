@@ -63,7 +63,7 @@ function getPeriodDays(){
 
 function analyticsNeedsIncomeEntries(){
   const tab = S.analyticsTab || "finance";
-  return tab === "operators" || tab === "models" || !!S.analyticsDetailOpen;
+  return tab === "operators" || tab === "models";
 }
 
 function ensureAnalyticsIncomeEntries(){
@@ -71,6 +71,55 @@ function ensureAnalyticsIncomeEntries(){
   if(Array.isArray(INCOME_HISTORY) && INCOME_HISTORY.length) return Promise.resolve(INCOME_HISTORY);
   if(typeof loadIncomeHistoryDomain !== "function") return Promise.resolve(null);
   return Promise.resolve(loadIncomeHistoryDomain(false)).catch(()=>null);
+}
+
+function _analyticsMonthRange(monthDate){
+  const y = monthDate.getFullYear();
+  const m = monthDate.getMonth();
+  const from = new Date(y, m, 1);
+  const to = new Date(y, m + 1, 0);
+  const fmt = (d)=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+  return { key: `${y}-${String(m+1).padStart(2,"0")}`, from: fmt(from), to: fmt(to) };
+}
+
+function _mergeAnalyticsDetailEntries(rows){
+  if(!Array.isArray(rows) || !Array.isArray(INCOME_HISTORY)) return;
+  const seen = new Set(INCOME_HISTORY.map(e=>String(e._uuid || e.id || "")));
+  rows.forEach((row)=>{
+    const id = String(row?._uuid || row?.id || "");
+    if(id && seen.has(id)) return;
+    if(id) seen.add(id);
+    INCOME_HISTORY.push(row);
+  });
+}
+
+function getAnalyticsDetailEntriesForMonth(monthDate){
+  if(!monthDate || isNaN(monthDate.getTime())) return [];
+  const range = _analyticsMonthRange(monthDate);
+  S.analyticsDetailEntriesByMonth = S.analyticsDetailEntriesByMonth || {};
+  S.analyticsDetailLoadingByMonth = S.analyticsDetailLoadingByMonth || {};
+  if(Array.isArray(S.analyticsDetailEntriesByMonth[range.key])) return S.analyticsDetailEntriesByMonth[range.key];
+  if(S.analyticsDetailLoadingByMonth[range.key]) return null;
+  if(typeof IncomeApi === "undefined" || typeof IncomeApi.list !== "function") return [];
+  S.analyticsDetailLoadingByMonth[range.key] = true;
+  IncomeApi.list({ from: range.from, to: range.to })
+    .then(r=>r.json().catch(()=>({})))
+    .then((d)=>{
+      const rows = Array.isArray(d.entries)
+        ? d.entries.map(e=>typeof mapIncomeEntryFromApi === "function" ? mapIncomeEntryFromApi(e) : e)
+        : [];
+      S.analyticsDetailEntriesByMonth[range.key] = rows;
+      _mergeAnalyticsDetailEntries(rows);
+    })
+    .catch(()=>{ S.analyticsDetailEntriesByMonth[range.key] = []; })
+    .finally(()=>{
+      delete S.analyticsDetailLoadingByMonth[range.key];
+      if(S.page === "analytics" && S.analyticsDetailOpen){
+        const current = _analyticsMonthRange(new Date(NOW.getFullYear(), NOW.getMonth() + Math.min(0, S.analyticsDetailMonthOffset || 0), 1)).key;
+        if(current === range.key) renderAnalytics();
+      }
+    });
+  return null;
 }
 
 async function reloadAnalyticsScreen(force){
@@ -771,9 +820,10 @@ function renderAnalyticsFinanceCalendar(){
   const firstDow=(new Date(y,m,1).getDay()+6)%7;
   const daysInMon=new Date(y,m+1,0).getDate();
   const wk=["Пн","Вт","Ср","Чт","Пт","Сб","Вс"];
-  const entries = typeof getApprovedEntriesForMonth === "function"
-    ? getApprovedEntriesForMonth(monthDate)
-    : getApprovedEntries();
+  const entries = getAnalyticsDetailEntriesForMonth(monthDate);
+  if(entries === null){
+    return `<div style="margin-top:10px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button onclick="S.analyticsDetailMonthOffset=Math.min(0,(S.analyticsDetailMonthOffset||0)-1);renderAnalytics();" style="background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:#fff;border-radius:9px;padding:7px 11px;cursor:pointer">←</button><div style="flex:1;text-align:center;font-size:12px;font-weight:700;color:var(--blue);text-transform:capitalize">${monthDate.toLocaleString("ru-RU",{month:"long",year:"numeric"})}</div><button onclick="if((S.analyticsDetailMonthOffset||0)<0){S.analyticsDetailMonthOffset=(S.analyticsDetailMonthOffset||0)+1;renderAnalytics();}" ${(S.analyticsDetailMonthOffset||0)>=0?"disabled":""} style="background:${(S.analyticsDetailMonthOffset||0)>=0?"rgba(255,255,255,.04)":"rgba(255,255,255,.08)"};border:1px solid rgba(255,255,255,.14);color:${(S.analyticsDetailMonthOffset||0)>=0?"var(--hint)":"#fff"};border-radius:9px;padding:7px 11px;cursor:${(S.analyticsDetailMonthOffset||0)>=0?"default":"pointer"}">→</button></div><div style="padding:18px 0;text-align:center;color:var(--hint);font-size:12px"><div class="spin" style="width:18px;height:18px;border-width:2px;margin:0 auto 8px"></div>Загрузка детализации месяца...</div></div>`;
+  }
   const dailyTotals = _buildDailyTotalsForMonth(entries, monthDate);
   const maxVal=Math.max(...dailyTotals,1);
   let cells="";

@@ -2,8 +2,17 @@
 (function initIncomeApi(global) {
   if (global.IncomeApi) return;
 
-  function list(ts) {
-    return global.MiniAppApi.request(`/api/miniapp/income?_ts=${ts || Date.now()}`, { cache: "no-store" });
+  function list(opts) {
+    const params = new URLSearchParams();
+    if (opts && typeof opts === "object") {
+      if (opts.from) params.set("from", String(opts.from));
+      if (opts.to) params.set("to", String(opts.to));
+      if (opts.ts) params.set("_ts", String(opts.ts));
+    } else if (opts) {
+      params.set("_ts", String(opts));
+    }
+    if (!params.has("_ts")) params.set("_ts", String(Date.now()));
+    return global.MiniAppApi.request(`/api/miniapp/income?${params.toString()}`, { cache: "no-store" });
   }
 
   function create(payload) {

@@ -1,5 +1,6 @@
 """Flask entry point for the Telegram Mini App."""
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
 from flask import Flask, make_response, redirect, render_template, request, url_for
@@ -25,6 +26,21 @@ app.before_request(maybe_serve_snapshot)
 app.after_request(store_snapshot)
 app.register_blueprint(api_miniapp)
 
+
+def _mini_app_version() -> str:
+    base = os.getenv("MINI_APP_VERSION", "").strip()
+    root = Path(__file__).resolve().parents[2]
+    candidates = [
+        root / "app" / "web" / "static" / "miniapp" / "actions" / "dataActions.js",
+        root / "app" / "web" / "static" / "miniapp" / "views" / "admin" / "AdminAnalyticsView.js",
+        root / "app" / "web" / "static" / "miniapp" / "router.js",
+    ]
+    try:
+        stamp = max(int(p.stat().st_mtime) for p in candidates if p.exists())
+    except ValueError:
+        stamp = 0
+    return f"{base}-{stamp}" if base and stamp else (base or str(stamp or ""))
+
 if os.getenv("PAYROLL_WARM_CACHE", "1") != "0":
     warm_payroll_cache_background(delay=float(os.getenv("PAYROLL_WARM_CACHE_DELAY", "4")))
 if os.getenv("MINIAPP_SNAPSHOT_CACHE", "1") != "0":
@@ -46,7 +62,7 @@ def index():
 
 @app.route("/miniapp")
 def miniapp():
-    resp = make_response(render_template("miniapp.html", mini_app_version=os.getenv("MINI_APP_VERSION", "")))
+    resp = make_response(render_template("miniapp.html", mini_app_version=_mini_app_version()))
     resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
     resp.headers["Pragma"] = "no-cache"
     resp.headers["Expires"] = "0"
