@@ -16,24 +16,7 @@ from app.web.miniapp_auth import require_auth
 def _payroll_payload_ready(operator_payload: dict | None, model_payload: dict | None) -> bool:
     ops = (operator_payload or {}).get("operators") or []
     mods = (model_payload or {}).get("models") or []
-    if not ops and not mods:
-        return False
-
-    def _row_ready(row: dict) -> bool:
-        if not row:
-            return False
-        for key in (
-            "revenue_amount",
-            "base_amount",
-            "total_amount",
-            "previous_period_revenue",
-            "previous_period_total",
-        ):
-            if float(row.get(key) or 0) > 0:
-                return True
-        return False
-
-    return any(_row_ready(row) for row in ops) or any(_row_ready(row) for row in mods)
+    return bool(ops or mods)
 
 
 def _admin_payroll_pair_for_screen(*, force_refresh: bool = False):
@@ -41,7 +24,6 @@ def _admin_payroll_pair_for_screen(*, force_refresh: bool = False):
         _cached_admin_payroll_pair,
         _cached_model_payroll_payload,
         _cached_operator_payroll_payload,
-        warm_payroll_cache_background,
     )
 
     if force_refresh:
@@ -55,7 +37,6 @@ def _admin_payroll_pair_for_screen(*, force_refresh: bool = False):
         operator_payload = operator_cached[0] if operator_cached[1] == 200 else None
         model_payload = model_cached[0] if model_cached[1] == 200 else None
         if _payroll_payload_ready(operator_payload, model_payload):
-            warm_payroll_cache_background(delay=0.1)
             return operator_payload, operator_cached[1], model_payload, model_cached[1], "cache"
 
     operator_payload, operator_status = _cached_operator_payroll_payload(refresh=True)

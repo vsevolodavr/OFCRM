@@ -126,6 +126,8 @@ class ArchitectureInvariantTests(unittest.TestCase):
         screen_routes = (ROOT / "app" / "web" / "routes" / "screen_routes.py").read_text(encoding="utf-8")
         for needle in ["_payroll_payload_ready", "payroll_ready", "_admin_payroll_pair_for_screen"]:
             self.assertIn(needle, screen_routes)
+        self.assertNotIn("warm_payroll_cache_background", screen_routes)
+        self.assertNotIn('"revenue_amount"', screen_routes)
         actions = (ROOT / "app" / "web" / "static" / "miniapp" / "actions" / "dataActions.js").read_text(encoding="utf-8")
         self.assertIn("function salaryScreenReady", actions)
         self.assertIn("_screenPayloadRenderable", actions)

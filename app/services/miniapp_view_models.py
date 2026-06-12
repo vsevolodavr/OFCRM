@@ -217,11 +217,9 @@ def analytics_screen_payload(
         cached = get_cached(cache_key)
         if cached and bool(getattr(scope, "is_admin", False)):
             finance = (cached or {}).get("finance") or {}
-            meta = (cached or {}).get("meta") or {}
             if (
                 finance.get("net_profit") is None
                 or finance.get("payroll_total") is None
-                or meta.get("finance_ready") is not True
             ):
                 cached = None
         if cached:
