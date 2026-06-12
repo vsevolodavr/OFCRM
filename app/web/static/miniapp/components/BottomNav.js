@@ -62,6 +62,7 @@ async function goPage(p){
       document.querySelectorAll(".ni").forEach(e=>e.classList.remove("active"));
       document.getElementById("ni-stats")?.classList.add("active");
       renderStats();
+      if(typeof AppBackground !== "undefined") AppBackground.syncPage(S.page);
       return;
     }
     renderOwnerDashboard();
