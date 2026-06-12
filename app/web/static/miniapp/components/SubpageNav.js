@@ -132,6 +132,9 @@
     if (top._scrollTop != null) {
       restoreSubpageScroll(top._scrollTop);
     }
+    if (typeof AppBackground !== "undefined" && typeof AppBackground.syncSubpage === "function") {
+      AppBackground.syncSubpage();
+    }
   }
 
   /** Update top subpage HTML in place (same key) without running onClose. */
