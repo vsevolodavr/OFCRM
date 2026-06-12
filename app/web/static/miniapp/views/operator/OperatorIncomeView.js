@@ -3,13 +3,16 @@
 // ═══════════════════════════════════════════════════════════════
 function renderIncome(){
   const el=document.getElementById("page-income");
-  const run = ()=>{ renderIncomeForm(el); schedulePersist(); };
+  if(!el) return;
+  renderIncomeForm(el);
+  schedulePersist();
   const incomeVm = typeof getIncomeScreenVm === "function" ? getIncomeScreenVm() : null;
-  if(!incomeVm?.kpi_subtypes && typeof loadKpiSubtypes === "function" && !(KPI_SUBTYPES||[]).length){
-    loadKpiSubtypes().finally(run);
-    return;
+  const hasKpi = !!((incomeVm?.kpi_subtypes || []).length || (KPI_SUBTYPES || []).length);
+  if(!hasKpi && typeof loadKpiSubtypes === "function"){
+    loadKpiSubtypes().finally(()=>{
+      if(S.page === "income") renderIncome();
+    });
   }
-  run();
 }
 
 const SUBTYPES = {
@@ -558,6 +561,7 @@ function finalizeIncomeInsightBanners(el, savedBanners, hadCarousel){
 }
 
 function renderIncomeForm(el){
+  if(!el) return;
   const incomeVm = typeof getIncomeScreenVm === "function" ? getIncomeScreenVm() : null;
   if(!incomeVm){
     el.innerHTML = `<div class="card" style="margin:12px"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка доходов...</div></div>`;
@@ -567,7 +571,13 @@ function renderIncomeForm(el){
     if(loadIncomeScreen){
       loadIncomeScreen()
         .then(()=>renderIncome())
-        .catch(()=>setTimeout(()=>{ if(S.page==="income") renderIncome(); }, 2000));
+        .catch((err)=>{
+          if(S.page !== "income") return;
+          el.innerHTML = typeof screenErrorHtml === "function"
+            ? screenErrorHtml("income", "Страница доходов", err)
+            : `<div class="card" style="margin:12px;text-align:center;color:var(--hint)">Не удалось загрузить доходы</div>`;
+          setTimeout(()=>{ if(S.page==="income") renderIncome(); }, 3000);
+        });
     }
     return;
   }

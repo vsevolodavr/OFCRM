@@ -469,7 +469,8 @@ function operatorHasTeam(op){
   if(!S.isAdmin){
     const vm = window.MiniAppStore?.getScreenVm?.("stats") || window.MiniAppStore?.getScreenVm?.("income") || window.MiniAppStore?.getScreenVm?.("profile");
     const teamCtx = vm?.team_context || vm?.team;
-    if(Array.isArray(teamCtx?.members)) return teamCtx.members.length > 0;
+    if(teamCtx?.primary_team) return true;
+    if(Array.isArray(teamCtx?.members) && teamCtx.members.length) return true;
   }
   if(S.teamDashboard && S.teamDashboard.has_team === true) return true;
   if(S.teamDashboard && S.teamDashboard.has_team === false) return false;
@@ -1160,6 +1161,9 @@ function applyScreenPayload(route, payload){
     if(Array.isArray(payload.entries)){
       applyIncomeSummaryPayload(payload, { skipRecalc: !S.isAdmin });
     }
+    if(S.page === "income" && typeof renderIncome === "function"){
+      requestAnimationFrame(()=>renderIncome());
+    }
     return true;
   }
   if(page === "profile"){
@@ -1317,21 +1321,21 @@ function incomeScreenReady(payload){
   const vm = payload || {};
   if(!vm.ok) return false;
   if(S.isAdmin) return true;
+  const hasModels = !!(vm.people && Array.isArray(vm.people.models));
+  const hasShift = !!(vm.shift && typeof vm.shift === "object");
+  const hasKpi = Array.isArray(vm.kpi_subtypes);
+  const hasRequisites = vm.requisites == null
+    || Array.isArray(vm.requisites.requisites)
+    || Array.isArray(vm.requisites.groups);
   if(vm.meta?.view_model){
-    return !!(
-      vm.people && Array.isArray(vm.people.models) &&
-      vm.shift &&
-      Array.isArray(vm.kpi_subtypes) &&
-      (vm.requisites == null || Array.isArray(vm.requisites.requisites))
-    );
+    return !!(hasModels && hasShift && hasKpi && hasRequisites);
   }
   return !!(
     vm.operator &&
-    vm.people && Array.isArray(vm.people.models) &&
-    vm.shift &&
-    vm.requisites && Array.isArray(vm.requisites.requisites) &&
-    Array.isArray(vm.kpi_subtypes) &&
-    Array.isArray(vm.entries_recent)
+    hasModels &&
+    hasShift &&
+    hasRequisites &&
+    hasKpi
   );
 }
 window.incomeScreenReady = incomeScreenReady;
