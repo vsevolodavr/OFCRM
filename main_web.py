@@ -5,6 +5,10 @@ import sys
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ROOT)
 
+from dotenv import load_dotenv
+
+load_dotenv(os.path.join(ROOT, ".env"))
+
 from app.db.miniapp_migrations import run_migrations
 from app.web.web import app
 

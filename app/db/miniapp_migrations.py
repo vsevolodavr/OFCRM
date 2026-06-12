@@ -312,6 +312,11 @@ def run_migrations():
            ON income_entries (created_at DESC)"""
     )
     _try_exec(
+        """CREATE INDEX IF NOT EXISTS idx_income_entries_approved_occurred
+           ON income_entries (occurred_at DESC)
+           WHERE status='approved'"""
+    )
+    _try_exec(
         """CREATE INDEX IF NOT EXISTS idx_admin_notifications_operator_status
            ON admin_notifications (operator_id, status, created_at DESC)"""
     )
@@ -474,6 +479,10 @@ def run_migrations():
            ON miniapp_operator_payouts (operator_id, period_from, period_to)
            WHERE payload_json->>'period_kind' = 'semimonthly'"""
     )
+    _try_exec(
+        """CREATE INDEX IF NOT EXISTS idx_operator_payouts_payload_status
+           ON miniapp_operator_payouts ((payload_json->>'status'), operator_id, period_to DESC)"""
+    )
     _exec(
         """CREATE TABLE IF NOT EXISTS miniapp_model_payout_settings (
                model_id uuid PRIMARY KEY REFERENCES models(id) ON DELETE CASCADE,
@@ -516,6 +525,10 @@ def run_migrations():
         """CREATE UNIQUE INDEX IF NOT EXISTS idx_model_payouts_semimonth_period
            ON miniapp_model_payouts (model_id, period_from, period_to)
            WHERE payload_json->>'period_kind' = 'semimonthly'"""
+    )
+    _try_exec(
+        """CREATE INDEX IF NOT EXISTS idx_model_payouts_payload_status
+           ON miniapp_model_payouts ((payload_json->>'status'), model_id, period_to DESC)"""
     )
     _exec(
         """CREATE TABLE IF NOT EXISTS miniapp_team_goal_settings (

@@ -6,6 +6,14 @@
     return global.MiniAppApi.request(`/api/miniapp/income?_ts=${ts || Date.now()}`, { cache: "no-store" });
   }
 
+  function summary() {
+    return global.MiniAppApi.request(`/api/miniapp/income/summary?_ts=${Date.now()}`, { cache: "no-store" });
+  }
+
+  function analyticsSummary() {
+    return global.MiniAppApi.request(`/api/miniapp/analytics/summary?_ts=${Date.now()}`, { cache: "no-store" });
+  }
+
   function create(payload) {
     return global.MiniAppApi.request("/api/miniapp/income", {
       method: "POST",
@@ -62,6 +70,8 @@
 
   global.IncomeApi = {
     list: list,
+    summary: summary,
+    analyticsSummary: analyticsSummary,
     create: create,
     remove: remove,
     cancel: cancel,

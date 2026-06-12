@@ -2,6 +2,7 @@
 
 import re
 
+from app.db.date_range import inclusive_date_range_bounds
 from app.repositories import income_repo
 from app.services.access import resolve_scope
 from app.services.admin_permissions import get_admin_permissions
@@ -17,13 +18,14 @@ def list_income_payload(is_admin: bool, operator_id: str | None, date_from: str,
         return {"ok": False, "error": "invalid_to"}, 400
 
     where_parts: list[str] = []
-    params: list[str] = []
-    if date_from:
-        where_parts.append("ie.occurred_at::date >= %s::date")
-        params.append(date_from)
-    if date_to:
-        where_parts.append("ie.occurred_at::date <= %s::date")
-        params.append(date_to)
+    params: list = []
+    start_ts, end_ts = inclusive_date_range_bounds(date_from or None, date_to or None)
+    if start_ts is not None:
+        where_parts.append("ie.occurred_at >= %s")
+        params.append(start_ts)
+    if end_ts is not None:
+        where_parts.append("ie.occurred_at < %s")
+        params.append(end_ts)
 
     if is_admin:
         where_sql = f"WHERE {' AND '.join(where_parts)}" if where_parts else ""

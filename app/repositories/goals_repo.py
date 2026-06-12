@@ -1,5 +1,6 @@
 """Goal-related SQL queries."""
 
+from app.db.date_range import inclusive_date_range_bounds, occurred_at_range_clause
 from app.db.pg import pg_exec, pg_fetch, pg_one
 
 
@@ -12,16 +13,18 @@ def get_team_goal_settings_row():
 
 
 def get_team_total_for_period(date_from: str, date_to: str):
+    start_ts, end_ts = inclusive_date_range_bounds(date_from, date_to)
+    clause = occurred_at_range_clause("ie.occurred_at")
     return pg_one(
-        """SELECT COALESCE(SUM(amount),0) AS total
+        f"""SELECT COALESCE(SUM(amount),0) AS total
            FROM income_entries ie
            JOIN miniapp_team_goal_operator_targets t
              ON t.operator_id=ie.operator_id
             AND t.goal_id=1
             AND t.target_amount > 0
            WHERE ie.status='approved'
-             AND ie.occurred_at::date BETWEEN %s::date AND %s::date""",
-        (date_from, date_to),
+             AND {clause}""",
+        (start_ts, end_ts),
     )
 
 
@@ -30,25 +33,29 @@ def get_agency_goal_row():
 
 
 def get_agency_total_between(date_from: str, date_to: str):
+    start_ts, end_ts = inclusive_date_range_bounds(date_from, date_to)
+    clause = occurred_at_range_clause("occurred_at")
     return pg_one(
-        """SELECT COALESCE(SUM(amount),0) AS total
+        f"""SELECT COALESCE(SUM(amount),0) AS total
            FROM income_entries
            WHERE status='approved'
-             AND occurred_at::date BETWEEN %s::date AND %s::date""",
-        (date_from, date_to),
+             AND {clause}""",
+        (start_ts, end_ts),
     )
 
 
 def get_agency_breakdown_between(date_from: str, date_to: str):
+    start_ts, end_ts = inclusive_date_range_bounds(date_from, date_to)
+    clause = occurred_at_range_clause("occurred_at")
     return pg_one(
-        """SELECT
+        f"""SELECT
               COALESCE(SUM(amount) FILTER (WHERE entry_type='standard'),0) AS standard_amount,
               COALESCE(SUM(amount) FILTER (WHERE entry_type='alt'),0) AS alt_amount,
               COUNT(*) FILTER (WHERE entry_type='kpi') AS kpi_count
            FROM income_entries
            WHERE status='approved'
-             AND occurred_at::date BETWEEN %s::date AND %s::date""",
-        (date_from, date_to),
+             AND {clause}""",
+        (start_ts, end_ts),
     )
 
 
@@ -153,7 +160,9 @@ def upsert_kpi_goal(operator_id: str, subtype: str, target: int, user_id: str):
 
 
 def get_kpi_goals_rows(date_from: str, date_to: str, operator_id: str | None = None):
-    params = [date_from, date_to]
+    start_ts, end_ts = inclusive_date_range_bounds(date_from, date_to)
+    clause = occurred_at_range_clause("occurred_at")
+    params = [start_ts, end_ts]
     where = ""
     if operator_id:
         where = "WHERE o.id=%s"
@@ -173,7 +182,7 @@ def get_kpi_goals_rows(date_from: str, date_to: str, operator_id: str | None = N
              FROM income_entries
              WHERE status='approved'
                AND entry_type='kpi'
-               AND occurred_at::date BETWEEN %s::date AND %s::date
+               AND {clause}
              GROUP BY operator_id, COALESCE(entry_subtype,'')
            ) kf ON kf.operator_id=o.id AND kf.subtype=COALESCE(kg.subtype,'')
            {where}

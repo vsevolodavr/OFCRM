@@ -5,7 +5,8 @@
   const state = {
     legacy: null,
     session: { user: null, role: null, scope: null, operatorId: null, teams: [] },
-    ui: { route: "stats", loading: false, modal: null, toast: null, filters: {} },
+    ui: { route: "stats", routeVersion: 0, loading: false, modal: null, toast: null, filters: {} },
+    queries: {},
     domains: {
       income: null,
       shifts: null,
@@ -15,6 +16,8 @@
       requisites: null,
       people: null,
       expenses: null,
+      teams: null,
+      bootstrap: null,
     },
   };
 

@@ -1,21 +1,24 @@
 """Income-related SQL queries."""
 
+from app.db.date_range import inclusive_date_range_bounds, occurred_at_range_clause
 from app.db.pg import pg_exec, pg_fetch, pg_one
 
 
 def get_team_goal_daily_rows(date_from: str, date_to: str):
+    start_ts, end_ts = inclusive_date_range_bounds(date_from, date_to)
+    clause = occurred_at_range_clause("ie.occurred_at")
     return pg_fetch(
-        """SELECT ie.occurred_at::date AS d, COALESCE(SUM(ie.amount),0) AS total
+        f"""SELECT ie.occurred_at::date AS d, COALESCE(SUM(ie.amount),0) AS total
            FROM income_entries ie
            JOIN miniapp_team_goal_operator_targets t
              ON t.operator_id=ie.operator_id
             AND t.goal_id=1
             AND t.target_amount > 0
            WHERE ie.status='approved'
-             AND ie.occurred_at::date BETWEEN %s::date AND %s::date
+             AND {clause}
            GROUP BY ie.occurred_at::date
            ORDER BY ie.occurred_at::date""",
-        (date_from, date_to),
+        (start_ts, end_ts),
     )
 
 
@@ -40,6 +43,57 @@ def list_income_operator(where_sql: str, params: tuple):
            {where_sql}
            ORDER BY ie.created_at DESC
            LIMIT 5000""",
+        params,
+    )
+
+
+def list_income_summary_admin(where_sql: str, params: tuple, limit: int = 120):
+    return pg_fetch(
+        f"""SELECT ie.*, o.display_name AS operator_name, m.name AS model_name
+           FROM income_entries ie
+           JOIN operators o ON o.id = ie.operator_id
+           JOIN models    m ON m.id = ie.model_id
+           {where_sql}
+           ORDER BY COALESCE(ie.occurred_at, ie.created_at) DESC, ie.created_at DESC
+           LIMIT %s""",
+        (*params, int(limit)),
+    )
+
+
+def list_income_summary_operator(where_sql: str, params: tuple, limit: int = 120):
+    return pg_fetch(
+        f"""SELECT ie.*, m.name AS model_name
+           FROM income_entries ie
+           JOIN models m ON m.id = ie.model_id
+           {where_sql}
+           ORDER BY COALESCE(ie.occurred_at, ie.created_at) DESC, ie.created_at DESC
+           LIMIT %s""",
+        (*params, int(limit)),
+    )
+
+
+def income_totals(where_sql: str, params: tuple):
+    return pg_one(
+        f"""SELECT COALESCE(SUM(amount) FILTER (WHERE status='approved'),0) AS approved_amount,
+                  COUNT(*) FILTER (WHERE status='approved') AS approved_count,
+                  COALESCE(SUM(amount) FILTER (WHERE status='pending_admin'),0) AS pending_amount,
+                  COUNT(*) FILTER (WHERE status='pending_admin') AS pending_count
+           FROM income_entries ie
+           {where_sql}""",
+        params,
+    )
+
+
+def income_daily_totals(where_sql: str, params: tuple):
+    return pg_fetch(
+        f"""SELECT COALESCE(ie.occurred_at, ie.created_at)::date AS day,
+                  COALESCE(SUM(ie.amount),0) AS amount,
+                  COUNT(*) AS count
+           FROM income_entries ie
+           {where_sql}
+             AND ie.status='approved'
+           GROUP BY COALESCE(ie.occurred_at, ie.created_at)::date
+           ORDER BY day ASC""",
         params,
     )
 

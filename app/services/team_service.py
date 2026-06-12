@@ -896,6 +896,45 @@ def team_roster_events_payload(scope):
     return {"ok": True, "items": items}, 200
 
 
+def reorder_teams_payload(data: dict, scope, user_id: str):
+    del user_id
+    ordered_ids = [_str(x) for x in (data.get("team_ids") or []) if _str(x)]
+    if len(ordered_ids) < 2:
+        return {"ok": False, "error": "min_two_teams"}, 400
+    if len(ordered_ids) != len(set(ordered_ids)):
+        return {"ok": False, "error": "duplicate_team_ids"}, 400
+
+    all_teams = teams_repo.list_active_teams()
+    all_ids = [_str(t.get("id")) for t in all_teams if t.get("id")]
+    if not all_ids:
+        return {"ok": False, "error": "no_teams"}, 404
+
+    if _is_owner(scope) or bool(getattr(scope, "can_view_all_teams", False)):
+        if set(ordered_ids) != set(all_ids):
+            return {"ok": False, "error": "invalid_team_set"}, 400
+        final_order = ordered_ids
+    else:
+        editable = _editable_team_id_set(scope)
+        if not editable:
+            return {"ok": False, "error": "forbidden"}, 403
+        if set(ordered_ids) != editable:
+            return {"ok": False, "error": "invalid_team_set"}, 400
+        queue = list(ordered_ids)
+        final_order = []
+        for team_id in all_ids:
+            if team_id in editable:
+                if not queue:
+                    return {"ok": False, "error": "invalid_team_set"}, 400
+                final_order.append(queue.pop(0))
+            else:
+                final_order.append(team_id)
+
+    teams_repo.update_teams_sort_order(final_order)
+    payload, status = teams_overview_payload(scope)
+    payload["reordered"] = True
+    return payload, status
+
+
 def team_archive_payload(scope):
     if not (_is_owner(scope) or getattr(scope, "can_view_all_teams", False)):
         return {"ok": False, "error": "forbidden"}, 403

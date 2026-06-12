@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime, timezone
 from html import escape
+from zoneinfo import ZoneInfo
 
 from app.db.pg import pg_one
 from app.repositories.teams_repo import get_operator_active_goal_state
@@ -26,6 +28,48 @@ _NOTE_LABELS = {
     "of": "OnlyFans",
     "tg": "Telegram",
 }
+
+_PAYMENT_TYPE_LABELS = {
+    "card": "Карта",
+    "paypal": "PayPal",
+}
+
+_DISPLAY_TZ = ZoneInfo("Europe/Moscow")
+
+
+def _fmt_occurred_at(value: str) -> str:
+    raw = (value or "").strip()
+    if not raw:
+        return ""
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return raw
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    local = dt.astimezone(_DISPLAY_TZ)
+    return f"{local.day:02d}.{local.month:02d}.{local.year}, {local.hour:02d}:{local.minute:02d}"
+
+
+def _fmt_requisite_value(req: dict) -> str:
+    value = (req.get("value") or "").strip()
+    payment_type = (req.get("payment_type") or "").strip().lower()
+    if payment_type == "card":
+        digits = re.sub(r"\D", "", value)
+        if 13 <= len(digits) <= 19:
+            return " ".join(digits[i : i + 4] for i in range(0, len(digits), 4))
+    return value
+
+
+def _requisite_display_title(req: dict) -> str:
+    title = (req.get("title") or "").strip()
+    payment_type = (req.get("payment_type") or "").strip().lower()
+    network = (req.get("network") or "").strip()
+    if title:
+        return _PAYMENT_TYPE_LABELS.get(title.lower(), title)
+    if network:
+        return network
+    return _PAYMENT_TYPE_LABELS.get(payment_type, payment_type)
 
 
 def _fmt_money(amount) -> str:
@@ -97,11 +141,23 @@ def _parse_note_fields(note: str) -> dict[str, str]:
     return fields
 
 
-def _header_for_kind(kind: str) -> str:
+def _is_late_income_info(payload: dict) -> bool:
+    kind = (payload.get("kind") or "").strip()
+    if kind == "late_income_info":
+        return True
+    return bool(payload.get("late_income")) and not payload.get("require_action", True)
+
+
+def _header_for_kind(kind: str, payload: dict | None = None) -> str:
+    p = payload or {}
+    if p.get("late_income"):
+        if _is_late_income_info(p):
+            return "📥 Долет зафиксирован"
+        return "📥 Долет · на подтверждении"
     if kind == "cancel_request":
         return "❌ Запрос на отмену"
     if kind == "late_income_info":
-        return "📥 Долет дохода"
+        return "📥 Долет зафиксирован"
     if kind == "split_income_review":
         return "🔀 Разделённый чек"
     if kind == "kpi_review":
@@ -114,6 +170,8 @@ def _header_for_kind(kind: str) -> str:
 def _type_label(payload: dict) -> str:
     entry_type = (payload.get("type") or "").strip().lower()
     subtype = (payload.get("subtype") or "").strip()
+    if subtype:
+        subtype = _PAYMENT_TYPE_LABELS.get(subtype.lower(), subtype)
     if entry_type == "kpi":
         return subtype or "KPI"
     if entry_type == "standard":
@@ -125,14 +183,118 @@ def _type_label(payload: dict) -> str:
     return subtype or entry_type or "—"
 
 
-def _format_income_message(payload: dict, operator_id: str | None) -> str:
+def _append_note_fields(lines: list[str], payload: dict) -> None:
+    note_fields = _parse_note_fields(payload.get("note") or "")
+    if note_fields.get("paypal_sender"):
+        lines.append(f"Имя отправителя: {escape(note_fields['paypal_sender'])}")
+    if note_fields.get("card_comment"):
+        lines.append(f"Комментарий: {escape(note_fields['card_comment'])}")
+    if note_fields.get("of"):
+        lines.append(f"OnlyFans: {escape(note_fields['of'])}")
+    if note_fields.get("tg"):
+        lines.append(f"Telegram: {escape(note_fields['tg'])}")
+    if note_fields.get("_extra"):
+        lines.append(f"Доп. инфо: {escape(note_fields['_extra'])}")
+
+
+def _append_requisite_block(lines: list[str], payload: dict) -> None:
+    req = payload.get("requisite") or {}
+    req_title = _requisite_display_title(req)
+    req_value = _fmt_requisite_value(req)
+    if req_title and req_value:
+        if lines and lines[-1] != "":
+            lines.append("")
+        lines.append(f"{escape(req_title)}: {escape(req_value)}")
+
+
+def _goal_line_compact(operator_id: str | None, payload: dict | None = None) -> str | None:
+    if not operator_id:
+        return None
+    exclude_entry_id = (payload or {}).get("entry_id")
+    goal = get_operator_active_goal_state(operator_id, exclude_entry_id=exclude_entry_id)
+    target = float(goal.get("target_amount") or 0)
+    done = float(goal.get("period_total") or 0)
+    if target <= 0:
+        return None
+    pct = min(100, max(0, int(round((done / target) * 100))))
+    return f"Цель: {_fmt_money(done)} / {_fmt_money(target)} ({pct}%)"
+
+
+def _format_late_income_message(payload: dict, operator_id: str | None) -> str:
     kind = (payload.get("kind") or "").strip()
     op_name, username = _operator_row(operator_id, payload)
     op_html = escape(op_name)
     if username and f"@{username.lower()}" not in op_name.lower():
         op_html = f"{op_html} @{escape(username)}"
 
-    lines = [f"<b>{_header_for_kind(kind)}</b>", "", f"Оператор: {op_html}"]
+    lines = [f"<b>{_header_for_kind(kind, payload)}</b>", "", f"Оператор: {op_html}"]
+
+    model = (payload.get("model") or "—").strip()
+    amount = payload.get("amount")
+    type_label = _type_label(payload)
+    occurred = _fmt_occurred_at((payload.get("late_income_occurred_at") or "").strip())
+
+    if _is_late_income_info(payload):
+        goal_line = _goal_line_compact(operator_id, payload) or _goal_line(operator_id, payload)
+        if goal_line:
+            lines.append(goal_line)
+        if amount not in (None, "", 0, "0"):
+            lines.append(f"{escape(model)} · {escape(type_label)} · {_fmt_money(amount)}")
+        else:
+            lines.append(f"{escape(model)} · {escape(type_label)}")
+        if occurred:
+            lines.append(f"🕐 {escape(occurred)}")
+        _append_requisite_block(lines, payload)
+        _append_note_fields(lines, payload)
+        return "\n".join(lines)
+
+    goal_line = _goal_line(operator_id, payload)
+    if goal_line:
+        lines.append(goal_line)
+
+    lines.append(f"Модель: {escape(model)}")
+    if amount not in (None, "", 0, "0"):
+        lines.append(f"Сумма: {_fmt_money(amount)} · {escape(type_label)}")
+    else:
+        lines.append(f"Сумма: {escape(type_label)}")
+    if occurred:
+        lines.append(f"Когда был доход: {escape(occurred)}")
+
+    _append_requisite_block(lines, payload)
+    _append_note_fields(lines, payload)
+
+    if kind == "split_income_review":
+        partner = (payload.get("split_with_name") or "").strip()
+        half = payload.get("half_amount")
+        total = payload.get("amount")
+        if partner:
+            lines.append(f"Партнёр: {escape(partner)}")
+        if half not in (None, "") and total not in (None, ""):
+            lines.append(f"Доля: {_fmt_money(half)} + {_fmt_money(half)} = {_fmt_money(total)}")
+
+    ocr = payload.get("ocr_review") or {}
+    if kind == "standard_ocr_review" and ocr:
+        ocr_amount = ocr.get("ocr_amount")
+        entered = ocr.get("entered_amount")
+        if ocr_amount is not None and entered is not None:
+            lines.append(
+                f"OCR: {_fmt_money(ocr_amount)} · введено: {_fmt_money(entered)}"
+            )
+
+    return "\n".join(lines)
+
+
+def _format_income_message(payload: dict, operator_id: str | None) -> str:
+    if payload.get("late_income"):
+        return _format_late_income_message(payload, operator_id)
+
+    kind = (payload.get("kind") or "").strip()
+    op_name, username = _operator_row(operator_id, payload)
+    op_html = escape(op_name)
+    if username and f"@{username.lower()}" not in op_name.lower():
+        op_html = f"{op_html} @{escape(username)}"
+
+    lines = [f"<b>{_header_for_kind(kind, payload)}</b>", "", f"Оператор: {op_html}"]
 
     goal_line = _goal_line(operator_id, payload)
     if goal_line:
@@ -162,23 +324,8 @@ def _format_income_message(payload: dict, operator_id: str | None) -> str:
         if comment:
             lines.append(f"Комментарий: {escape(comment)}")
 
-    req = payload.get("requisite") or {}
-    req_title = (req.get("title") or req.get("network") or req.get("payment_type") or "").strip()
-    req_value = (req.get("value") or "").strip()
-    if req_title and req_value:
-        lines.extend(["", f"{escape(req_title)}: {escape(req_value)}"])
-
-    note_fields = _parse_note_fields(payload.get("note") or "")
-    if note_fields.get("paypal_sender"):
-        lines.append(f"Имя отправителя: {escape(note_fields['paypal_sender'])}")
-    if note_fields.get("card_comment"):
-        lines.append(f"Комментарий: {escape(note_fields['card_comment'])}")
-    if note_fields.get("of"):
-        lines.append(f"OnlyFans: {escape(note_fields['of'])}")
-    if note_fields.get("tg"):
-        lines.append(f"Telegram: {escape(note_fields['tg'])}")
-    if note_fields.get("_extra"):
-        lines.append(f"Доп. инфо: {escape(note_fields['_extra'])}")
+    _append_requisite_block(lines, payload)
+    _append_note_fields(lines, payload)
 
     ocr = payload.get("ocr_review") or {}
     if kind == "standard_ocr_review" and ocr:
@@ -188,11 +335,6 @@ def _format_income_message(payload: dict, operator_id: str | None) -> str:
             lines.append(
                 f"OCR: {_fmt_money(ocr_amount)} · введено: {_fmt_money(entered)}"
             )
-
-    if payload.get("late_income"):
-        occurred = (payload.get("late_income_occurred_at") or "").strip()
-        if occurred:
-            lines.append(f"Дата долета: {escape(occurred)}")
 
     return "\n".join(lines)
 

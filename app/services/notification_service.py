@@ -7,7 +7,7 @@ from app.db.pg import pg_conn, pg_fetch
 from app.repositories import activity_repo
 from app.repositories import notifications_repo
 from app.repositories import teams_repo
-from app.services.activity_service import add_activity_event
+from app.services.activity_service import add_activity_event, big_sale_event_type_for_amount
 from app.services.income_split_service import approve_split_notification, reject_split_notification
 from app.services.income_delete_service import (
     entry_activity_fields,
@@ -590,59 +590,16 @@ def approve_notification_payload(
                                 dedupe_key=f"kpi3:{operator_id}:{day_iso}",
                                 conn=conn,
                             )
-                if amount >= 500:
+                big_sale_event = big_sale_event_type_for_amount(amount)
+                if big_sale_event:
                     _record_activity_event(
-                        "big_sale_500_plus",
+                        big_sale_event,
                         team_id=team_id,
                         operator_id=operator_id,
                         income_entry_id=eid,
                         amount=amount,
                         payload={"notification_id": notif_id},
-                        dedupe_key=f"notif:{notif_id}:big_sale_500",
-                        conn=conn,
-                    )
-                if amount >= 700:
-                    _record_activity_event(
-                        "big_sale_700_plus",
-                        team_id=team_id,
-                        operator_id=operator_id,
-                        income_entry_id=eid,
-                        amount=amount,
-                        payload={"notification_id": notif_id},
-                        dedupe_key=f"notif:{notif_id}:big_sale_700",
-                        conn=conn,
-                    )
-                if amount >= 1000:
-                    _record_activity_event(
-                        "big_sale_1000_plus",
-                        team_id=team_id,
-                        operator_id=operator_id,
-                        income_entry_id=eid,
-                        amount=amount,
-                        payload={"notification_id": notif_id},
-                        dedupe_key=f"notif:{notif_id}:big_sale_1000",
-                        conn=conn,
-                    )
-                if amount >= 1500:
-                    _record_activity_event(
-                        "big_sale_1500_plus",
-                        team_id=team_id,
-                        operator_id=operator_id,
-                        income_entry_id=eid,
-                        amount=amount,
-                        payload={"notification_id": notif_id},
-                        dedupe_key=f"notif:{notif_id}:big_sale_1500",
-                        conn=conn,
-                    )
-                if amount >= 2000:
-                    _record_activity_event(
-                        "big_sale_2000_plus",
-                        team_id=team_id,
-                        operator_id=operator_id,
-                        income_entry_id=eid,
-                        amount=amount,
-                        payload={"notification_id": notif_id},
-                        dedupe_key=f"notif:{notif_id}:big_sale_2000",
+                        dedupe_key=f"notif:{notif_id}:big_sale",
                         conn=conn,
                     )
                 insert_operator_notification_fn(

@@ -18,6 +18,14 @@
     });
   }
 
+  function reorderTeams(payload) {
+    return global.MiniAppApi.request("/api/miniapp/teams/reorder", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload || {}),
+    });
+  }
+
   function saveTeamGoal(teamId, payload) {
     return global.MiniAppApi.request(`/api/miniapp/teams/${teamId}/goal`, {
       method: "PUT",
@@ -204,6 +212,7 @@
   global.TeamApi = {
     teamDashboard: teamDashboard,
     saveTeam: saveTeam,
+    reorderTeams: reorderTeams,
     saveTeamGoal: saveTeamGoal,
     closeTeamGoal: closeTeamGoal,
     disbandTeam: disbandTeam,

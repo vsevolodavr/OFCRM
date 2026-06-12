@@ -3,6 +3,7 @@ from flask import g, request
 from app.services.team_service import (
     close_team_goal_payload,
     disband_team_payload,
+    reorder_teams_payload,
     save_team_goal_payload,
     save_team_payload,
     team_archive_payload,
@@ -25,6 +26,12 @@ def register_team_routes(bp):
     @require_auth
     def save_team_route():
         payload, status = save_team_payload(request.get_json(silent=True) or {}, g.scope, g.user_id)
+        return jsonify_safe(payload, status)
+
+    @bp.route("/teams/reorder", methods=["PUT"])
+    @require_auth
+    def reorder_teams_route():
+        payload, status = reorder_teams_payload(request.get_json(silent=True) or {}, g.scope, g.user_id)
         return jsonify_safe(payload, status)
 
     @bp.route("/teams/<team_id>/goal", methods=["PUT"])

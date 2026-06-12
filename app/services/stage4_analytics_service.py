@@ -80,6 +80,7 @@ def analytics_payload(scope, period: str):
     operator_rows = stage4_analytics_repo.operator_period_rows(date_from, date_to)
     daily_rows = stage4_analytics_repo.operator_daily_kpi_rows(date_from, date_to)
     streaks = _build_streaks(daily_rows)
+    prev_amounts = stage4_analytics_repo.previous_operator_amounts(prev_from, prev_to)
 
     operators = []
     for idx, row in enumerate(operator_rows, start=1):
@@ -87,7 +88,7 @@ def analytics_payload(scope, period: str):
         amount = _float(row.get("amount_total"))
         kpi = _int(row.get("kpi_count"))
         shift_minutes = _int(row.get("shift_minutes"))
-        prev = stage4_analytics_repo.previous_operator_amount(op_id, prev_from, prev_to) if op_id else {}
+        prev = prev_amounts.get(op_id, {}) if op_id else {}
         prev_amount = _float((prev or {}).get("amount_total"))
         if amount > prev_amount * 1.08 and amount > 0:
             momentum = "growing"

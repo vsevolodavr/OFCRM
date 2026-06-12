@@ -189,10 +189,10 @@ async function approveAdminPayment(idx){
     else if(item.kind==="cancel") pushNotif(`Отмена подтверждена: запись ${item.operator} удалена`, "error", "✕");
     else if(item.kind==="split") pushNotif(`Разделение подтверждено: ${item.model} · ${fmtPay(item.amt)}`, "success", "➗");
     else pushNotif(`Оплата подтверждена: ${item.model} · ${item.subtype||item.type}`, "success", "✅");
-    await loadAdminNotifications();
-    if(item.kind==="shift") await loadShifts();
+    await (typeof loadNotificationsDomain === "function" ? loadNotificationsDomain(true) : loadAdminNotifications());
+    if(item.kind==="shift") await (typeof loadShiftsDomain === "function" ? loadShiftsDomain(true) : loadShifts());
     else {
-      await loadIncomeHistory();
+      await (typeof loadIncomeHistoryDomain === "function" ? loadIncomeHistoryDomain(true) : loadIncomeHistory());
       refreshIncomeDependentViews();
     }
     syncAdminNotifUI();
@@ -213,10 +213,10 @@ async function rejectAdminPayment(idx){
     if(item.kind==="shift") pushNotif(`Расписание возвращено на правку: ${item.operator}`, "error", "↩");
     else if(item.kind==="cancel") pushNotif(`Отмена отклонена: платеж ${item.operator} оставлен`, "success", "✅");
     else pushNotif(`Оплата отклонена: ${item.model} · ${item.subtype||item.type}`, "error", "✕");
-    await loadAdminNotifications();
-    if(item.kind==="shift") await loadShifts();
+    await (typeof loadNotificationsDomain === "function" ? loadNotificationsDomain(true) : loadAdminNotifications());
+    if(item.kind==="shift") await (typeof loadShiftsDomain === "function" ? loadShiftsDomain(true) : loadShifts());
     else {
-      await loadIncomeHistory();
+      await (typeof loadIncomeHistoryDomain === "function" ? loadIncomeHistoryDomain(true) : loadIncomeHistory());
       refreshIncomeDependentViews();
     }
     syncAdminNotifUI();
@@ -661,10 +661,10 @@ function renderAnalyticsFinance(){
     return `<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(124px,.9fr) 62px;gap:8px;align-items:center;padding:7px 8px;border:1px solid rgba(255,255,255,.06);border-radius:10px;background:rgba(255,255,255,.03)">
       <div style="min-width:0;display:flex;align-items:center;gap:7px"><span style="width:8px;height:8px;border-radius:50%;background:${m.color};flex-shrink:0"></span><span style="font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${m.name}</span></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;min-width:0">
-        <div style="background:rgba(96,165,250,.10);border:1px solid rgba(96,165,250,.18);border-radius:8px;padding:4px 6px;min-width:0"><div style="font-size:8px;color:#93c5fd;font-weight:900;text-transform:uppercase;letter-spacing:.3px">OnlyFans</div><div style="font-size:10px;color:var(--blue);font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${fmtA(onlyfans)}</div></div>
-        <div style="background:rgba(245,158,11,.10);border:1px solid rgba(245,158,11,.20);border-radius:8px;padding:4px 6px;min-width:0"><div style="font-size:8px;color:#fbbf24;font-weight:900;text-transform:uppercase;letter-spacing:.3px">Crypto</div><div style="font-size:10px;color:var(--orange);font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${fmtA(crypto)}</div></div>
+        <div style="background:rgba(96,165,250,.10);border:1px solid rgba(96,165,250,.18);border-radius:8px;padding:4px 6px;min-width:0"><div style="font-size:8px;color:#93c5fd;font-weight:900;text-transform:uppercase;letter-spacing:.3px">OnlyFans</div><div style="font-size:10px;color:var(--green);font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${fmtA(onlyfans)}</div></div>
+        <div style="background:rgba(245,158,11,.10);border:1px solid rgba(245,158,11,.20);border-radius:8px;padding:4px 6px;min-width:0"><div style="font-size:8px;color:var(--gold);font-weight:900;text-transform:uppercase;letter-spacing:.3px">Crypto</div><div style="font-size:10px;color:var(--gold);font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${fmtA(crypto)}</div></div>
       </div>
-      <div style="width:62px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums"><div style="font-size:10px;color:var(--green);font-weight:900">${fmtA(amt)}</div><div style="font-size:9px;color:var(--blue);font-weight:800;margin-top:1px">${pct}%</div></div>
+      <div style="width:62px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums"><div style="font-size:10px;color:var(--green);font-weight:900">${fmtA(amt)}</div><div style="font-size:9px;color:var(--num-neutral);font-weight:800;margin-top:1px">${pct}%</div></div>
     </div>`;
   }).join(""):`<div style="font-size:12px;color:var(--hint)">За выбранный период доходов по моделям нет</div>`}</div></div>`;
   const kpiRows = Array.from(approvedEntries.filter(e=>(e.typeId||"")==="kpi").reduce((acc, e)=>{
@@ -682,19 +682,19 @@ function renderAnalyticsFinance(){
   return `
     <div style="background:rgba(37,99,235,.12);border:1px solid rgba(37,99,235,.28);border-radius:16px;padding:16px;margin-bottom:10px">
       <div style="font-size:11px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">Общая выручка · ${getPeriodLabel()}</div>
-      <div style="font-size:36px;font-weight:800;color:var(--blue);margin-bottom:4px">${fmtA(totalRev)}</div>
-      <div style="font-size:12px;color:var(--hint);margin-bottom:0">Прогноз месяца: <b style="color:var(--orange)">${fmtA(f.projected)}</b>${forecastText}</div>
+      <div style="font-size:36px;font-weight:800;color:var(--green);margin-bottom:4px">${fmtA(totalRev)}</div>
+      <div style="font-size:12px;color:var(--hint);margin-bottom:0">Прогноз месяца: <b style="color:var(--red)">${fmtA(f.projected)}</b>${forecastText}</div>
     </div>
 
     <div class="card" style="margin-bottom:10px">
-      <div style="display:flex;align-items:center;justify-content:space-between;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.06)"><div><div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px">📊 СР. В ДЕНЬ</div><div style="font-size:22px;font-weight:700;color:var(--blue)">${fmtA(avgDay)}</div></div></div>
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.06)"><div><div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px">📊 СР. В ДЕНЬ</div><div style="font-size:22px;font-weight:700;color:var(--green)">${fmtA(avgDay)}</div></div></div>
       <div style="display:flex;align-items:center;justify-content:space-between;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.06)"><div><div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px">🔥 ЛУЧШИЙ ДЕНЬ</div><div style="font-size:22px;font-weight:700;color:var(--green)">${fmtA(bestDay?bestDay.value:0)}</div><div style="font-size:11px;color:var(--hint);margin-top:2px">${bestDay?bestDay.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"—"}</div></div>${bestDay?`<button onclick="showDayStatsSheet(${bestDay.date.getDate()}, ${bestDay.date.getFullYear()}, ${bestDay.date.getMonth()})" style="background:rgba(74,222,128,.12);border:1px solid rgba(74,222,128,.25);color:var(--green);font-size:11px;font-weight:700;padding:7px 12px;border-radius:10px;cursor:pointer">Смотреть →</button>`:`<span style="font-size:11px;color:var(--hint)">—</span>`}</div>
       <div style="display:flex;align-items:center;justify-content:space-between;padding:9px 0 2px"><div><div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px">📉 ХУДШИЙ ДЕНЬ</div><div style="font-size:22px;font-weight:700;color:var(--red)">${fmtA(worstDay?worstDay.value:0)}</div><div style="font-size:11px;color:var(--hint);margin-top:2px">${worstDay?worstDay.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"—"}</div></div>${worstDay?`<button onclick="showDayStatsSheet(${worstDay.date.getDate()}, ${worstDay.date.getFullYear()}, ${worstDay.date.getMonth()})" style="background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.25);color:var(--red);font-size:11px;font-weight:700;padding:7px 12px;border-radius:10px;cursor:pointer">Смотреть →</button>`:`<span style="font-size:11px;color:var(--hint)">—</span>`}</div>
     </div>
 
     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px">
       <div class="card" style="margin-bottom:0"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.3px;margin-bottom:5px">💰 ПРИБЫЛЬ</div><div style="font-size:16px;font-weight:700;color:var(--green)">${fmtA(netProfit)}</div><div style="font-size:9px;color:var(--hint);margin-top:2px">${margin}% маржа</div></div>
-      <div class="card" style="margin-bottom:0"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.3px;margin-bottom:5px">💸 ФОТ</div><div style="font-size:16px;font-weight:700;color:var(--orange)">${fmtA(totalSalaries)}</div><div style="font-size:9px;color:var(--hint);margin-top:2px">${totalRev>0?Math.round(totalSalaries/totalRev*100):0}% выручки</div></div>
+      <div class="card" style="margin-bottom:0"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.3px;margin-bottom:5px">💸 ФОТ</div><div style="font-size:16px;font-weight:700;color:var(--red)">${fmtA(totalSalaries)}</div><div style="font-size:9px;color:var(--hint);margin-top:2px">${totalRev>0?Math.round(totalSalaries/totalRev*100):0}% выручки</div></div>
       <div class="card" style="margin-bottom:0"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.3px;margin-bottom:5px">📤 РАСХОДЫ</div><div style="font-size:16px;font-weight:700;color:var(--red)">${fmtA(totalExpenses)}</div><div style="font-size:9px;color:var(--hint);margin-top:2px">${expRatio}% выручки · ${periodExpenses.length} шт.</div></div>
     </div>
 
@@ -710,7 +710,7 @@ function renderAnalyticsFinance(){
       }).join("")}
     </div>
 
-    <div class="card"><div class="ct">KPI по подтипам (кол-во)</div>${kpiRows.length ? kpiRows.map(([name,count])=>`<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.05)"><span style="font-size:13px">${name}</span><span style="font-size:13px;font-weight:700;color:var(--blue)">${count}</span></div>`).join("") : `<div style="font-size:12px;color:var(--hint)">За выбранный период KPI не зафиксированы</div>`}</div>
+    <div class="card"><div class="ct">KPI по подтипам (кол-во)</div>${kpiRows.length ? kpiRows.map(([name,count])=>`<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.05)"><span style="font-size:13px">${name}</span><span style="font-size:13px;font-weight:700;color:var(--num-neutral)">${count}</span></div>`).join("") : `<div style="font-size:12px;color:var(--hint)">За выбранный период KPI не зафиксированы</div>`}</div>
     `;
 }
 
@@ -868,14 +868,14 @@ function renderAnalyticsOperators(){
     </div>
 
     <div class="card" style="margin-bottom:12px">
-      <div style="font-size:32px;font-weight:800;color:var(--blue)">${fmtA(opTotal)}</div>
+      <div style="font-size:32px;font-weight:800;color:var(--green)">${fmtA(opTotal)}</div>
       <div style="font-size:12px;color:var(--hint);margin-top:4px">${getPeriodLabel()} · план ${fmtA(periodGoal)}</div>
     </div>
 
     <div class="card" style="margin-bottom:10px">
       <div style="display:flex;align-items:center;justify-content:space-between;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.06)">
         <div><div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px">📊 СР. В ДЕНЬ</div>
-        <div style="font-size:20px;font-weight:700;color:var(--blue)">${fmtA(opAvgDay)}</div></div>
+        <div style="font-size:20px;font-weight:700;color:var(--green)">${fmtA(opAvgDay)}</div></div>
       </div>
       <div style="display:flex;align-items:center;justify-content:space-between;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.06)">
         <div><div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px">🔥 ЛУЧШИЙ ДЕНЬ</div>
@@ -894,7 +894,7 @@ function renderAnalyticsOperators(){
     <div style="display:grid;grid-template-columns:1fr;gap:8px;margin-bottom:10px">
       <div class="card" style="margin-bottom:0">
         <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">📅 ЭТА НЕДЕЛЯ</div>
-        <div style="font-size:18px;font-weight:700;color:var(--blue)">${fmtA(twTotal)}</div>
+        <div style="font-size:18px;font-weight:700;color:var(--green)">${fmtA(twTotal)}</div>
         <div style="font-size:10px;margin-top:2px;color:${changeBadgeColor(wkChg)}">${wkChg===null?"нет данных":`${wkChg>=0?"+":""}${wkChg}% vs пред. нед.`}</div>
       </div>
     </div>
@@ -931,7 +931,7 @@ function renderAnalyticsOperators(){
         return `<div style="margin-bottom:10px">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
             <div style="display:flex;align-items:center;gap:7px"><span style="width:9px;height:9px;border-radius:50%;background:${m.color};display:inline-block"></span><span style="font-size:13px;font-weight:600">${m.name}</span></div>
-            <span style="font-size:13px;font-weight:700;color:var(--blue)">${fmtA(amt)} <span style="color:var(--hint);font-weight:400">(${pctm}%)</span></span>
+            <span style="font-size:13px;font-weight:700;color:var(--green)">${fmtA(amt)} <span style="color:var(--hint);font-weight:400">(${pctm}%)</span></span>
           </div>
           <div style="display:flex;gap:5px">
             <span style="font-size:10px;color:var(--hint);background:rgba(255,255,255,.05);padding:2px 7px;border-radius:5px">🧾 ${m.count} оп.</span>
@@ -960,7 +960,7 @@ function renderAnalyticsModels(){
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
       <div class="card" style="margin-bottom:0">
         <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px">📋 МОДЕЛЕЙ</div>
-        <div style="font-size:22px;font-weight:700;color:var(--blue)">${MODELS.length}</div>
+        <div style="font-size:22px;font-weight:700;color:var(--num-neutral)">${MODELS.length}</div>
       </div>
       <div class="card" style="margin-bottom:0">
         <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px">💰 ВЫРУЧКА</div>
@@ -981,7 +981,7 @@ function renderAnalyticsModels(){
             <div style="font-size:15px;font-weight:700">${m.name}</div>
             <div style="font-size:11px;color:var(--hint)">${pct}% выручки агентства</div>
           </div>
-          <div style="font-size:17px;font-weight:800;color:var(--blue)">${fmtA(amt)}</div>
+          <div style="font-size:17px;font-weight:800;color:var(--green)">${fmtA(amt)}</div>
         </div>
         <div style="height:4px;background:rgba(255,255,255,.07);border-radius:2px;overflow:hidden;margin-bottom:10px">
           <div style="height:100%;width:${Math.max(4,pct)}%;background:${m.color};border-radius:2px"></div>

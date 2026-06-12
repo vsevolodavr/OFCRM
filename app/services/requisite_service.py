@@ -30,6 +30,21 @@ BUCKET_LABELS = {
     "crypto": "Crypto",
 }
 
+# Seed PayPal / Card groups: keep legacy payment_type binding until full requisite unification.
+PROTECTED_CRYPTO_GROUP_MATCH_KINDS = frozenset({"paypal", "card"})
+
+
+def is_protected_requisite_group(group: dict | None) -> bool:
+    if not group:
+        return False
+    if (group.get("match_kind") or "").strip() in PROTECTED_CRYPTO_GROUP_MATCH_KINDS:
+        return True
+    if (group.get("bucket") or "").strip() == "crypto" and not group.get("parent_id"):
+        name = (group.get("name") or "").strip().lower()
+        if name in ("paypal", "карта"):
+            return True
+    return False
+
 CRYPTO_NETWORKS = [
     "USDT TRC 20",
     "USDC Ethereum erc 20",
@@ -47,6 +62,7 @@ def serialize_group(row: dict, to_str_fn) -> dict:
         "name": row.get("name") or "",
         "sort_order": int(row.get("sort_order") or 100),
         "is_active": bool(row.get("is_active", True)),
+        "is_protected": is_protected_requisite_group(row),
         "match_kind": row.get("match_kind") or "",
         "match_value": row.get("match_value") or "",
         "updated_at": row.get("updated_at"),
@@ -241,6 +257,8 @@ def create_requisite_group_payload(data: dict, to_str_fn):
             return {"ok": False, "error": "parent_not_found"}, 404
         if (parent.get("bucket") or "") != bucket:
             return {"ok": False, "error": "bucket_mismatch"}, 400
+        if is_protected_requisite_group(parent):
+            return {"ok": False, "error": "system_group_protected"}, 409
     row = insert_requisite_group(
         group_id=str(uuid4()),
         bucket=bucket,
@@ -257,6 +275,8 @@ def update_requisite_group_payload(group_id: str, data: dict, to_str_fn):
     current = get_requisite_group_by_id(group_id)
     if not current:
         return {"ok": False, "error": "not_found"}, 404
+    if is_protected_requisite_group(current):
+        return {"ok": False, "error": "system_group_protected"}, 409
     name = (data.get("name") if "name" in data else current.get("name") or "").strip()
     if not name:
         return {"ok": False, "error": "name_required"}, 400
@@ -282,6 +302,8 @@ def delete_requisite_group_payload(group_id: str, to_str_fn, *, cascade: bool = 
     current = get_requisite_group_by_id(group_id)
     if not current:
         return {"ok": False, "error": "not_found"}, 404
+    if is_protected_requisite_group(current):
+        return {"ok": False, "error": "system_group_protected"}, 409
     detail = count_active_group_children_detail(group_id)
     if detail["total"] > 0 and not cascade:
         return {

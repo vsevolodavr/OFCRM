@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from app.db.date_range import inclusive_date_range_bounds, occurred_at_range_clause
 from app.db.pg import pg_fetch, pg_one
 
 
@@ -10,17 +11,20 @@ def period_income_rows(
     *,
     range_kind: str = "date",
 ):
-    params: list = [date_from, date_to, date_from, date_to]
+    start_ts, end_ts = inclusive_date_range_bounds(date_from, date_to)
+    income_clause = occurred_at_range_clause("ie.occurred_at")
+    shift_clause = occurred_at_range_clause("ss.started_at")
+    params: list = [start_ts, end_ts, start_ts, end_ts]
     team_filter = ""
     if team_ids:
         params.append([str(x) for x in team_ids])
         team_filter = "AND tm.team_id = ANY(%s::uuid[])"
     if range_kind == "timestamp":
-        income_filter = "AND ie.occurred_at >= %s::timestamptz AND ie.occurred_at <= %s::timestamptz"
-        shift_filter = "WHERE ss.started_at >= %s::timestamptz AND ss.started_at <= %s::timestamptz"
+        income_filter = f"AND {income_clause}"
+        shift_filter = f"WHERE {shift_clause}"
     else:
-        income_filter = "AND ie.occurred_at::date BETWEEN %s::date AND %s::date"
-        shift_filter = "WHERE ss.started_at::date BETWEEN %s::date AND %s::date"
+        income_filter = f"AND {income_clause}"
+        shift_filter = f"WHERE {shift_clause}"
     return pg_fetch(
         f"""SELECT
                o.id AS operator_id,

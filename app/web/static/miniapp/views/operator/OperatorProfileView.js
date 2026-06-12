@@ -59,7 +59,7 @@ function renderOpProfile(){
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
       <div style="background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.06);border-radius:12px;padding:10px 12px">
         <div style="font-size:10px;color:var(--hint);margin-bottom:4px">Доход</div>
-        <div style="font-size:15px;font-weight:700;color:var(--blue)">${fmtA(revenuePay)}</div>
+        <div style="font-size:15px;font-weight:700;color:var(--green)">${fmtA(revenuePay)}</div>
       </div>
       <div style="background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.06);border-radius:12px;padding:10px 12px">
         <div style="font-size:10px;color:var(--hint);margin-bottom:4px">К выплате</div>
@@ -298,13 +298,13 @@ function _renderOpTeamTab(op){
   const altTotal=altPay.reduce((s,p)=>s+p.amt,0);
   const altCard=`<div class="card">
     <div class="ct">Альтернативные платежи</div>
-    <div style="font-size:22px;font-weight:800;color:var(--blue);margin-bottom:10px">${fmtA(altTotal)}</div>
+    <div style="font-size:22px;font-weight:800;color:var(--gold);margin-bottom:10px">${fmtA(altTotal)}</div>
     ${altPay.length ? altPay.map(p=>{
       const pctA=altTotal>0?Math.round(p.amt/altTotal*100):0;
       return `<div style="margin-bottom:9px">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px">
           <span style="font-size:12px;font-weight:600">${p.name}</span>
-          <span style="font-size:12px;font-weight:700;color:var(--blue)">${fmtA(p.amt)} <span style="color:var(--hint);font-weight:400">(${pctA}%)</span></span>
+          <span style="font-size:12px;font-weight:700;color:var(--gold)">${fmtA(p.amt)} <span style="color:var(--hint);font-weight:400">(${pctA}%)</span></span>
         </div>
         <div style="height:4px;background:rgba(255,255,255,.07);border-radius:2px;overflow:hidden">
           <div style="height:100%;width:${Math.max(4,pctA)}%;background:#f59e0b;border-radius:2px"></div>
@@ -314,7 +314,7 @@ function _renderOpTeamTab(op){
   </div>`;
 
   const agencyCard = typeof ownerAgencyGoalV3 === "function" ? ownerAgencyGoalV3() : renderAgencyGoalCard();
-  return `<div class="goal-cards-scope">${agencyCard}${teamCard}${goalCard}${statStrip}${chartCard}${kpiCard}${altCard}</div>`;
+  return `<div class="goal-cards-scope">${agencyCard}${goalCard}${statStrip}${teamCard}${chartCard}${kpiCard}${altCard}</div>`;
 }
 
 function _drawOpTeamChart(op){
@@ -364,7 +364,7 @@ function showOpAllDaysSheet(){
   }).join("");
   const myTotal=dayRows.reduce((s,r)=>s+Number(r.value||0),0);
   const rangeLabel=`${goalInfo.from.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"})} — ${goalInfo.to.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"})}`;
-  openJournalSubpage("op-all-days", () => `<div class="journal-shell"><div class="journal-header"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px"><div style="font-size:14px;font-weight:900">📅 Мои дни</div></div><div style="display:flex;justify-content:space-between;font-size:12px;color:var(--hint)"><span>${rangeLabel}</span><span>Итого: <b style="color:var(--blue)">${fmtA(myTotal)}</b></span></div></div><div class="journal-list">${rows}</div></div>`);
+  openJournalSubpage("op-all-days", () => `<div class="journal-shell"><div class="journal-header"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px"><div style="font-size:14px;font-weight:900">📅 Мои дни</div></div><div style="display:flex;justify-content:space-between;font-size:12px;color:var(--hint)"><span>${rangeLabel}</span><span>Итого: <b style="color:var(--green)">${fmtA(myTotal)}</b></span></div></div><div class="journal-list">${rows}</div></div>`);
 }
 
 function renderOperatorFinanceCalendar(op){
@@ -412,7 +412,7 @@ function showOpDayDetailSheet(dayNum, yearArg=null, monthArg=null){
     <div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">Модели</div>
     ${models.length ? models.map(m=>`<div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.05)">
       <span style="font-size:13px">${m.name}</span>
-      <span style="font-size:13px;font-weight:600;color:var(--blue)">${fmtA(m.amount)}</span>
+      <span style="font-size:13px;font-weight:600;color:var(--green)">${fmtA(m.amount)}</span>
     </div>`).join("") : `<div style="font-size:12px;color:var(--hint);padding:6px 0">Нет подтвержденных записей</div>`}
     <div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;margin:10px 0 6px">Типы дохода</div>
     ${types.map(e=>`<div style="display:flex;justify-content:space-between;padding:5px 0">
@@ -421,7 +421,7 @@ function showOpDayDetailSheet(dayNum, yearArg=null, monthArg=null){
     </div>`).join("")}
     <div style="display:flex;justify-content:space-between;padding:10px 0 0;border-top:1px solid rgba(255,255,255,.08);margin-top:6px">
       <span style="font-size:12px;font-weight:700;color:var(--hint)">ИТОГО</span>
-      <span style="font-size:16px;font-weight:800;color:var(--blue)">${fmtA(dayAmt)}</span>
+      <span style="font-size:16px;font-weight:800;color:var(--green)">${fmtA(dayAmt)}</span>
     </div>`;
   openJournalSubpage(`op-day-${dayNum}`, () => `<div class="journal-shell">
     <div class="journal-header">
@@ -430,7 +430,7 @@ function showOpDayDetailSheet(dayNum, yearArg=null, monthArg=null){
       </div>
       <div style="background:rgba(37,99,235,.1);border:1px solid rgba(37,99,235,.22);border-radius:12px;padding:12px 14px">
         <div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Мой доход за день</div>
-        <div style="font-size:28px;font-weight:800;color:var(--blue)">${fmtA(dayAmt)}</div>
+        <div style="font-size:28px;font-weight:800;color:var(--green)">${fmtA(dayAmt)}</div>
       </div>
     </div>
     <div class="journal-list">${listRows}</div>
@@ -653,7 +653,7 @@ function _renderOpGoalsTab(op){
 
   const totalCard=`<div style="background:rgba(37,99,235,.1);border:1px solid rgba(37,99,235,.22);border-radius:14px;padding:12px 14px;margin-bottom:10px">
     <div style="font-size:11px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">📊 Статистика · ${periodLabel}</div>
-    <div style="font-size:28px;font-weight:800;color:var(--blue)">${fmtA(total)}</div>
+    <div style="font-size:28px;font-weight:800;color:var(--green)">${fmtA(total)}</div>
     <div style="display:flex;gap:10px;margin-top:6px">
       <span style="font-size:11px;color:${changeBadgeColor(stat.periodChange)}">${changeBadgeText(stat.periodChange,"период")}</span>
       <span style="font-size:11px;color:${changeBadgeColor(stat.monthChange)}">${changeBadgeText(stat.monthChange,"мес.")}</span>
@@ -703,7 +703,7 @@ function _renderOpGoalsTab(op){
             <span style="width:8px;height:8px;border-radius:50%;background:${m.color};display:inline-block"></span>
             <span style="font-size:13px;font-weight:600">${m.name}</span>
           </div>
-          <span style="font-size:13px;font-weight:700;color:var(--blue)">${fmtA(amt)} <span style="color:var(--hint);font-weight:400;font-size:11px">(${pctm}%)</span></span>
+          <span style="font-size:13px;font-weight:700;color:var(--green)">${fmtA(amt)} <span style="color:var(--hint);font-weight:400;font-size:11px">(${pctm}%)</span></span>
         </div>
         <div style="height:5px;background:rgba(255,255,255,.08);border-radius:3px;overflow:hidden">
           <div style="height:100%;width:${Math.max(4,pctm)}%;background:${m.color};border-radius:3px"></div>
@@ -737,7 +737,7 @@ function _renderOpStatsContent(op){
 
   const totalCard=`<div style="background:rgba(37,99,235,.1);border:1px solid rgba(37,99,235,.22);border-radius:14px;padding:13px 14px;margin-bottom:10px">
     <div style="font-size:11px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">📊 Статистика · ${periodLabel}</div>
-    <div style="font-size:32px;font-weight:800;color:var(--blue)">${fmtA(total)}</div>
+    <div style="font-size:32px;font-weight:800;color:var(--green)">${fmtA(total)}</div>
     <div style="display:flex;gap:10px;margin-top:6px">
       <span style="font-size:11px;color:${changeBadgeColor(stat.periodChange)}">${changeBadgeText(stat.periodChange,"период")}</span>
       <span style="font-size:11px;color:${changeBadgeColor(stat.monthChange)}">${changeBadgeText(stat.monthChange,"мес.")}</span>
@@ -747,7 +747,7 @@ function _renderOpStatsContent(op){
   const grid=`<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
     <div class="card" style="margin-bottom:0">
       <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">📊 СР. В ДЕНЬ</div>
-      <div style="font-size:18px;font-weight:700;color:var(--blue)">${fmtA(avgDay)}</div>
+      <div style="font-size:18px;font-weight:700;color:var(--green)">${fmtA(avgDay)}</div>
     </div>
     <div class="card" style="margin-bottom:0;cursor:pointer" onclick="showOpDayDetailSheet(${bestDayNum}, ${stat.bestRow?stat.bestRow.date.getFullYear():NOW.getFullYear()}, ${stat.bestRow?stat.bestRow.date.getMonth():NOW.getMonth()})">
       <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">🔥 ЛУЧШИЙ ДЕНЬ</div>
@@ -793,7 +793,7 @@ function _renderOpStatsContent(op){
             <span style="width:8px;height:8px;border-radius:50%;background:${m.color};display:inline-block"></span>
             <span style="font-size:13px;font-weight:600">${m.name}</span>
           </div>
-          <span style="font-size:13px;font-weight:700;color:var(--blue)">${fmtA(amt)} <span style="color:var(--hint);font-weight:400;font-size:11px">(${pctm}%)</span></span>
+          <span style="font-size:13px;font-weight:700;color:var(--green)">${fmtA(amt)} <span style="color:var(--hint);font-weight:400;font-size:11px">(${pctm}%)</span></span>
         </div>
         <div style="height:5px;background:rgba(255,255,255,.08);border-radius:3px;overflow:hidden">
           <div style="height:100%;width:${Math.max(4,pctm)}%;background:${m.color};border-radius:3px"></div>
@@ -1366,7 +1366,7 @@ async function submitShifts(){
     S.shiftEditApproved=false;
     S.shiftDraftDirty=false;
     S.shiftDraftSourceId=String(d.submission?.id||S.shiftDraftSourceId||"");
-    await loadShifts();
+    await (typeof loadShiftsDomain === "function" ? loadShiftsDomain(true) : loadShifts());
     toast(`Расписание на ${S.shiftCalWeeksVisible||1} нед. отправлено на утверждение ✓`);
     renderShiftCal();
   }catch(e){

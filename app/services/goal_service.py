@@ -4,6 +4,7 @@ import json
 import re
 from datetime import datetime, timezone, timedelta
 
+from app.db.date_range import inclusive_date_range_bounds, occurred_at_range_clause
 from app.db.pg import pg_exec, pg_fetch, pg_one
 from app.repositories.goals_repo import (
     clear_team_goal_operator_targets,
@@ -474,16 +475,19 @@ def build_team_goal_snapshot() -> dict:
     except Exception:
         return {}
     goal_amount = float(goal.get("goal_amount") or 0)
+    start_ts, end_ts = inclusive_date_range_bounds(str(dt_from), str(dt_to))
+    range_clause = occurred_at_range_clause("ie.occurred_at")
+    bare_range_clause = occurred_at_range_clause("occurred_at")
     team_total_row = pg_one(
-        """SELECT COALESCE(SUM(amount),0) AS total
+        f"""SELECT COALESCE(SUM(amount),0) AS total
            FROM income_entries ie
            JOIN miniapp_team_goal_operator_targets t
              ON t.operator_id=ie.operator_id
             AND t.goal_id=1
             AND t.target_amount > 0
            WHERE ie.status='approved'
-             AND ie.occurred_at::date BETWEEN %s::date AND %s::date""",
-        (str(dt_from), str(dt_to)),
+             AND {range_clause}""",
+        (start_ts, end_ts),
     )
     team_total = float((team_total_row or {}).get("total") or 0)
     team_pct = int(round((team_total / goal_amount) * 100)) if goal_amount > 0 else 0
@@ -495,7 +499,7 @@ def build_team_goal_snapshot() -> dict:
     days_ahead = max(0, (dt_to - now_d).days) if team_total >= goal_amount and now_d <= dt_to else 0
 
     op_rows = pg_fetch(
-        """SELECT o.id AS operator_id,
+        f"""SELECT o.id AS operator_id,
                   COALESCE(o.display_name, u.display_name, 'Оператор') AS operator_name,
                   u.telegram_id,
                   COALESCE(t.target_amount, 0) AS target_amount,
@@ -515,14 +519,14 @@ def build_team_goal_snapshot() -> dict:
                SELECT operator_id, occurred_at::date AS d, SUM(amount) AS daily
                FROM income_entries
                WHERE status='approved'
-                 AND occurred_at::date BETWEEN %s::date AND %s::date
+                 AND {bare_range_clause}
                GROUP BY operator_id, occurred_at::date
              ) per_day
              GROUP BY operator_id
            ) ie ON ie.operator_id=o.id
            WHERE o.is_active=true
            ORDER BY total DESC, operator_name ASC""",
-        (str(dt_from), str(dt_to)),
+        (start_ts, end_ts),
     )
     operators = []
     for r in op_rows:

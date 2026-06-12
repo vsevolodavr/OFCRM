@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from app.db.date_range import inclusive_date_range_bounds, occurred_at_range_clause
 from app.db.pg import pg_fetch
 
 
@@ -12,7 +13,9 @@ def _team_filter(team_ids: list[str] | None):
 def best_check_holder(date_from: str, date_to: str, team_ids: list[str] | None = None):
     """Top single check (standard/alt) in date range for scope."""
     team_sql, team_params = _team_filter(team_ids)
-    params: list = [date_from, date_to, *team_params]
+    start_ts, end_ts = inclusive_date_range_bounds(date_from, date_to)
+    range_clause = occurred_at_range_clause("ie.occurred_at")
+    params: list = [start_ts, end_ts, *team_params]
     rows = pg_fetch(
         f"""SELECT ie.operator_id,
                   COALESCE(o.display_name, u.display_name, o.telegram_username, 'Operator') AS operator_name,
@@ -33,7 +36,7 @@ def best_check_holder(date_from: str, date_to: str, team_ids: list[str] | None =
            LEFT JOIN miniapp_teams t ON t.id = tm.team_id AND t.is_active = true
            WHERE ie.status = 'approved'
              AND ie.entry_type IN ('standard', 'alt')
-             AND ie.occurred_at::date BETWEEN %s::date AND %s::date
+             AND {range_clause}
              AND o.is_active = true
              AND tm.team_id IS NOT NULL
              AND t.id IS NOT NULL

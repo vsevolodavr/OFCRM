@@ -2483,6 +2483,8 @@ def create_income():
         }
         if meta.get("note"):
             payload["note"] = meta["note"]
+        if meta.get("requisite"):
+            payload["requisite"] = meta["requisite"]
         if proof:
             payload["screen_token"] = proof["screen_token"]
         income_repo.insert_admin_income_notification(

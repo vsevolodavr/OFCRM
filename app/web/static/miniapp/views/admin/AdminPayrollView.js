@@ -41,7 +41,7 @@ function renderSalary(){
           ${previousPeriodLabel?`<span style="font-size:clamp(10px,2.6vw,12px);font-weight:900;color:rgba(255,255,255,.62);line-height:1;white-space:nowrap">${escapeHtml(shortPayrollPeriodLabel(previousPeriodLabel))}</span>`:""}
         </div>
         <div style="display:flex;align-items:baseline;justify-content:space-between;gap:4px;line-height:1.05;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-          <span style="font-size:clamp(10px,2.7vw,11px);font-weight:900;color:#39e991">+${fmtA(previousPeriodRevenue)}</span>
+          <span style="font-size:clamp(10px,2.7vw,11px);font-weight:900;color:var(--green)">+${fmtA(previousPeriodRevenue)}</span>
           <b class="salary-header-metric-value" style="font-size:clamp(10px,2.7vw,11px);font-weight:900">ЗП -${fmtA(previousPeriodTotal)}</b>
         </div>
       </div>
@@ -51,11 +51,11 @@ function renderSalary(){
           ${currentPeriodLabel?`<span style="font-size:clamp(10px,2.6vw,12px);font-weight:900;color:rgba(255,255,255,.62);line-height:1;white-space:nowrap">${escapeHtml(shortPayrollPeriodLabel(currentPeriodLabel))}</span>`:""}
         </div>
         <div style="display:flex;align-items:baseline;justify-content:space-between;gap:4px;line-height:1.05;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-          <span style="font-size:clamp(10px,2.7vw,11px);font-weight:900;color:#39e991">+${fmtA(currentPeriodRevenue)}</span>
+          <span style="font-size:clamp(10px,2.7vw,11px);font-weight:900;color:var(--green)">+${fmtA(currentPeriodRevenue)}</span>
           <b class="salary-header-metric-value" style="font-size:clamp(10px,2.7vw,11px);font-weight:900">ЗП -${fmtA(currentPeriodTotal)}</b>
         </div>
       </div>
-      <button class="salary-summary-pill" onclick="showPayrollSummary()" style="min-width:60px;padding-left:6px;padding-right:6px">Касса${hasPreviousPending?`<span style="margin-left:5px;display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border-radius:50%;background:rgba(248,113,113,.22);border:1px solid rgba(248,113,113,.45);color:#ff8080;font-size:10px;line-height:1;font-weight:900">!</span>`:""}</button>
+      <button class="salary-summary-pill" onclick="showPayrollSummary()" style="min-width:60px;padding-left:6px;padding-right:6px">ЗП${hasPreviousPending?`<span style="margin-left:5px;display:inline-flex;align-items:center;justify-content:center;width:14px;height:14px;border-radius:50%;background:rgba(248,113,113,.22);border:1px solid rgba(248,113,113,.45);color:#ff8080;font-size:10px;line-height:1;font-weight:900">!</span>`:""}</button>
     </div>
   </div>`;
 
@@ -90,7 +90,7 @@ function renderSalary(){
             <div class="goal-v3-head-text">
               <div class="model-payroll-titleline">
                 <div class="model-payroll-name-wrap">
-                  <span class="model-payroll-name">${escapeHtml(op.name)}</span>
+                  <span class="model-payroll-name">${escapeHtml(operatorNameOnly(op))}</span>
                   ${opPeriodShort?`<span class="model-payroll-period">${escapeHtml(opPeriodShort)}</span>`:""}
                 </div>
                 <span class="model-payroll-earned">${fmtA(revenue)}</span>
@@ -399,7 +399,7 @@ function renderBulkPayrollGroupsHtml(d){
       return `<div class="payroll-bulk-early-row ${pickMode?"with-check":""}">
         ${checkCell}
         <div class="payroll-bulk-early-main">
-          <div class="payroll-bulk-early-name">${escapeHtml(e.entity_name||"")}</div>
+          <div class="payroll-bulk-early-name">${escapeHtml(bulkPayrollKind()==="operators"?operatorNameOnly(e.entity_name):(e.entity_name||""))}</div>
           <div class="payroll-bulk-early-metrics">${renderBulkIncomeMetricsLine(e)}</div>
         </div>
         <div class="payroll-bulk-early-amt">${fmtA(e.total_amount||0)}</div>
@@ -427,7 +427,7 @@ function renderBulkPayrollPeriodExpandHtml(group){
       <input type="checkbox" ${checked?"checked":""} onchange="toggleBulkPayoutSelect('${pid.replace(/'/g,"\\'")}')">
       <div class="payroll-bulk-row-body">
         <div class="payroll-bulk-row-top">
-          <div class="payroll-bulk-row-name">${escapeHtml(item.entity_name||"")}</div>
+          <div class="payroll-bulk-row-name">${escapeHtml(bulkPayrollKind()==="operators"?operatorNameOnly(item.entity_name):(item.entity_name||""))}</div>
           <div class="payroll-bulk-row-amt">${fmtA(item.total_amount||0)}</div>
         </div>
         <div class="payroll-bulk-row-sub">${renderBulkIncomeMetricsLine(item)}</div>
@@ -483,7 +483,7 @@ function buildBulkPayrollShellHtml(body, footer, refreshing){
   const loadingNote=refreshing?`<div style="font-size:10px;color:var(--hint);margin-top:4px">Обновление…</div>`:"";
   return `<div class="journal-shell payroll-bulk-shell">
     <div class="journal-header">
-      <div style="font-size:14px;font-weight:900">Касса — ${bulkPayrollTitle()}</div>
+      <div style="font-size:14px;font-weight:900">ЗП — ${bulkPayrollTitle()}</div>
       ${loadingNote}
     </div>
     <div class="journal-list payroll-bulk-body">${body}</div>
@@ -699,7 +699,7 @@ async function showPayHistory(tg){
             <div style="color:var(--hint);font-size:10px;margin-top:3px">Внесено ${fmtA(p.revenue_amount||0)} · база ${fmtA(baseAmt)}${bonusHint}</div>
             ${typeLines}
           </div>
-          <div style="font-weight:900;color:${paid?"var(--green)":"var(--orange)"}">${fmtA(totalAmt)}</div>
+          <div style="font-weight:900;color:${paid?"var(--green)":"var(--red)"}">${fmtA(totalAmt)}</div>
         </div>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap">
           <span style="font-size:10px;font-weight:800;color:${paid?"var(--green)":"var(--orange)"};background:${paid?"rgba(74,222,128,.12)":"rgba(245,158,11,.12)"};border:1px solid ${paid?"rgba(74,222,128,.24)":"rgba(245,158,11,.24)"};padding:4px 8px;border-radius:999px">${paid?"Выплачено":"Ожидает"}${p.is_early?" · Досрочно":""}</span>
@@ -714,14 +714,14 @@ async function showPayHistory(tg){
   openJournalSubpage(`pay-history-op-${tg}`, () => `<div class="journal-shell">
     <div class="journal-header">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
-        <div style="font-size:14px;font-weight:900">К выплатам — ${op.name}</div>
+        <div style="font-size:14px;font-weight:900">К выплатам — ${escapeHtml(operatorNameOnly(op))}</div>
       </div>
       <div style="display:flex;gap:6px;margin-bottom:8px">
         ${[["pending","Ожидает"],["paid","Выплачено"],["all","Все"]].map(([id,label])=>`<button onclick="S.payoutFilter='${id}';showPayHistory(${tg})" style="flex:1;background:${filter===id?"rgba(245,158,11,.18)":"rgba(255,255,255,.05)"};border:1px solid ${filter===id?"rgba(245,158,11,.38)":"rgba(255,255,255,.09)"};color:${filter===id?"var(--orange)":"var(--text)"};font-size:11px;font-weight:800;padding:8px;border-radius:10px;cursor:pointer">${label}</button>`).join("")}
       </div>
       <div style="padding-top:2px;display:flex;justify-content:space-between">
         <span style="color:var(--hint);font-size:13px">Ожидает:</span>
-        <span style="font-weight:700;color:var(--orange)">${fmtA(pendingTotal)}</span>
+        <span style="font-weight:700;color:var(--red)">${fmtA(pendingTotal)}</span>
       </div>
     </div>
     <div class="journal-list">${visible.length?rows:`<div class="empty"><div class="empty-icon">📭</div><div>По фильтру записей нет</div></div>`}</div>
@@ -738,7 +738,7 @@ function markPaid(tg, payoutId="", payAmount=0){
     <div style="text-align:center;padding:16px 0">
       <div style="font-size:36px;margin-bottom:8px">💸</div>
       <div style="font-size:24px;font-weight:800;color:var(--green)">${fmtA(owedAmount)}</div>
-      <div style="color:var(--hint);font-size:13px;margin-top:4px">${op.name}</div>
+      <div style="color:var(--hint);font-size:13px;margin-top:4px">${escapeHtml(operatorNameOnly(op))}</div>
     </div>
     <button class="sheetbtn" onclick="confirmPay(${tg},'${String(payoutId).replace(/'/g,"\\'")}')">✓ Подтвердить выплату</button>
     <button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
@@ -756,7 +756,7 @@ function showAssignBonusSheet(tg, payoutId, salaryBaseAmount=0, currentBonus=0, 
   const rawVal=Number(S.bonusAssignValue ?? (currentBonus>0 && percentBase>0 ? Math.round((currentBonus/percentBase)*100) : 5));
   const bonusPreview=mode==="percent" ? percentBase*(rawVal/100) : rawVal;
   const totalPreview=salaryBase+bonusPreview;
-  showSheet(`<h3>Назначить бонус — ${escapeHtml(op.name||"Оператор")}</h3>
+  showSheet(`<h3>Назначить бонус — ${escapeHtml(operatorNameOnly(op))}</h3>
     <div style="display:flex;gap:6px;margin-bottom:12px">
       <button onclick="S.bonusAssignMode='percent';showAssignBonusSheet(${tg},'${String(payoutId).replace(/'/g,"\\'")}',${salaryBase},${currentBonus},${revenue})" style="flex:1;background:${mode==="percent"?"rgba(37,99,235,.18)":"rgba(255,255,255,.05)"};border:1px solid ${mode==="percent"?"rgba(37,99,235,.34)":"rgba(255,255,255,.1)"};color:${mode==="percent"?"var(--blue)":"var(--text)"};font-size:11px;font-weight:800;padding:9px;border-radius:10px;cursor:pointer">% от внесённого</button>
       <button onclick="S.bonusAssignMode='fixed';showAssignBonusSheet(${tg},'${String(payoutId).replace(/'/g,"\\'")}',${salaryBase},${currentBonus},${revenue})" style="flex:1;background:${mode==="fixed"?"rgba(37,99,235,.18)":"rgba(255,255,255,.05)"};border:1px solid ${mode==="fixed"?"rgba(37,99,235,.34)":"rgba(255,255,255,.1)"};color:${mode==="fixed"?"var(--blue)":"var(--text)"};font-size:11px;font-weight:800;padding:9px;border-radius:10px;cursor:pointer">Сумма</button>
@@ -768,8 +768,8 @@ function showAssignBonusSheet(tg, payoutId, salaryBaseAmount=0, currentBonus=0, 
     <div id="bonus-preview-box" style="background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.22);border-radius:12px;padding:12px;margin:12px 0;font-size:13px">
       <div>Внесено за период: <b>${fmtA(percentBase)}</b></div>
       ${salaryBase>0?`<div style="font-size:11px;color:var(--hint);margin-top:4px">ЗП (по % моделей): ${fmtA(salaryBase)}</div>`:""}
-      <div style="margin-top:6px">Бонус: <b id="bonus-preview-bonus">${fmtA(bonusPreview)}</b></div>
-      <div style="margin-top:6px;font-weight:900;color:var(--orange)">Итого к выплате: <span id="bonus-preview-total">${fmtA(totalPreview)}</span></div>
+      <div style="margin-top:6px">Бонус: <b id="bonus-preview-bonus" style="color:var(--red)">${fmtA(bonusPreview)}</b></div>
+      <div style="margin-top:6px;font-weight:900;color:var(--red)">Итого к выплате: <span id="bonus-preview-total">${fmtA(totalPreview)}</span></div>
     </div>
     <button class="sheetbtn" onclick="savePayoutBonus(${tg},'${String(payoutId).replace(/'/g,"\\'")}')">Сохранить бонус</button>
     <button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
@@ -840,7 +840,7 @@ async function confirmPay(tg, payoutId=""){
     }
     await loadOperatorPayroll();
     closeSheet();
-    pushNotif(`Выплата ${op.name} подтверждена ✓`, "success", "💸");
+    pushNotif(`Выплата ${operatorNameOnly(op)} подтверждена ✓`, "success", "💸");
     if(S.bulkPayrollSheetOpen) await refreshBulkPayrollAfterChange();
     renderSalary();
   }catch(e){
@@ -867,7 +867,7 @@ async function showModelPayHistory(modelId){
           <div style="color:var(--text);font-size:13px;font-weight:900">${period}</div>
           <div style="color:var(--hint);font-size:10px;margin-top:3px">${Math.round(Number(p.payout_percent||0)*100)}% от ${fmtA(p.revenue_amount||0)}</div>
         </div>
-        <div style="font-weight:900;color:${paid?"var(--green)":"var(--orange)"}">${fmtA(p.total_amount||0)}</div>
+        <div style="font-weight:900;color:${paid?"var(--green)":"var(--red)"}">${fmtA(p.total_amount||0)}</div>
       </div>
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px">
         <span style="font-size:10px;font-weight:800;color:${paid?"var(--green)":"var(--orange)"};background:${paid?"rgba(74,222,128,.12)":"rgba(245,158,11,.12)"};border:1px solid ${paid?"rgba(74,222,128,.24)":"rgba(245,158,11,.24)"};padding:4px 8px;border-radius:999px">${paid?"Выплачено":"Ожидает"}${p.is_early?" · Досрочно":""}</span>
@@ -886,7 +886,7 @@ async function showModelPayHistory(modelId){
       </div>
       <div style="padding-top:2px;display:flex;justify-content:space-between">
         <span style="color:var(--hint);font-size:13px">Ожидает:</span>
-        <span style="font-weight:700;color:var(--orange)">${fmtA(pendingTotal)}</span>
+        <span style="font-weight:700;color:var(--red)">${fmtA(pendingTotal)}</span>
       </div>
     </div>
     <div class="journal-list">${visible.length?rows:`<div class="empty"><div class="empty-icon">📭</div><div>По фильтру записей нет</div></div>`}</div>
@@ -963,7 +963,7 @@ async function showOperatorModelPctSheet(tg){
   }).join("");
   openJournalSubpage(`op-model-pcts-${op._uuid}`, () => `<div class="journal-shell">
     <div class="journal-header">
-      <div style="font-size:14px;font-weight:900">Проценты по моделям — ${escapeHtml(op.name||"Оператор")}</div>
+      <div style="font-size:14px;font-weight:900">Проценты по моделям — ${escapeHtml(operatorNameOnly(op))}</div>
       <div style="font-size:11px;color:var(--hint);margin-top:6px">Зарплата оператора считается только по этим процентам. 0% — доход по модели не попадает в выплату.</div>
     </div>
     <div class="journal-list">${rows || `<div class="empty">Активных моделей нет</div>`}</div>

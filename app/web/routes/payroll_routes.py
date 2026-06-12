@@ -7,6 +7,11 @@ import json
 from pathlib import Path
 
 from app.repositories.operators_repo import list_active_operators
+from app.services.admin_permissions import has_admin_permission
+from app.services.miniapp_summary_service import (
+    operator_payroll_summary_payload,
+    payroll_summary_from_cached_payloads,
+)
 from app.services.payroll_service import (
     bulk_pay_payouts_payload,
     create_model_payout_payload,
@@ -49,10 +54,10 @@ def _str(v):
     return str(v) if v is not None else None
 
 
-def _cache_file_get(path):
+def _cache_file_get(path, *, allow_stale=False):
     try:
         raw = json.loads(path.read_text(encoding="utf-8"))
-        if time.monotonic() - float(raw.get("ts") or 0) > _PAYROLL_CACHE_TTL_SECONDS:
+        if not allow_stale and time.monotonic() - float(raw.get("ts") or 0) > _PAYROLL_CACHE_TTL_SECONDS:
             return None
         return raw.get("payload"), int(raw.get("status") or 200)
     except Exception:
@@ -79,6 +84,20 @@ def _cache_set(cache, payload, status):
     cache["payload"] = payload
     cache["status"] = status
     cache["ts"] = time.monotonic()
+
+
+def _cached_admin_payroll_pair(*, allow_stale=False):
+    operator_payload = _cache_get(_OPERATOR_PAYROLL_CACHE)
+    model_payload = _cache_get(_MODEL_PAYROLL_CACHE)
+    if operator_payload is not None and model_payload is not None:
+        return operator_payload, model_payload
+    operator_payload = _cache_file_get(_OPERATOR_PAYROLL_CACHE_FILE, allow_stale=allow_stale)
+    model_payload = _cache_file_get(_MODEL_PAYROLL_CACHE_FILE, allow_stale=allow_stale)
+    if operator_payload is not None and model_payload is not None:
+        _cache_set(_OPERATOR_PAYROLL_CACHE, operator_payload[0], operator_payload[1])
+        _cache_set(_MODEL_PAYROLL_CACHE, model_payload[0], model_payload[1])
+        return operator_payload, model_payload
+    return None
 
 
 def _build_operator_payroll_payload():
@@ -166,6 +185,41 @@ def register_payroll_routes(bp):
             ensure_payroll_schema_fn=ensure_payroll_schema,
             materialize_operator_periods_fn=materialize_operator_payroll_periods,
             operator_payout_calc_fn=lambda operator_id: operator_period_calc(operator_id, payroll_period_for()),
+        )
+        return jsonify_safe(payload, status)
+
+    @bp.route("/payroll/summary", methods=["GET"])
+    @require_auth
+    def payroll_summary_route():
+        if bool(g.is_admin):
+            allowed = has_admin_permission(
+                getattr(g, "admin_permissions", None),
+                "can_manage_payroll",
+                is_owner=bool(getattr(getattr(g, "scope", None), "is_owner", False)),
+            )
+            if not allowed:
+                return jsonify_safe({"ok": False, "error": "can_manage_payroll_disabled"}, 403)
+
+            cached_pair = _cached_admin_payroll_pair(allow_stale=True)
+            if cached_pair is not None:
+                operator_cached, model_cached = cached_pair
+                warm_payroll_cache_background(delay=0.1)
+                operator_payload, operator_status = operator_cached
+                model_payload, model_status = model_cached
+            else:
+                operator_payload, operator_status = _cached_operator_payroll_payload(refresh=False)
+                model_payload, model_status = _cached_model_payroll_payload(refresh=False)
+            if operator_status != 200:
+                return jsonify_safe(operator_payload, operator_status)
+            if model_status != 200:
+                return jsonify_safe(model_payload, model_status)
+            payload, status = payroll_summary_from_cached_payloads(g.scope, operator_payload, model_payload)
+            return jsonify_safe(payload, status)
+
+        payload, status = operator_payroll_summary_payload(
+            operator_id=g.operator_id,
+            ensure_payroll_schema_fn=ensure_payroll_schema,
+            materialize_operator_periods_fn=materialize_operator_payroll_periods,
         )
         return jsonify_safe(payload, status)
 

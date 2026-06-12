@@ -1,20 +1,26 @@
 """PostgreSQL connection layer for miniapp."""
-import os
 from contextlib import contextmanager
+
 from psycopg2.extras import RealDictCursor
 import psycopg2
 from psycopg2.pool import ThreadedConnectionPool
 
-DATABASE_URL = os.getenv("DATABASE_URL", "")
-PG_POOL_MIN = int(os.getenv("PG_POOL_MIN", "1") or 1)
-PG_POOL_MAX = int(os.getenv("PG_POOL_MAX", "10") or 10)
 _pool: ThreadedConnectionPool | None = None
+
+
+def _db_settings():
+    from app.config import DATABASE_URL, PG_POOL_MAX, PG_POOL_MIN
+
+    return DATABASE_URL, PG_POOL_MIN, PG_POOL_MAX
 
 
 def _get_pool() -> ThreadedConnectionPool:
     global _pool
     if _pool is None:
-        _pool = ThreadedConnectionPool(PG_POOL_MIN, PG_POOL_MAX, DATABASE_URL)
+        database_url, pool_min, pool_max = _db_settings()
+        if not database_url:
+            raise RuntimeError("DATABASE_URL is not configured")
+        _pool = ThreadedConnectionPool(pool_min, pool_max, database_url)
     return _pool
 
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from datetime import date
 
+from app.db.date_range import inclusive_date_range_bounds, occurred_at_range_clause
 from app.db.pg import pg_exec, pg_fetch, pg_one
 
 
@@ -13,6 +14,16 @@ def list_active_teams():
            WHERE is_active=true
            ORDER BY sort_order, name"""
     )
+
+
+def update_teams_sort_order(team_ids: list[str]):
+    for idx, team_id in enumerate(team_ids or []):
+        if not team_id:
+            continue
+        pg_exec(
+            "UPDATE miniapp_teams SET sort_order=%s, updated_at=now() WHERE id=%s AND is_active=true",
+            ((idx + 1) * 10, str(team_id)),
+        )
 
 
 def get_team(team_id: str):
@@ -136,8 +147,10 @@ def list_goal_kpi_targets(goal_ids: list[str] | tuple[str, ...] | None = None):
 def list_team_period_metrics(team_ids: list[str] | tuple[str, ...], date_from: str, date_to: str):
     if not team_ids:
         return []
+    start_ts, end_ts = inclusive_date_range_bounds(date_from, date_to)
+    clause = occurred_at_range_clause("ie.occurred_at")
     return pg_fetch(
-        """SELECT tm.team_id,
+        f"""SELECT tm.team_id,
                   COALESCE(SUM(CASE WHEN ie.entry_type='standard' THEN ie.amount ELSE 0 END),0) AS standard_amount,
                   COALESCE(SUM(CASE WHEN ie.entry_type='alt' THEN ie.amount ELSE 0 END),0) AS alt_amount,
                   COUNT(*) FILTER (WHERE ie.entry_type='kpi') AS kpi_count
@@ -147,27 +160,29 @@ def list_team_period_metrics(team_ids: list[str] | tuple[str, ...], date_from: s
             AND ie.status='approved'
             AND ie.occurred_at >= tm.joined_at
             AND (tm.left_at IS NULL OR ie.occurred_at <= tm.left_at)
-            AND ie.occurred_at::date BETWEEN %s::date AND %s::date
+            AND {clause}
            WHERE tm.team_id = ANY(%s::uuid[])
            GROUP BY tm.team_id""",
-        (date_from, date_to, [str(x) for x in team_ids]),
+        (start_ts, end_ts, [str(x) for x in team_ids]),
     )
 
 
 def list_operator_period_metrics(operator_ids: list[str] | tuple[str, ...], date_from: str, date_to: str):
     if not operator_ids:
         return []
+    start_ts, end_ts = inclusive_date_range_bounds(date_from, date_to)
+    clause = occurred_at_range_clause("occurred_at")
     return pg_fetch(
-        """SELECT operator_id,
+        f"""SELECT operator_id,
                   COALESCE(SUM(CASE WHEN entry_type='standard' THEN amount ELSE 0 END),0) AS standard_amount,
                   COALESCE(SUM(CASE WHEN entry_type='alt' THEN amount ELSE 0 END),0) AS alt_amount,
                   COUNT(*) FILTER (WHERE entry_type='kpi') AS kpi_count
            FROM income_entries
            WHERE operator_id = ANY(%s::uuid[])
              AND status='approved'
-             AND occurred_at::date BETWEEN %s::date AND %s::date
+             AND {clause}
            GROUP BY operator_id""",
-        ([str(x) for x in operator_ids], date_from, date_to),
+        ([str(x) for x in operator_ids], start_ts, end_ts),
     )
 
 
@@ -362,7 +377,8 @@ def get_operator_active_goal_state(operator_id: str, exclude_entry_id: str | Non
              ON ie.operator_id = tm.operator_id
             AND ie.status = 'approved'
             AND ie.entry_type IN ('standard', 'alt')
-            AND ie.occurred_at::date BETWEEN g.date_from AND g.date_to
+            AND ie.occurred_at >= g.date_from
+            AND ie.occurred_at < (g.date_to + INTERVAL '1 day')
             AND (%s IS NULL OR ie.id::text <> %s)
            WHERE tm.operator_id = %s
              AND tm.is_active = true
@@ -418,17 +434,19 @@ def replace_goal_kpi_targets(goal_id: str, rows: list[dict], user_id: str):
 def list_operator_kpi_fact(operator_ids: list[str] | tuple[str, ...], date_from: str, date_to: str):
     if not operator_ids:
         return []
+    start_ts, end_ts = inclusive_date_range_bounds(date_from, date_to)
+    clause = occurred_at_range_clause("occurred_at")
     return pg_fetch(
-        """SELECT operator_id,
+        f"""SELECT operator_id,
                   COALESCE(entry_subtype, '') AS subtype,
                   COUNT(*) AS done_count
            FROM income_entries
            WHERE operator_id = ANY(%s::uuid[])
              AND status='approved'
              AND entry_type='kpi'
-             AND occurred_at::date BETWEEN %s::date AND %s::date
+             AND {clause}
            GROUP BY operator_id, COALESCE(entry_subtype, '')""",
-        ([str(x) for x in operator_ids], date_from, date_to),
+        ([str(x) for x in operator_ids], start_ts, end_ts),
     )
 
 
@@ -499,8 +517,9 @@ def team_income_totals(team_id: str, date_from: str | None = None, date_to: str 
     params: list = []
     date_where = ""
     if date_from and date_to:
-        date_where = "AND ie.occurred_at::date BETWEEN %s::date AND %s::date"
-        params.extend([date_from, date_to])
+        start_ts, end_ts = inclusive_date_range_bounds(date_from, date_to)
+        date_where = f"AND {occurred_at_range_clause('ie.occurred_at')}"
+        params.extend([start_ts, end_ts])
     params.append(team_id)
     return pg_one(
         f"""SELECT COALESCE(SUM(CASE WHEN ie.entry_type='standard' THEN ie.amount ELSE 0 END),0) AS standard_amount,

@@ -12,6 +12,8 @@ async function loadTeamDashboard(force=false){
     if(!r.ok || !d.ok) throw new Error(d.error || "team_dashboard_failed");
     S.teamDashboard = d;
     S.teamDashboardLoaded = true;
+    window.MiniAppStore?.bindDomains?.({ teams: d });
+    window.MiniAppQueryClient?.setQueryData?.("teams", d);
     return d;
   })();
   try{
@@ -165,7 +167,7 @@ function uiChipBtn(label, onclick, variant="ghost", size=""){
   return `<button type="button" class="ui-chip-btn${mod}${sz}" onclick="${onclick}">${label}</button>`;
 }
 
-function renderTeamsToolbarV3({ archiveCount=0, rosterCount=0, freeCount=0, canCreate=false, showJournal=true }={}){
+function renderTeamsToolbarV3({ archiveCount=0, rosterCount=0, freeCount=0, canCreate=false, showJournal=true, reorderContext="", reorderCount=0 }={}){
   const freeBtn = freeCount > 0
     ? uiChipBtn(`Свободные ${freeCount}`, "showFreeOperatorsSheet()", "rose", "xs")
     : "";
@@ -177,7 +179,10 @@ function renderTeamsToolbarV3({ archiveCount=0, rosterCount=0, freeCount=0, canC
     ? uiChipBtn(`Журнал${journalTotal ? ` (${journalTotal})` : ""}`, "showTeamArchiveSheet()", "ghost", "xs")
     : "";
   return `<div class="between teams-toolbar" style="margin:10px 2px 6px;align-items:center;gap:6px">
-    <div class="teams-toolbar-title">Команды</div>
+    <div class="teams-toolbar-title-row">
+      <div class="teams-toolbar-title">Команды</div>
+      ${renderTeamsReorderToggle(reorderContext, reorderCount)}
+    </div>
     <div class="row teams-toolbar-actions" style="gap:6px;flex-wrap:wrap;justify-content:flex-end">
       ${freeBtn}
       ${journalBtn}
@@ -286,6 +291,92 @@ function canEditTeam(team){
   const d = getLoadedTeamDashboard();
   if(isTeamOwnerView()) return true;
   return (d.editable_team_ids || []).map(String).includes(String(team?.id || ""));
+}
+
+function canReorderTeams(){
+  const d = getLoadedTeamDashboard();
+  if(isTeamOwnerView()) return true;
+  if(!!d.can_view_all_teams) return true;
+  return (d.editable_team_ids || []).length >= 2;
+}
+
+function renderTeamsReorderToggle(context, teamCount){
+  if(teamCount < 2 || !canReorderTeams()) return "";
+  const active = !!(S.teamsReorderMode && S.teamsReorderContext === context);
+  return `<button type="button" class="teams-reorder-toggle${active?" active":""}" onclick="toggleTeamsReorderMode('${context}')" title="${active?"Завершить перестановку":"Изменить порядок карточек"}">${active?"✓":"≡"}</button>`;
+}
+
+function toggleTeamsReorderMode(context){
+  if(S.teamsReorderMode && S.teamsReorderContext === context){
+    S.teamsReorderMode = false;
+    S.teamsReorderContext = null;
+    if(typeof TeamCardsReorder !== "undefined") TeamCardsReorder.unmountAll();
+  } else {
+    S.teamsReorderMode = true;
+    S.teamsReorderContext = context;
+  }
+  if(typeof renderStats === "function") void renderStats();
+}
+
+function renderTeamsReorderList(teams, renderCard, context){
+  const list = teams || [];
+  const html = list.map((t)=>renderCard(t)).join("");
+  if(!S.teamsReorderMode || S.teamsReorderContext !== context || list.length < 2) return html;
+  return `<div class="teams-reorder-list is-active" data-reorder-context="${context}">
+    ${list.map((t)=>`<div class="teams-reorder-item" data-team-id="${String(t.id)}">${renderCard(t)}</div>`).join("")}
+  </div>`;
+}
+
+function mergeAssignedTeamOrder(assignedIds, selectedId, reorderedSubsetIds){
+  const sid = String(selectedId || "");
+  const subset = (reorderedSubsetIds || []).map(String);
+  let oi = 0;
+  return (assignedIds || []).map((id)=>{
+    if(String(id) === sid) return sid;
+    const next = subset[oi++];
+    return next != null ? next : String(id);
+  });
+}
+
+function applyTeamDashboardLocalOrder(teamIds){
+  if(!S.teamDashboard || !Array.isArray(S.teamDashboard.teams)) return;
+  const byId = Object.fromEntries(S.teamDashboard.teams.map((t)=>[String(t.id), t]));
+  const ordered = (teamIds || []).map((id)=>byId[String(id)]).filter(Boolean);
+  const rest = S.teamDashboard.teams.filter((t)=>!(teamIds || []).includes(String(t.id)));
+  S.teamDashboard.teams = [...ordered, ...rest];
+}
+
+async function persistTeamsReorder(context, orderedSubsetIds){
+  let teamIds = (orderedSubsetIds || []).map(String);
+  if(context === "teamlead-assigned"){
+    const assignedIds = (S.__teamsReorderAssignedIds || []).map(String);
+    const isFullAssigned = teamIds.length === assignedIds.length
+      && assignedIds.every((id)=>teamIds.includes(String(id)));
+    teamIds = isFullAssigned
+      ? teamIds
+      : mergeAssignedTeamOrder(assignedIds, S.__teamsReorderSelectedId || "", orderedSubsetIds);
+  }
+  const r = await TeamApi.reorderTeams({ team_ids: teamIds });
+  const payload = await r.json().catch(()=>({}));
+  if(!r.ok || !payload.ok){
+    toast(payload.error || "Не удалось сохранить порядок");
+    if(typeof renderStats === "function") void renderStats();
+    return;
+  }
+  S.teamDashboard = payload;
+  S.teamDashboardLoaded = true;
+  applyTeamDashboardLocalOrder(teamIds);
+  toast("Порядок команд сохранён");
+}
+
+function afterRenderTeamsReorderMounts(){
+  if(!S.teamsReorderMode || typeof TeamCardsReorder === "undefined") return;
+  document.querySelectorAll(".teams-reorder-list.is-active[data-reorder-context]").forEach((root)=>{
+    const context = root.dataset.reorderContext || "";
+    TeamCardsReorder.mount(root, {
+      onReorder: (ids)=>persistTeamsReorder(context, ids),
+    });
+  });
 }
 
 function resolveTeamleadSelectedTeamId(editableIds){
@@ -417,8 +508,8 @@ function renderMemberEarnedBreakdownHtml(op){
   const kpi = ownerTeamMemberKpiCountV2(op);
   const kpiHtml = kpi > 0 ? `<span><b>KPI</b> ${kpi}</span>` : "";
   return `<div class="td2-member-breakdown">
-    <span><b>OnlyFans</b> ${fmtA(standard)}</span>
-    <span><b>Crypto</b> ${fmtA(alt)}</span>
+    <span><b>OnlyFans</b> <span style="color:var(--green)">${fmtA(standard)}</span></span>
+    <span><b>Crypto</b> <span style="color:var(--gold)">${fmtA(alt)}</span></span>
     ${kpiHtml}
   </div>`;
 }
@@ -929,7 +1020,7 @@ async function renderOwnerStatsPageV2(){
     if(!S.__ownerStatsRefreshPending){
       S.__ownerStatsRefreshPending = true;
       Promise.all([
-        loadTeamDashboard(true),
+        (typeof loadTeamsDomain === "function" ? loadTeamsDomain(false) : loadTeamDashboard(false)),
         loadTeamArchive(false),
         loadTeamRosterEvents(false),
       ]).then(()=>{
@@ -946,7 +1037,7 @@ async function renderOwnerStatsPageV2(){
   }
   el.innerHTML = ownerTeamShellV3(`<div class="card"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка команд...</div></div>`);
   try{
-    await loadTeamDashboard(true);
+    await (typeof loadTeamsDomain === "function" ? loadTeamsDomain(true) : loadTeamDashboard(true));
     await Promise.all([loadTeamArchive(false), loadTeamRosterEvents(false)]);
     renderOwnerStatsPageV2Loaded();
   }catch(e){
@@ -984,14 +1075,15 @@ function renderOwnerStatsPageV2Loaded(){
   const archiveCount = Array.isArray(S.teamArchive) ? S.teamArchive.length : 0;
   const rosterCount = Array.isArray(S.teamRosterEvents) ? S.teamRosterEvents.length : 0;
   const freeCount = Number(d.free_operators_count || 0);
-  const teamsToolbar = renderTeamsToolbarV3({ archiveCount, rosterCount, freeCount, canCreate: true });
+  const teamsToolbar = renderTeamsToolbarV3({ archiveCount, rosterCount, freeCount, canCreate: true, reorderContext: "owner-all", reorderCount: teams.length });
   el.innerHTML = ownerTeamShellV3(`${ownerAgencyGoalV3()}
     ${teamsToolbar}
-    ${teams.map(renderOwnerTeamCardV2).join("") || `<div class="card"><div class="small muted">Команд пока нет</div></div>`}
+    ${renderTeamsReorderList(teams, renderOwnerTeamCardV2, "owner-all") || `<div class="card"><div class="small muted">Команд пока нет</div></div>`}
     <div id="insight-banners-agency" class="insight-banners-stack"></div>`);
+  afterRenderTeamsReorderMounts();
   renderInsightBannersForStats("insight-banners-agency", "agency", null);
   const reopenId=S.ownerSelectedTeamId||"";
-  if(reopenId){
+  if(reopenId && !S.teamsReorderMode){
     const reopenTeam=teams.find(t=>String(t.id)===String(reopenId));
     if(reopenTeam) openTeamDetailSubpage(reopenTeam.id, { replace:true });
     else S.ownerSelectedTeamId=null;
@@ -1024,8 +1116,8 @@ function renderTeamArchiveCardV2(x){
       </div>
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:7px">
-      <div style="background:rgba(255,255,255,.05);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">OnlyFans</div><div style="font-size:12px;font-weight:800;color:var(--blue)">${fmtA(x.standard_amount || 0)}</div></div>
-      <div style="background:rgba(255,255,255,.05);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">Crypto</div><div style="font-size:12px;font-weight:800;color:var(--text)">${fmtA(x.alt_amount || 0)}</div></div>
+      <div style="background:rgba(255,255,255,.05);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">OnlyFans</div><div style="font-size:12px;font-weight:800;color:var(--green)">${fmtA(x.standard_amount || 0)}</div></div>
+      <div style="background:rgba(255,255,255,.05);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">Crypto</div><div style="font-size:12px;font-weight:800;color:var(--gold)">${fmtA(x.alt_amount || 0)}</div></div>
       <div style="background:rgba(255,255,255,.05);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">KPI</div><div style="font-size:12px;font-weight:800;color:var(--text)">${x.kpi_count || 0}</div></div>
       <div style="background:rgba(255,255,255,.05);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">Итого</div><div style="font-size:12px;font-weight:900;color:var(--green)">${fmtA(x.total_amount || 0)}</div></div>
     </div>
@@ -1552,9 +1644,10 @@ function renderTeamleadStatsPage(){
     const rosterCountBrowse = Array.isArray(S.teamRosterEvents) ? S.teamRosterEvents.length : 0;
     const archiveCountBrowse = Array.isArray(S.teamArchive) ? S.teamArchive.length : 0;
     el.innerHTML = teamleadTeamShellV3(`${ownerAgencyGoalV3()}
-      ${renderTeamsToolbarV3({ archiveCount: archiveCountBrowse, rosterCount: rosterCountBrowse, freeCount: freeCountBrowse, canCreate:false })}
+      ${renderTeamsToolbarV3({ archiveCount: archiveCountBrowse, rosterCount: rosterCountBrowse, freeCount: freeCountBrowse, canCreate:false, reorderContext: "teamlead-browse", reorderCount: visibleTeams.length })}
       <div class="between" style="margin:4px 2px 8px"><div class="ct" style="margin:0;font-size:12px">Команды агентства</div><span class="badge blue">только просмотр</span></div>
-      ${visibleTeams.map(renderTeamleadOverviewCardV2).join("") || `<div class="card"><div class="small muted">Команд пока нет</div></div>`}`);
+      ${renderTeamsReorderList(visibleTeams, renderTeamleadOverviewCardV2, "teamlead-browse") || `<div class="card"><div class="small muted">Команд пока нет</div></div>`}`);
+    afterRenderTeamsReorderMounts();
     return;
   }
 
@@ -1565,21 +1658,35 @@ function renderTeamleadStatsPage(){
     ? visibleTeams.filter(t=>!editable.includes(String(t.id)))
     : [];
   S.ownerSelectedTeamId = team.id;
+  S.__teamsReorderAssignedIds = assigned.map((t)=>t.id);
+  S.__teamsReorderSelectedId = team.id;
   const freeCountLead = Number(d.free_operators_count || 0);
   const rosterCountLead = Array.isArray(S.teamRosterEvents) ? S.teamRosterEvents.length : 0;
   const archiveCountLead = Array.isArray(S.teamArchive) ? S.teamArchive.length : 0;
   const leadToolbar = (freeCountLead > 0 || canBrowseTeams)
     ? renderTeamsToolbarV3({ archiveCount: archiveCountLead, rosterCount: rosterCountLead, freeCount: freeCountLead, canCreate:false, showJournal: canBrowseTeams })
     : "";
+  if(S.teamsReorderMode && S.teamsReorderContext === "teamlead-assigned" && assigned.length >= 2){
+    const assignedHead = `<div class="between teams-toolbar" style="margin:10px 2px 6px;align-items:center;gap:6px">
+      <div class="teams-reorder-section-head"><div class="teams-toolbar-title">Мои команды</div>${renderTeamsReorderToggle("teamlead-assigned", assigned.length)}</div>
+    </div>`;
+    el.innerHTML = teamleadTeamShellV3(`${leadToolbar}${assignedHead}
+      ${renderTeamsReorderList(assigned, renderTeamleadOverviewCardV2, "teamlead-assigned")}`);
+    afterRenderTeamsReorderMounts();
+    return;
+  }
   const switcher = renderTeamleadTeamSwitcher(assigned, team.id);
-  const otherAssignedBlock = otherAssigned.length
-    ? `<div class="between" style="margin:12px 2px 8px"><div class="ct" style="margin:0">Мои команды</div></div>${otherAssigned.map(renderTeamleadOverviewCardV2).join("")}`
-    : "";
+  const otherAssignedBlock = assigned.length >= 2
+    ? `<div class="between" style="margin:12px 2px 8px"><div class="teams-reorder-section-head"><div class="ct" style="margin:0">Мои команды</div>${renderTeamsReorderToggle("teamlead-assigned", assigned.length)}</div></div>${renderTeamsReorderList(otherAssigned, renderTeamleadOverviewCardV2, "teamlead-assigned")}`
+    : (otherAssigned.length
+      ? `<div class="between" style="margin:12px 2px 8px"><div class="ct" style="margin:0">Мои команды</div></div>${otherAssigned.map(renderTeamleadOverviewCardV2).join("")}`
+      : "");
   const foreignBlock = foreignTeams.length
     ? `<div class="between" style="margin:12px 2px 8px"><div class="ct" style="margin:0">Другие команды</div><span class="badge blue">только просмотр</span></div>${foreignTeams.map(renderTeamleadOverviewCardV2).join("")}`
     : "";
   el.innerHTML = teamleadTeamShellV3(`${leadToolbar}${switcher}${renderTeamleadSelectedTeamV2(team)}
     ${otherAssignedBlock}${foreignBlock}`);
+  afterRenderTeamsReorderMounts();
   renderInsightBannersForStats("insight-banners-team", "team", team.id);
   setTimeout(()=>drawOwnerTeamPeriodChart(team), 50);
 }
@@ -1673,10 +1780,11 @@ async function refreshStatsPageSoft(){
   if(S.page !== "stats") return;
   const role = String((S.teamDashboard && S.teamDashboard.role) || S.scopeRole || "operator");
   try{
-    const jobs = [loadTeamDashboard(true)];
-    if(typeof loadAgencyGoal === "function") jobs.push(loadAgencyGoal());
+    const jobs = [typeof loadTeamsDomain === "function" ? loadTeamsDomain(true) : loadTeamDashboard(true)];
+    if(typeof loadGoalsDomain === "function") jobs.push(loadGoalsDomain(true));
+    else if(typeof loadAgencyGoal === "function") jobs.push(loadAgencyGoal());
     if(role === "operator"){
-      if(typeof loadTeamGoalProgress === "function") jobs.push(loadTeamGoalProgress());
+      if(typeof loadGoalsDomain !== "function" && typeof loadTeamGoalProgress === "function") jobs.push(loadTeamGoalProgress());
     }
     await Promise.all(jobs.map((p)=>Promise.resolve(p).catch(()=>null)));
   }catch(_e){}
@@ -1711,7 +1819,7 @@ async function renderStats(){
   if(S.statsOp && !(typeof isSubpageStackActive==="function" && isSubpageStackActive())) { renderOpStats(); return; }
   if(!S.teamDashboardLoaded){
     renderTeamRoleLoading();
-    loadTeamDashboard(true)
+    (typeof loadTeamsDomain === "function" ? loadTeamsDomain(true) : loadTeamDashboard(true))
       .then(()=>renderStats())
       .catch(()=>{
         if(S.isAdmin) renderAdminStats();
@@ -1751,7 +1859,11 @@ async function renderOpGoalPage(opts){
     el.innerHTML=`<div class="goal-cards-scope"><div class="card"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка целей...</div></div></div>`;
   }
   try{
-    await Promise.all([loadTeamDashboard(true), loadAgencyGoal(), loadTeamGoalProgress(), loadIncomeHistory()]);
+    await Promise.all([
+      typeof loadTeamsDomain === "function" ? loadTeamsDomain(false) : loadTeamDashboard(false),
+      typeof loadGoalsDomain === "function" ? loadGoalsDomain(false) : Promise.all([loadAgencyGoal(), loadTeamGoalProgress()]),
+      typeof loadIncomeHistoryDomain === "function" ? loadIncomeHistoryDomain(false) : loadIncomeHistory(),
+    ]);
   }catch(_e){}
 
   const tabs=`<div class="tabs" style="margin-bottom:14px">
@@ -1849,13 +1961,13 @@ function renderAdminStats(){
         <button onclick="showGoalEditSheet()" style="background:rgba(37,99,235,.25);border:1px solid rgba(37,99,235,.5);color:var(--blue);font-size:11px;font-weight:700;padding:3px 10px;border-radius:8px;cursor:pointer">✏️ Изменить</button>
       </div>
     </div>
-    <div style="font-size:26px;font-weight:800;color:var(--blue);margin-bottom:8px">${fmtA(TEAM_TOTAL)} <span style="font-size:14px;color:var(--hint);font-weight:400">/ ${fmtA(TEAM_GOAL)}</span></div>
+    <div style="font-size:26px;font-weight:800;color:var(--green);margin-bottom:8px">${fmtA(TEAM_TOTAL)} <span style="font-size:14px;color:var(--gold);font-weight:400">/ ${fmtA(TEAM_GOAL)}</span></div>
     <div style="height:8px;background:rgba(255,255,255,.08);border-radius:4px;overflow:hidden;margin-bottom:6px">
       <div style="height:100%;width:${TEAM_PCT}%;background:linear-gradient(90deg,#2563eb,#60a5fa);border-radius:4px;transition:width .6s"></div>
     </div>
     <div style="display:flex;justify-content:space-between">
       <span style="font-size:12px;color:var(--hint)">Осталось ${fmtA(Math.max(0, TEAM_GOAL-TEAM_TOTAL))}</span>
-      <span style="font-size:13px;font-weight:700;color:var(--blue)">${TEAM_PCT}%</span>
+      <span style="font-size:13px;font-weight:700;color:var(--gold)">${TEAM_PCT}%</span>
     </div>
     ${fixButtonHtml}
   </div>${teamTempoHtml}`;
@@ -1865,7 +1977,7 @@ function renderAdminStats(){
     <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:0;text-align:center">
       <div style="padding:8px 4px;border-right:1px solid rgba(255,255,255,.07)">
         <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:5px">📊 СР. В ДЕНЬ</div>
-        <div style="font-size:16px;font-weight:700;color:var(--blue)">${fmtA(avgDay)}</div>
+        <div style="font-size:16px;font-weight:700;color:var(--green)">${fmtA(avgDay)}</div>
       </div>
       <div style="padding:8px 4px;border-right:1px solid rgba(255,255,255,.07);cursor:pointer" onclick="${bestDay.date?`showDayStatsSheet(${bestDay.date.getDate()},${bestDay.date.getFullYear()},${bestDay.date.getMonth()})`:'void 0'}">
         <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:5px">🔥 ЛУЧШИЙ</div>
@@ -1916,7 +2028,7 @@ function renderAdminStats(){
         <div style="font-size:13px;margin-bottom:1px">${medals[i]}</div>
         <div style="font-size:10px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${op.name}</div>
         <div style="background:rgba(255,255,255,.06);border-radius:6px 6px 0 0;height:${heights[i]}px;display:flex;align-items:flex-end;justify-content:center;padding-bottom:5px;margin-top:3px">
-          <span style="font-size:10px;font-weight:700;color:var(--blue)">${fmtA(op.earned)}</span>
+          <span style="font-size:10px;font-weight:700;color:var(--green)">${fmtA(op.earned)}</span>
         </div>
       </div>`).join("")}
     </div>
@@ -1941,7 +2053,7 @@ function renderAdminStats(){
           <div style="font-size:11px;color:var(--hint);margin-top:1px">цель ${fmtA(opGoal)} · <span style="color:${changeBadgeColor(opChange)};font-weight:600">${changeBadgeText(opChange)}</span></div>
         </div>
         <div style="text-align:right;flex-shrink:0">
-          <div style="font-size:16px;font-weight:700;color:var(--blue)">${fmtA(op.earned)}</div>
+          <div style="font-size:16px;font-weight:700;color:var(--green)">${fmtA(op.earned)}</div>
           <div style="font-size:11px;font-weight:600;color:${pct>=100?"var(--green)":"var(--hint)"}">${pct}%</div>
         </div>
       </div>
@@ -2027,7 +2139,7 @@ function showGoalEditSheet(){
   showSheet(`<h3>✏️ Цель команды & Операторы</h3>
     <div style="background:rgba(37,99,235,.10);border:1px solid rgba(37,99,235,.22);border-radius:12px;padding:12px;margin-bottom:12px">
       <div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Общая цель считается автоматически</div>
-      <div id="team-goal-sum-preview" style="font-size:24px;font-weight:900;color:var(--blue)">${fmtA(TEAM_GOAL)}</div>
+      <div id="team-goal-sum-preview" style="font-size:24px;font-weight:900;color:var(--gold)">${fmtA(TEAM_GOAL)}</div>
       <div style="font-size:11px;color:var(--hint);margin-top:3px">Сумма персональных целей участников</div>
     </div>
     <div class="field"><label>Начало периода</label>
@@ -2174,7 +2286,9 @@ async function loadPayroll(){
   if(!S.isAdmin) return;
   if(S.__payrollLoadingPromise) return S.__payrollLoadingPromise;
   S.__payrollLoadingPromise = (async ()=>{
-    await Promise.resolve(loadRealData?.()).catch(()=>null);
+    await Promise.resolve(
+      typeof loadPeopleDomain === "function" ? loadPeopleDomain(false) : loadRealData?.()
+    ).catch(()=>null);
     await Promise.all([loadOperatorPayroll(), loadModelPayroll()]);
     S.__payrollLoadedAt = Date.now();
     if(typeof prefetchBulkPayrollData==="function") prefetchBulkPayrollData();
@@ -2240,7 +2354,7 @@ async function showFixTeamGoalSheet(){
     stateBanner = `<div style="background:rgba(248,113,113,.1);border:1px solid rgba(248,113,113,.28);color:var(--red);border-radius:10px;padding:8px 10px;margin-bottom:10px;font-size:12px;font-weight:700">Зафиксировать можно после достижения цели или после истечения срока. Если хотите завершить досрочно вручную — поменяйте дату окончания цели на сегодня или раньше через "✏️ Изменить".</div>`;
   }
 
-  const totalColor = reached ? "var(--green)" : (expired ? "#fbbf24" : "var(--text)");
+  const totalColor = reached ? "var(--green)" : (expired ? "var(--gold)" : "var(--text)");
   const daysTotalSnap = Number(snap?.days_total || 0);
   const daysUsedSnap = Number(snap?.days_used ?? snap?.days_elapsed ?? 0);
   const daysAheadSnap = (snap?.days_ahead != null)
@@ -2407,16 +2521,16 @@ function showTeamDayStatsSheet(teamId, dayNum, yearArg=null, monthArg=null){
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
         ${opAva(op,30)}
         <div style="font-weight:600;font-size:14px">${op.name||mem.name}</div>
-        <div style="margin-left:auto;font-size:17px;font-weight:700;color:var(--blue)">${fmtA(dayAmt)}</div>
+        <div style="margin-left:auto;font-size:17px;font-weight:700;color:var(--green)">${fmtA(dayAmt)}</div>
       </div>
       <div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;margin-bottom:5px">Модели</div>
-      ${models.length?models.map(x=>`<div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.04)"><span style="font-size:13px">${x.name}</span><span style="font-size:13px;font-weight:600;color:var(--blue)">${fmtA(x.amount)}</span></div>`).join(""):`<div style="font-size:11px;color:var(--hint);padding:4px 0">Нет подтвержденных записей</div>`}
+      ${models.length?models.map(x=>`<div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.04)"><span style="font-size:13px">${x.name}</span><span style="font-size:13px;font-weight:600;color:var(--green)">${fmtA(x.amount)}</span></div>`).join(""):`<div style="font-size:11px;color:var(--hint);padding:4px 0">Нет подтвержденных записей</div>`}
       <div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;margin:8px 0 5px">Типы дохода</div>
       ${types.map(e=>`<div style="display:flex;justify-content:space-between;padding:4px 0"><span style="font-size:12px;color:var(--hint)">${e.name}</span><span style="font-size:12px;font-weight:600;color:${e.color}">${fmtA(e.amount)}</span></div>`).join("")}
-      <div style="display:flex;justify-content:space-between;align-items:center;padding-top:8px;border-top:1px solid rgba(255,255,255,.07);margin-top:4px"><div style="font-size:11px;font-weight:700;color:var(--hint)">ИТОГО</div><div style="font-size:15px;font-weight:800;color:var(--blue)">${fmtA(dayAmt)}</div></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;padding-top:8px;border-top:1px solid rgba(255,255,255,.07);margin-top:4px"><div style="font-size:11px;font-weight:700;color:var(--hint)">ИТОГО</div><div style="font-size:15px;font-weight:800;color:var(--green)">${fmtA(dayAmt)}</div></div>
     </div>`;
   }).join("")||`<div class="empty"><div class="empty-icon">📭</div><div>Нет подтвержденных данных за этот день</div></div>`;
-  openJournalSubpage(`team-day-${teamId}-${dayNum}-${y}-${m}`, ()=>`<div class="journal-shell"><div class="journal-header"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px"><div style="font-size:14px;font-weight:900">📅 ${dayNum} ${mn} ${y}</div></div><div style="background:rgba(37,99,235,.12);border:1px solid rgba(37,99,235,.25);border-radius:12px;padding:12px 14px"><div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">${ownerTeamNameV2(team)} · общий доход</div><div style="font-size:28px;font-weight:800;color:var(--blue)">${fmtA(dayTotal)}</div><div style="font-size:12px;color:var(--hint);margin-top:4px">${working.length} оператор(а)</div></div></div><div class="journal-list">${rowsHtml}</div></div>`, { replace:false });
+  openJournalSubpage(`team-day-${teamId}-${dayNum}-${y}-${m}`, ()=>`<div class="journal-shell"><div class="journal-header"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px"><div style="font-size:14px;font-weight:900">📅 ${dayNum} ${mn} ${y}</div></div><div style="background:rgba(37,99,235,.12);border:1px solid rgba(37,99,235,.25);border-radius:12px;padding:12px 14px"><div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">${ownerTeamNameV2(team)} · общий доход</div><div style="font-size:28px;font-weight:800;color:var(--green)">${fmtA(dayTotal)}</div><div style="font-size:12px;color:var(--hint);margin-top:4px">${working.length} оператор(а)</div></div></div><div class="journal-list">${rowsHtml}</div></div>`, { replace:false });
 }
 
 function showDayStatsSheet(dayNum, yearArg=null, monthArg=null){
@@ -2445,12 +2559,12 @@ function showDayStatsSheet(dayNum, yearArg=null, monthArg=null){
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
         ${opAva(op,30)}
         <div style="font-weight:600;font-size:14px">${op.name}</div>
-        <div style="margin-left:auto;font-size:17px;font-weight:700;color:var(--blue)">${fmtA(dayAmt)}</div>
+        <div style="margin-left:auto;font-size:17px;font-weight:700;color:var(--green)">${fmtA(dayAmt)}</div>
       </div>
       <div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;margin-bottom:5px">Модели</div>
       ${models.length ? models.map(m=>`<div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.04)">
         <span style="font-size:13px">${m.name}</span>
-        <span style="font-size:13px;font-weight:600;color:var(--blue)">${fmtA(m.amount)}</span>
+        <span style="font-size:13px;font-weight:600;color:var(--green)">${fmtA(m.amount)}</span>
       </div>`).join("") : `<div style="font-size:11px;color:var(--hint);padding:4px 0">Нет подтвержденных записей</div>`}
       <div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;margin:8px 0 5px">Типы дохода</div>
       ${types.map(e=>`<div style="display:flex;justify-content:space-between;padding:4px 0">
@@ -2459,7 +2573,7 @@ function showDayStatsSheet(dayNum, yearArg=null, monthArg=null){
       </div>`).join("")}
       <div style="display:flex;justify-content:space-between;align-items:center;padding-top:8px;border-top:1px solid rgba(255,255,255,.07);margin-top:4px">
         <div style="font-size:11px;font-weight:700;color:var(--hint)">ИТОГО</div>
-        <div style="font-size:15px;font-weight:800;color:var(--blue)">${fmtA(dayAmt)}</div>
+        <div style="font-size:15px;font-weight:800;color:var(--green)">${fmtA(dayAmt)}</div>
       </div>
     </div>`;
   }).join("")||`<div class="empty"><div class="empty-icon">📭</div><div>Нет подтвержденных данных за этот день</div></div>`;
@@ -2471,7 +2585,7 @@ function showDayStatsSheet(dayNum, yearArg=null, monthArg=null){
       </div>
       <div style="background:rgba(37,99,235,.12);border:1px solid rgba(37,99,235,.25);border-radius:12px;padding:12px 14px">
         <div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Общий доход</div>
-        <div style="font-size:28px;font-weight:800;color:var(--blue)">${fmtA(dayTotal)}</div>
+        <div style="font-size:28px;font-weight:800;color:var(--green)">${fmtA(dayTotal)}</div>
         <div style="font-size:12px;color:var(--hint);margin-top:4px">${working.length} оператор(а) работали</div>
       </div>
     </div>
@@ -2489,7 +2603,7 @@ function showAllDaysSheet(){
     return `<div onclick="showDayStatsSheet(${d})" style="display:flex;justify-content:space-between;align-items:center;padding:10px 8px;border-radius:10px;cursor:pointer;border-bottom:1px solid rgba(255,255,255,.04)" ontouchstart="this.style.background='rgba(255,255,255,.06)'" ontouchend="this.style.background='transparent'">
       <div style="font-size:13px;color:var(--hint)">${ds}${isBest?" 🔥":isWorst?" 📉":""}</div>
       <div style="display:flex;align-items:center;gap:8px">
-        <div style="font-size:14px;font-weight:700;color:var(--blue)">${fmtA(total)}</div>
+        <div style="font-size:14px;font-weight:700;color:var(--green)">${fmtA(total)}</div>
         <span style="color:var(--hint)">›</span>
       </div>
     </div>`;
@@ -2502,7 +2616,7 @@ function showAllDaysSheet(){
       </div>
       <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--hint)">
         <span>${DAY_OF_MONTH} дней данных</span>
-        <span>Всего: <b style="color:var(--blue)">${fmtA(TEAM_TOTAL)}</b></span>
+        <span>Всего: <b style="color:var(--green)">${fmtA(TEAM_TOTAL)}</b></span>
       </div>
     </div>
     <div class="journal-list">${rows}</div>
@@ -2622,7 +2736,7 @@ function buildOpStatsHtml(opts){
     <div class="tempo ${tClass}">${tIcon} <span>${tText}</span></div>
 
     <div class="card">
-      <div style="font-size:32px;font-weight:800;color:var(--blue)">${fmtA(opEarned)}</div>
+      <div style="font-size:32px;font-weight:800;color:var(--green)">${fmtA(opEarned)}</div>
       <div style="font-size:12px;color:var(--hint);margin-top:4px">${fmtGoalDate(goalInfo.from)} — ${fmtGoalDate(goalInfo.to)} · план ${fmtA(opGoal)}</div>
     </div>
 
@@ -2645,7 +2759,7 @@ function buildOpStatsHtml(opts){
             </div>
           </div>
           <div class="grow"><span>Осталось</span><span style="color:${opEarned>=opGoal?"var(--green)":"var(--red)"}">${fmtA(Math.max(0,opGoal-opEarned))}</span></div>
-          <div class="grow"><span>В день нужно</span><span style="color:var(--orange)">${fmtA(Math.max(0,opGoal-opEarned)/Math.max(opDaysLeft,1))}</span></div>
+          <div class="grow"><span>В день нужно</span><span style="color:var(--gold)">${fmtA(Math.max(0,opGoal-opEarned)/Math.max(opDaysLeft,1))}</span></div>
           <div class="grow"><span>Дней осталось</span><span>${opDaysLeft}</span></div>
         </div>
       </div>

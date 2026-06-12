@@ -443,7 +443,7 @@ async function confirmShiftOpen(){
       toast("Ошибка: "+(d.error||"не удалось начать смену")); return;
     }
     S.shiftStart = d.session?.started_at ? new Date(d.session.started_at).getTime() : Date.now();
-    await loadShifts();
+    await (typeof loadShiftsDomain === "function" ? loadShiftsDomain(true) : loadShifts());
     closeSheet();
     toast(d.already_open ? "Смена уже идёт" : "Смена начата ✓");
     pushNotif("Смена начата — удачного дня!","success","🟢");
@@ -474,7 +474,7 @@ async function confirmShiftClose(){
     S.shiftCloseLoading=false;
     S.shiftCloseDone=true;
     S.shiftCloseNotice={type:"success", text:`Смена закрыта (${h}ч ${String(m).padStart(2,"0")}м)`};
-    await loadShifts();
+    await (typeof loadShiftsDomain === "function" ? loadShiftsDomain(true) : loadShifts());
     toast(`Смена закрыта (${h}ч ${String(m).padStart(2,"0")}м) ✓`);
     pushNotif(`Смена закрыта: ${h}ч ${String(m).padStart(2,"0")}м`,"success","🔴");
     renderIncome();
@@ -532,14 +532,18 @@ function renderIncomeForm(el){
     return;
   }
 
+  const incomeToggle = !S.isAdmin ? renderIncomeEntryToggle() : "";
+  const incomeExpanded = isIncomeFormExpanded();
+
   // Без открытой смены оператор может внести только долет.
   if(!S.isAdmin && !S.shiftStart && !S.lateIncomeMode){
-    el.innerHTML = shiftHtml + `<div class="card" style="padding:14px;text-align:center">
+    const noShiftCard = incomeExpanded ? `<div class="income-entry-panel"><div class="card" style="padding:14px;text-align:center">
       <div style="font-size:30px;margin-bottom:6px">🕒</div>
       <div style="font-size:14px;font-weight:800;margin-bottom:4px">Смена не открыта</div>
       <div style="font-size:12px;color:var(--hint)">Чтобы вносить доходы, сначала откройте смену кнопкой выше.</div>
       <button onclick="startLateIncome()" style="margin-top:12px;width:100%;background:rgba(74,222,128,.14);border:1px solid rgba(74,222,128,.32);color:var(--green);border-radius:12px;padding:11px 14px;font-size:13px;font-weight:900;cursor:pointer">Внести долет</button>
-    </div>` + incomeInsightBannersHtml();
+    </div></div>` : "";
+    el.innerHTML = shiftHtml + incomeToggle + noShiftCard + incomeInsightBannersHtml();
     finalizeIncomeInsightBanners(el, savedBanners, hadCarousel);
     return;
   }
@@ -614,8 +618,11 @@ function renderIncomeForm(el){
     ? `<button onclick="resetIncomeFlow()" style="background:none;border:none;color:var(--hint);font-size:13px;padding:8px;width:100%;cursor:pointer">Начать заново</button>`
     : "";
   const wizardHtml = renderIncomeWizardShell(renderIncomeStepBody(), wizardFoot);
+  const incomeBody = S.isAdmin || incomeExpanded
+    ? `<div class="income-entry-panel">${lateIncomeNote}${lateIncomeDatetimeHtml}${wizardHtml}</div>`
+    : "";
 
-  el.innerHTML=shiftHtml+lateIncomeNote+lateIncomeDatetimeHtml+histHtml+wizardHtml+incomeInsightBannersHtml();
+  el.innerHTML=shiftHtml+histHtml+incomeToggle+incomeBody+incomeInsightBannersHtml();
   finalizeIncomeInsightBanners(el, savedBanners, hadCarousel);
 }
 
@@ -627,6 +634,7 @@ function checkAmtWarn(inp){
 }
 
 async function startLateIncome(){
+  S.incomeFormOpen = true;
   S.lateIncomeMode=true;
   await _loadLateIncomeBounds();
   const now = _lateIncomeBounds().now;
@@ -681,8 +689,8 @@ async function confirmCancelIncome(i){
     const r = await IncomeApi.cancel(h._uuid, { comment });
     const d = await r.json();
     if(!r.ok || !d.ok){ toast("Ошибка: "+(d.error||"не удалось отменить")); return; }
-    await loadIncomeHistory();
-    if(S.isAdmin) await loadAdminNotifications();
+    await (typeof loadIncomeHistoryDomain === "function" ? loadIncomeHistoryDomain(true) : loadIncomeHistory());
+    if(S.isAdmin) await (typeof loadNotificationsDomain === "function" ? loadNotificationsDomain(true) : loadAdminNotifications());
     closeSheet();
     pushNotif(`Отмена отправлена админу: ${h.model} · ${h.subtype?h.subtype+" · ":""}${h.type}`, "success", "🗑");
     toast("Запрос на отмену отправлен ✓");
@@ -703,7 +711,7 @@ function showStandardOcrReview(review){
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
         <div style="background:rgba(255,255,255,.04);border-radius:10px;padding:10px">
           <div style="font-size:10px;color:var(--hint);text-transform:uppercase;font-weight:800;margin-bottom:4px">Введено</div>
-          <div style="font-size:20px;font-weight:900;color:var(--orange)">${fmtPay(parseFloat(review?.entered_total||0))}</div>
+          <div style="font-size:20px;font-weight:900;color:var(--red)">${fmtPay(parseFloat(review?.entered_total||0))}</div>
         </div>
         <div style="background:rgba(255,255,255,.04);border-radius:10px;padding:10px">
           <div style="font-size:10px;color:var(--hint);text-transform:uppercase;font-weight:800;margin-bottom:4px">OCR найдено</div>
@@ -756,6 +764,26 @@ function resetIncomeFlow(clearLateMode=true){
   renderIncome();
 }
 function toggleIncomeHistory(){ S.incomeHistoryOpen=!S.incomeHistoryOpen; renderIncome(); }
+
+function isIncomeFormExpanded(){
+  if(S.isAdmin) return true;
+  return !!(S.incomeFormOpen || S.incMod || S.lateIncomeMode);
+}
+
+function toggleIncomeFormOpen(){
+  if(S.isAdmin) return;
+  S.incomeFormOpen = !isIncomeFormExpanded();
+  renderIncome();
+  schedulePersist();
+}
+
+function renderIncomeEntryToggle(){
+  const open = isIncomeFormExpanded();
+  return `<button type="button" class="income-entry-toggle${open?" is-open":""}" onclick="toggleIncomeFormOpen()">
+    <span>${open?"Скрыть внесение":"Внести доход"}</span>
+    <span class="income-entry-toggle-chevron">${open?"▴":"▾"}</span>
+  </button>`;
+}
 function iSetMod(id,name,uuid){
   const model = MODELS.find(m=>m.id===id || String(m._uuid)===String(uuid) || m.name===name);
   if(!model){ toast("Модель не найдена"); return; }
@@ -945,8 +973,8 @@ async function iSave(submitForReview=false){
       showStandardOcrReview(d.review || {});
       return;
     }
-    await loadIncomeHistory();
-    if(S.isAdmin) await loadAdminNotifications();
+    await (typeof loadIncomeHistoryDomain === "function" ? loadIncomeHistoryDomain(true) : loadIncomeHistory());
+    if(S.isAdmin) await (typeof loadNotificationsDomain === "function" ? loadNotificationsDomain(true) : loadAdminNotifications());
     if(d.deduplicated){
       resetIncomeFlow();
       toast("Запись уже отправлена, дубликат не создан");

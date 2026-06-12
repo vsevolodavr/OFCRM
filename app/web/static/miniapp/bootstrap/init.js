@@ -51,15 +51,28 @@ async function initAuth() {
 }
 
 async function initApp(){
-  await loadStateFromBackend();
-  S.analyticsOpId = S.analyticsOpId || OPS[0]?.tg || 1;
+  const criticalBootstrapPromise = loadCriticalBootstrap();
   __BOOTSTRAP_DONE = true;
   document.getElementById("loader").style.display="none";
   document.getElementById("bnav").style.display="flex";
   buildNav();
   if (typeof AppBackground !== "undefined") AppBackground.init("stats");
-  goPage("stats");
-  startLivePolling();
+  if (window.MiniAppPageController) {
+    window.MiniAppPageController.go("stats", { awaitLoad: false }).catch(()=>null);
+  } else {
+    goPage("stats");
+  }
+  criticalBootstrapPromise.then(()=>{
+    S.analyticsOpId = S.analyticsOpId || OPS[0]?.tg || 1;
+    hydrateNonCriticalDomains();
+    startLivePolling();
+    if(window.MiniAppPageController && window.MiniAppPageController.current() === "stats"){
+      window.MiniAppPageController.refreshCurrent({ force: false }).catch(()=>null);
+    }
+  }).catch(()=>{
+    hydrateNonCriticalDomains();
+    startLivePolling();
+  });
 }
 
 initAuth().then(ok => { if(ok) initApp(); });
@@ -67,4 +80,3 @@ window.addEventListener("beforeunload", ()=>{
   if(__livePollTimer) clearInterval(__livePollTimer);
   persistStateNow();
 });
-

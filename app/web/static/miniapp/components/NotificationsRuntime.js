@@ -19,10 +19,20 @@ function syncAdminNotifUI(){
   buildNav();
   if(S.isAdmin) renderProfile();
 }
+function invalidateIncomeDependents(){
+  window.MiniAppQueryClient?.invalidate?.("income");
+  window.MiniAppQueryClient?.invalidate?.("payroll");
+  window.MiniAppQueryClient?.invalidate?.("teams");
+  window.MiniAppQueryClient?.invalidate?.("goals");
+}
+
 function refreshIncomeDependentViews(){
   buildNav();
-  if(S.isAdmin && canManagePayroll()) loadPayroll().then(()=>{ if(S.page==="salary") renderSalary(); });
-  else loadMyPayroll().then(()=>{ if(S.page==="profile") renderProfile(); });
+  if(window.MiniAppPageController && typeof window.MiniAppPageController.refreshCurrent === "function"){
+    if(S.page==="income" && isIncomeDraftFocused()) return;
+    window.MiniAppPageController.refreshCurrent({ force: true }).catch(()=>null);
+    return;
+  }
   if(S.page==="stats"){ if(typeof refreshStatsPageSoft==="function") refreshStatsPageSoft(); else renderStats(); }
   else if(S.page==="analytics") renderAnalytics();
   else if(S.page==="salary" && canManagePayroll()) renderSalary();
@@ -108,11 +118,13 @@ function incomeDeleteButtonHtml(entryId, label){
 }
 
 async function refreshAfterIncomeDelete(){
+  invalidateIncomeDependents();
+  window.MiniAppQueryClient?.invalidate?.("notifications");
   await Promise.all([
-    Promise.resolve(loadIncomeHistory?.()).catch(()=>null),
-    Promise.resolve(loadRealData?.()).catch(()=>null),
-    Promise.resolve(loadAdminNotifications?.()).catch(()=>null),
-    Promise.resolve(canManagePayroll?.() ? loadPayroll?.() : loadMyPayroll?.()).catch(()=>null),
+    Promise.resolve(loadIncomeHistoryDomain?.(true)).catch(()=>null),
+    Promise.resolve(loadPeopleDomain?.(true)).catch(()=>null),
+    Promise.resolve(loadNotificationsDomain?.(true)).catch(()=>null),
+    Promise.resolve(canManagePayroll?.() ? loadPayrollDomain?.(true) : loadMyPayroll?.()).catch(()=>null),
     Promise.resolve(loadTeamDashboard?.(true)).catch(()=>null),
   ]);
   refreshIncomeDependentViews();
@@ -196,6 +208,8 @@ async function markOperatorNotificationsReadAll(){
   buildNav();
 }
 
+let __livePollInFlight = false;
+
 async function startLivePolling(){
   if(__livePollTimer) clearInterval(__livePollTimer);
   let lastAdminCount = (S.adminPaymentApprovals||[]).filter(a=>a.requireAction && (a.status||"new")==="new").length;
@@ -212,6 +226,8 @@ async function startLivePolling(){
   const WORK_DATA_REFRESH_MS = 20000;
   const INCOME_REFRESH_MS = 15000;
   const tick = async ()=>{
+    if(__livePollInFlight) return;
+    __livePollInFlight = true;
     try{
       if(document.visibilityState === "hidden") return;
       const now = Date.now();
@@ -222,27 +238,41 @@ async function startLivePolling(){
       }
       if((now - lastRequisitesRefreshAt) >= REQUISITES_REFRESH_MS){
         lastRequisitesRefreshAt = now;
+        window.MiniAppQueryClient?.invalidate?.("requisites");
         const requisitesChanged = await loadPaymentRequisites(S.isAdmin);
         if(S.operatorRequisitesOpen && typeof repaintOperatorRequisitesOverlay === "function"){
           repaintOperatorRequisitesOverlay();
         }
         if(requisitesChanged && S.page==="income"){
           syncIncomeDraftMeta();
-          renderIncome();
+          if(window.MiniAppPageController) window.MiniAppPageController.renderCached("income");
+          else renderIncome();
         }
       }
       if((S.page==="income" || S.page==="project" || S.page==="profile" || S.page==="stats") && (now - lastWorkDataRefreshAt) >= WORK_DATA_REFRESH_MS){
         lastWorkDataRefreshAt = now;
-        await loadShifts();
+        window.MiniAppQueryClient?.invalidate?.("shifts");
+        await loadShiftsDomain();
         await loadKpiGoals();
       }
       if((now - lastIncomeRefreshAt) >= INCOME_REFRESH_MS){
         lastIncomeRefreshAt = now;
-        const incomeChanged = await loadIncomeHistory();
-        if(incomeChanged) refreshIncomeDependentViews();
+        const incomeChanged = await loadIncomeHistoryDomain(true);
+        if(incomeChanged){
+          invalidateIncomeDependents();
+          refreshIncomeDependentViews();
+        }
       }
+      const prevNotifKey = JSON.stringify({
+        admin: S.adminPaymentApprovals || [],
+        operator: S.operatorNotifications || [],
+      });
+      await loadNotificationsDomain(true);
+      const nextNotifKey = JSON.stringify({
+        admin: S.adminPaymentApprovals || [],
+        operator: S.operatorNotifications || [],
+      });
       if(S.isAdmin){
-        await loadAdminNotifications();
         const nextCount=(S.adminPaymentApprovals||[]).filter(a=>a.requireAction && (a.status||"new")==="new").length;
         if(nextCount>lastAdminCount){
           pushNotif(`Новых запросов: ${nextCount-lastAdminCount}`, "success", "🔔");
@@ -250,7 +280,6 @@ async function startLivePolling(){
         if(nextCount !== lastAdminCount) shouldBuildNav = true;
         lastAdminCount=nextCount;
       } else {
-        await loadOperatorNotifications();
         if(S.page==="profile"){
           markOperatorNotificationsSeenOnOpen();
         }
@@ -261,6 +290,7 @@ async function startLivePolling(){
         if(nextOpCount !== lastOpCount) shouldBuildNav = true;
         lastOpCount=nextOpCount;
       }
+      if(prevNotifKey !== nextNotifKey) shouldBuildNav = true;
       if(typeof refreshInsightBannersSoft==="function"){
         if(document.visibilityState === "visible" && (now - lastInsightRefreshAt) >= INSIGHT_REFRESH_MS){
           lastInsightRefreshAt = now;
@@ -282,6 +312,8 @@ async function startLivePolling(){
       if(shouldBuildNav) buildNav();
     }catch(e){
       console.warn("live polling failed", e);
+    }finally{
+      __livePollInFlight = false;
     }
   };
   await tick();
@@ -316,59 +348,14 @@ function ptrShow(){
 }
 
 async function refreshCurrentPageFast(){
-  const page = String(S.page || "stats");
-  if(page === "stats"){
-    const jobs = [loadTeamDashboard?.(true), loadAgencyGoal?.()];
-    if(typeof isTeamOwnerView === "function" && isTeamOwnerView() && typeof loadTeamArchive === "function"){
-      jobs.push(loadTeamArchive(true));
+  if(window.MiniAppPageController && typeof window.MiniAppPageController.refreshCurrent === "function"){
+    if(S.page === "stats" && typeof isTeamOwnerView === "function" && isTeamOwnerView() && typeof loadTeamArchive === "function"){
+      await Promise.resolve(loadTeamArchive(true)).catch(()=>null);
     }
-    await Promise.all(jobs.map(p=>Promise.resolve(p).catch(()=>null)));
-    renderStats();
+    await window.MiniAppPageController.refreshCurrent({ force: true });
     return;
   }
-  if(page === "income"){
-    await Promise.all([
-      Promise.resolve(loadPaymentRequisites?.(S.isAdmin)).catch(()=>null),
-      Promise.resolve(loadIncomeHistory?.()).catch(()=>null),
-      Promise.resolve(loadShiftSession?.()).catch(()=>null),
-    ]);
-    renderIncome();
-    return;
-  }
-  if(page === "project"){
-    await Promise.all([
-      Promise.resolve(loadRealData?.()).catch(()=>null),
-      Promise.resolve(loadShifts?.()).catch(()=>null),
-      Promise.resolve(loadKpiGoals?.()).catch(()=>null),
-    ]);
-    renderProject();
-    return;
-  }
-  if(page === "salary"){
-    if(canManagePayroll()){
-      await Promise.resolve(loadPayroll?.()).catch(()=>null);
-      renderSalary();
-    }else{
-      await Promise.resolve(loadMyPayroll?.()).catch(()=>null);
-      renderProfile();
-    }
-    return;
-  }
-  if(page === "profile"){
-    const jobs = [loadShiftSession?.()];
-    if(S.isAdmin) jobs.push(loadIncomeHistory?.(), loadAdminNotifications?.());
-    else jobs.push(loadMyPayroll?.(), loadOperatorNotifications?.());
-    await Promise.all(jobs.map(p=>Promise.resolve(p).catch(()=>null)));
-    renderProfile();
-    return;
-  }
-  if(page === "analytics"){
-    await Promise.resolve(loadIncomeHistory?.()).catch(()=>null);
-    renderAnalytics();
-    return;
-  }
-  // Fallback for future pages.
-  goPage(page);
+  goPage(String(S.page || "stats"));
 }
 
 async function triggerPullRefresh(){

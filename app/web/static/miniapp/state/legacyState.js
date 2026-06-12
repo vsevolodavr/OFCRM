@@ -59,6 +59,7 @@ const S = (window.MiniAppStore?.createLegacyState || ((initial) => initial))({
   opStatsCustomCalMonth: (new Date()).getMonth(),
   opStatsCustomSurface: "stats",
   incomeHistoryOpen:false,
+  incomeFormOpen:false,
   incMeta:{},
   incScreenAttached:false,
   incScreenToken:"",

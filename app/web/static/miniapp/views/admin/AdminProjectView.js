@@ -258,7 +258,7 @@ function renderProject(){
           </div>
           <div style="background:rgba(255,255,255,.05);border-radius:9px;padding:7px 9px;min-height:50px">
             <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">💰 ВСЕГО ВНЕСЕНО</div>
-            <div style="font-size:12px;font-weight:700;color:var(--blue)">${fmtA(op.alltime_earned||0)}</div>
+            <div style="font-size:12px;font-weight:700;color:var(--green)">${fmtA(op.alltime_earned||0)}</div>
           </div>
         </div>
         <button onclick="showOpProfileSheet(${op.tg})" style="width:100%;height:32px;background:rgba(37,99,235,.12);border:1.5px solid rgba(37,99,235,.3);color:var(--blue);border-radius:9px;padding:6px;font-size:11px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px">
@@ -437,9 +437,9 @@ async function showDeletedOperatorsSheet(){
           <div style="background:rgba(255,255,255,.05);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">Добавлен</div><div style="font-size:11px;font-weight:700;color:var(--text)">${op.joined || "—"}</div></div>
           <div style="background:rgba(255,255,255,.05);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">Удален</div><div style="font-size:11px;font-weight:700;color:#fca5a5">${op.removed || "—"}</div></div>
           <div style="background:rgba(255,255,255,.05);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">Проработал</div><div style="font-size:11px;font-weight:700;color:var(--text)">${op.days_worked || 0} дн.</div></div>
-          <div style="background:rgba(255,255,255,.05);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">Заработано</div><div style="font-size:12px;font-weight:800;color:var(--blue)">${fmtA(op.alltime_earned || 0)}</div></div>
+          <div style="background:rgba(255,255,255,.05);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">Заработано</div><div style="font-size:12px;font-weight:800;color:var(--green)">${fmtA(op.alltime_earned || 0)}</div></div>
           <div style="background:rgba(255,255,255,.05);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">Выплачено</div><div style="font-size:12px;font-weight:800;color:var(--green)">${fmtA(op.paid_total || 0)}</div></div>
-          <div style="background:rgba(255,255,255,.05);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">Ожидает</div><div style="font-size:12px;font-weight:800;color:${pending>0?'var(--orange)':'var(--text)'}">${fmtA(pending)}</div></div>
+          <div style="background:rgba(255,255,255,.05);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">Ожидает</div><div style="font-size:12px;font-weight:800;color:${pending>0?'var(--red)':'var(--text)'}">${fmtA(pending)}</div></div>
         </div>
         <div style="display:grid;grid-template-columns:${pending>0?'1fr 1fr':'1fr'};gap:8px">
           ${pending>0?`<button onclick="showDeletedOperatorPayHistory('${op._uuid}')" style="height:34px;background:rgba(245,158,11,.15);border:1px solid rgba(245,158,11,.28);color:var(--orange);border-radius:10px;padding:6px 10px;font-size:11px;font-weight:800;cursor:pointer">К выплатам${op.pending_count?` (${op.pending_count})`:""}</button>`:""}
@@ -476,7 +476,7 @@ async function showDeletedOperatorPayHistory(operatorId){
             <div style="color:var(--text);font-size:13px;font-weight:900">${period}</div>
             <div style="color:var(--hint);font-size:10px;margin-top:3px">Внесено ${fmtA(p.revenue_amount||0)} · расчет по процентам моделей</div>
           </div>
-          <div style="font-weight:900;color:${paid?"var(--green)":"var(--orange)"}">${fmtA(p.total_amount||0)}</div>
+          <div style="font-weight:900;color:${paid?"var(--green)":"var(--red)"}">${fmtA(p.total_amount||0)}</div>
         </div>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px">
           <span style="font-size:10px;font-weight:800;color:${paid?"var(--green)":"var(--orange)"};background:${paid?"rgba(74,222,128,.12)":"rgba(245,158,11,.12)"};border:1px solid ${paid?"rgba(74,222,128,.24)":"rgba(245,158,11,.24)"};padding:4px 8px;border-radius:999px">${paid?"Выплачено":"Ожидает"}</span>
@@ -496,7 +496,7 @@ async function showDeletedOperatorPayHistory(operatorId){
       </div>
       <div style="padding-top:2px;display:flex;justify-content:space-between">
         <span style="color:var(--hint);font-size:13px">Ожидает:</span>
-        <span style="font-weight:700;color:var(--orange)">${fmtA(pendingTotal)}</span>
+        <span style="font-weight:700;color:var(--red)">${fmtA(pendingTotal)}</span>
       </div>
     </div>
     <div class="journal-list">${visible.length?rows:`<div class="empty"><div class="empty-icon">₽</div><div>По фильтру записей нет</div></div>`}</div>
@@ -614,7 +614,7 @@ async function confirmAddOpToDB(){
     if(!oData.ok){ toast("Ошибка: "+humanizeApiError(oData.error, oData.message)); return; }
     closeSheet();
     // Перезагружаем список с сервера — получаем актуальные данные включая фото
-    await loadRealData();
+    await (typeof loadPeopleDomain === "function" ? loadPeopleDomain(true) : loadRealData());
     renderProject();
     toast("Оператор добавлен ✓");
   } catch(e){ toast("Ошибка соединения"); }
@@ -645,7 +645,7 @@ async function confirmAddAdmin(){
     const d = await r.json();
     if(!d.ok){ toast("Ошибка: "+humanizeApiError(d.error, d.message)); return; }
     closeSheet();
-    await loadRealData();
+    await (typeof loadPeopleDomain === "function" ? loadPeopleDomain(true) : loadRealData());
     renderProject();
     toast("Тимлид добавлен ✓");
   }catch(e){ toast("Ошибка соединения"); }
@@ -672,7 +672,7 @@ async function confirmRemoveAdmin(adminId){
     const d = await r.json();
     if(!r.ok || !d.ok){ toast("Ошибка: "+humanizeApiError(d.error, d.message)); return; }
     closeSheet();
-    await loadRealData();
+    await (typeof loadPeopleDomain === "function" ? loadPeopleDomain(true) : loadRealData());
     renderProject();
     toast("Тимлид убран ✓");
   }catch(e){ toast("Ошибка соединения"); }
@@ -793,7 +793,7 @@ async function confirmEditAdmin(adminId){
     const r = await TeamApi.updateAdminUser(adminId, {display_name:name||null, avatar_color:color, other_contact:contact||null, note:note||null});
     const d = await r.json();
     if(!r.ok || !d.ok){ toast("Ошибка: "+humanizeApiError(d.error, d.message)); return; }
-    await loadRealData();
+    await (typeof loadPeopleDomain === "function" ? loadPeopleDomain(true) : loadRealData());
     closeSheet();
     renderProject();
     toast("Сохранено ✓");
@@ -825,7 +825,7 @@ async function toggleAdminSetting(adminId, field, value){
     const r = await TeamApi.updateAdminUser(adminId, payload);
     const d = await r.json().catch(()=>({}));
     if(!r.ok || !d.ok){ toast("Ошибка: "+humanizeApiError(d.error, d.message)); return; }
-    await loadRealData();
+    await (typeof loadPeopleDomain === "function" ? loadPeopleDomain(true) : loadRealData());
     renderProject();
     toast("Настройки тимлида сохранены ✓");
   }catch(e){
@@ -850,7 +850,7 @@ async function confirmRemoveOp(tg){
   if(!op || !op._uuid) return;
   closeSheet();
   try{
-    await loadTeamDashboard(true);
+    await (typeof loadTeamsDomain === "function" ? loadTeamsDomain(true) : loadTeamDashboard(true));
     const d = typeof getLoadedTeamDashboard === "function" ? getLoadedTeamDashboard() : (S.teamDashboard || {});
     const opId = String(op._uuid);
     const team = (d.teams || []).find(t => (t.members || []).some(m => String(m.operator_id) === opId));
@@ -869,13 +869,15 @@ async function confirmRemoveOp(tg){
     }
     S.teamDashboard = res;
     S.teamDashboardLoaded = true;
+    window.MiniAppStore?.bindDomains?.({ teams: res });
+    window.MiniAppQueryClient?.setQueryData?.("teams", res);
     if(typeof _afterTeamRosterSave === "function") await _afterTeamRosterSave(res);
     else if(typeof loadTeamRosterEvents === "function") await loadTeamRosterEvents(true);
   }catch(e){
     toast("Ошибка соединения");
     return;
   }
-  await loadRealData();
+  await (typeof loadPeopleDomain === "function" ? loadPeopleDomain(true) : loadRealData());
   toast("Оператор убран из команды");
   renderProject();
 }
@@ -1256,8 +1258,8 @@ async function approveShiftSubmission(id){
     const r=await ShiftApi.approveSubmission(id);
     const d=await r.json().catch(()=>({}));
     if(!r.ok || !d.ok){ toast("Ошибка: "+(d.error||"не удалось утвердить")); return; }
-    await loadShifts();
-    if(S.isAdmin) await loadAdminNotifications();
+    await (typeof loadShiftsDomain === "function" ? loadShiftsDomain(true) : loadShifts());
+    if(S.isAdmin) await (typeof loadNotificationsDomain === "function" ? loadNotificationsDomain(true) : loadAdminNotifications());
     toast("Расписание утверждено ✓");
     renderProject();
   }catch(e){
@@ -1272,8 +1274,8 @@ async function rejectShiftSubmission(id){
     const r=await ShiftApi.rejectSubmission(id);
     const d=await r.json().catch(()=>({}));
     if(!r.ok || !d.ok){ toast("Ошибка: "+(d.error||"не удалось вернуть")); return; }
-    await loadShifts();
-    if(S.isAdmin) await loadAdminNotifications();
+    await (typeof loadShiftsDomain === "function" ? loadShiftsDomain(true) : loadShifts());
+    if(S.isAdmin) await (typeof loadNotificationsDomain === "function" ? loadNotificationsDomain(true) : loadAdminNotifications());
     toast("Расписание возвращено на правку");
     renderProject();
   }catch(e){
@@ -1285,7 +1287,7 @@ function setProjTab(t){
   S.projTab=t;
   renderProject();
   if(t==="shifts"){
-    loadShifts().then(()=>{
+    (typeof loadShiftsDomain === "function" ? loadShiftsDomain(false) : loadShifts()).then(()=>{
       if(S.page==="project" && S.projTab==="shifts") renderProject();
     }).catch(()=>null);
   }

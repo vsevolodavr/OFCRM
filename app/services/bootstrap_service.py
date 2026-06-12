@@ -1,0 +1,59 @@
+"""Aggregated bootstrap payloads for miniapp startup."""
+
+from datetime import datetime, timezone
+
+from app.repositories import notifications_repo
+from app.services.model_service import get_models_payload
+from app.services.operator_service import get_operators_payload
+from app.services.goal_service import get_agency_goal_payload
+from app.services.team_service import teams_overview_payload
+
+
+def _notification_counters(scope, is_admin: bool):
+    if is_admin:
+        row = notifications_repo.count_new_admin_payment_notifications() or {}
+        pending = int(row.get("c") or 0)
+        return {"pending": pending, "require_action": pending}
+    operator_id = getattr(scope, "operator_id", None)
+    if not operator_id:
+        return {"pending": 0, "require_action": 0}
+    row = notifications_repo.count_new_operator_notifications(str(operator_id)) or {}
+    pending = int(row.get("c") or 0)
+    return {"pending": pending, "require_action": pending}
+
+
+def bootstrap_payload(scope):
+    team_payload, team_status = teams_overview_payload(scope)
+    if team_status != 200:
+        return team_payload, team_status
+
+    operators_payload, operators_status = get_operators_payload()
+    models_payload, models_status = get_models_payload()
+    can_edit = bool(getattr(scope, "is_owner", False))
+    agency_payload, agency_status = get_agency_goal_payload(can_edit=can_edit)
+    agency_goal = agency_payload.get("agency_goal") if agency_status == 200 and isinstance(agency_payload, dict) else None
+
+    role = team_payload.get("role") or "operator"
+    is_admin = bool(getattr(scope, "is_admin", False) or role in ("owner", "teamlead"))
+    now = datetime.now(timezone.utc).isoformat()
+
+    return {
+        "ok": True,
+        "role": role,
+        "scope": scope.to_dict() if hasattr(scope, "to_dict") else {},
+        "people": {
+            "operators": operators_payload.get("operators", []) if operators_status == 200 else [],
+            "models": models_payload.get("models", []) if models_status == 200 else [],
+        },
+        "teams": team_payload,
+        "goals": {
+            "agency_goal": agency_goal,
+        },
+        "notifications": _notification_counters(scope, is_admin),
+        "meta": {
+            "bootstrap_version": 1,
+            "server_time": now,
+            "updated_at": now,
+            "versions": {"bootstrap": 1},
+        },
+    }, 200

@@ -4,6 +4,14 @@ import json
 
 from app.repositories import activity_repo
 
+BIG_SALE_EVENT_THRESHOLDS = (
+    (2000, "big_sale_2000_plus"),
+    (1500, "big_sale_1500_plus"),
+    (1000, "big_sale_1000_plus"),
+    (700, "big_sale_700_plus"),
+    (500, "big_sale_500_plus"),
+)
+
 ACHIEVEMENT_EVENT_TYPES = {
     "kpi_goal_hit",
     "kpi_day_3_plus",
@@ -21,6 +29,17 @@ ACHIEVEMENT_EVENT_TYPES = {
     "best_check_prev_month_team",
     "best_check_prev_month_agency",
 }
+
+
+def big_sale_event_type_for_amount(amount) -> str | None:
+    try:
+        value = float(amount or 0)
+    except (TypeError, ValueError):
+        return None
+    for threshold, event_type in BIG_SALE_EVENT_THRESHOLDS:
+        if value >= threshold:
+            return event_type
+    return None
 
 
 def _activity_team_ids(scope, team_id: str | None, scope_type: str):

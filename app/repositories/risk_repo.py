@@ -64,7 +64,8 @@ def operators_goal_progress(team_ids: list[str] | None = None):
             AND tgt.operator_id=o.id
            LEFT JOIN income_entries ie
              ON ie.operator_id=o.id
-            AND ie.occurred_at::date BETWEEN g.date_from AND g.date_to
+            AND ie.occurred_at >= g.date_from
+            AND ie.occurred_at < (g.date_to + INTERVAL '1 day')
            WHERE o.is_active=true
              AND (tm.team_id IS NULL OR t.id IS NOT NULL)
              {team_where}

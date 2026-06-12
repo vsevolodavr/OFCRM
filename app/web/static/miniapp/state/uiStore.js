@@ -16,6 +16,7 @@
     "analyticsCustomFrom",
     "analyticsCustomTo",
     "incomeHistoryOpen",
+    "incomeFormOpen",
     "expensesMonthOffset",
     "analyticsDetailOpen",
     "analyticsDetailMonthOffset",

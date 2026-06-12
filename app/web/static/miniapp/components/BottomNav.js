@@ -19,11 +19,16 @@ function buildNav(){
     if(n.id==="analytics" && !canViewAnalytics()) return false;
     return true;
   });
+  const bootstrapNotifCount = Number(S.__bootstrapNotificationCounters?.require_action || S.__bootstrapNotificationCounters?.pending || 0);
   const adminProfileNotifCount=S.isAdmin
-    ? getAdminProfileNotifications().filter(x=>x.a.requireAction && (x.a.status||"new")==="new").length
+    ? (S.adminPaymentApprovals?.length
+        ? getAdminProfileNotifications().filter(x=>x.a.requireAction && (x.a.status||"new")==="new").length
+        : bootstrapNotifCount)
     : 0;
   const adminShiftNotifCount=S.isAdmin ? getAdminShiftNotifications().filter(x=>x.a.requireAction).length : 0;
-  const opNotifCount=S.isAdmin ? 0 : (S.operatorNotifications||[]).filter(n=>n.status==="new" && !n.seen && n.requireAction).length;
+  const opNotifCount=S.isAdmin ? 0 : ((S.operatorNotifications||[]).length
+    ? (S.operatorNotifications||[]).filter(n=>n.status==="new" && !n.seen && n.requireAction).length
+    : bootstrapNotifCount);
   document.getElementById("bnav").innerHTML=visible.map(n=>{
     const label=(!S.isAdmin && n.opLabel) ? n.opLabel : n.label;
     const icon=(!S.isAdmin && n.opIcon) ? n.opIcon : n.icon;
@@ -40,77 +45,12 @@ function buildNav(){
   }).join("");
 }
 async function goPage(p){
-  if(p!=="income" && S.operatorRequisitesOpen && typeof closeOperatorCryptoRequisites==="function"){
-    closeOperatorCryptoRequisites();
+  if(window.MiniAppPageController){
+    return window.MiniAppPageController.go(p);
   }
-  if(typeof clearSubpageStack==="function") clearSubpageStack();
   S.page=p;
   window.MiniAppUiStore?.bind(S);
-  if(!S.isAdmin && p==="profile"){
-    markOperatorNotificationsSeenOnOpen();
-    buildNav();
-  }
   document.querySelectorAll(".page").forEach(e=>e.classList.remove("active"));
   document.getElementById("page-"+p)?.classList.add("active");
-  document.querySelectorAll(".ni").forEach(e=>e.classList.remove("active"));
-  document.getElementById("ni-"+p)?.classList.add("active");
-  if(p==="dashboard"){
-    if(!isCurrentOwner()){
-      S.page="stats";
-      document.querySelectorAll(".page").forEach(e=>e.classList.remove("active"));
-      document.getElementById("page-stats")?.classList.add("active");
-      document.querySelectorAll(".ni").forEach(e=>e.classList.remove("active"));
-      document.getElementById("ni-stats")?.classList.add("active");
-      renderStats();
-      if(typeof AppBackground !== "undefined") AppBackground.syncPage(S.page);
-      return;
-    }
-    renderOwnerDashboard();
-  }
-  if(p==="stats")     renderStats();
-  if(p==="income")    renderIncome();
-  if(p==="salary"){
-    if(!canManagePayroll()){
-      S.page="stats";
-      renderStats();
-      return;
-    }
-    const hasPayrollCache = (OPERATOR_PAYROLL && OPERATOR_PAYROLL.length) || (MODEL_PAYROLL && MODEL_PAYROLL.length);
-    if(hasPayrollCache){
-      renderSalary();
-      loadPayroll().then(()=>{
-        if(S.page==="salary") renderSalary();
-      }).catch(()=>null);
-    } else {
-      const el=document.getElementById("page-salary");
-      if(el) el.innerHTML = `<div class="salary-page goal-cards-scope"><div class="card"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка зарплат...</div></div></div>`;
-      await loadPayroll();
-      if(S.page==="salary") renderSalary();
-    }
-  }
-  if(p==="project"){
-    renderProject();
-    Promise.all([
-      Promise.resolve(loadRealData?.()).catch(()=>null),
-      Promise.resolve(loadShifts?.()).catch(()=>null),
-      Promise.resolve(loadKpiGoals?.()).catch(()=>null),
-    ]).then(()=>{
-      if(S.page==="project") renderProject();
-    }).catch(()=>null);
-  }
-  if(p==="profile"){
-    renderProfile();
-    const jobs = S.isAdmin
-      ? [Promise.resolve(loadIncomeHistory?.()).catch(()=>null), Promise.resolve(loadAdminNotifications?.()).catch(()=>null)]
-      : [Promise.resolve(loadMyPayroll?.()).catch(()=>null), Promise.resolve(loadOperatorNotifications?.()).catch(()=>null)];
-    Promise.all(jobs).then(()=>{
-      if(S.page==="profile") {
-        renderProfile();
-        buildNav();
-      }
-    }).catch(()=>null);
-  }
-  if(p==="analytics") renderAnalytics();
-  if(p==="wiki")      renderWiki();
-  if(typeof AppBackground !== "undefined") AppBackground.syncPage(S.page);
+  if(p==="stats" && typeof renderStats === "function") renderStats();
 }

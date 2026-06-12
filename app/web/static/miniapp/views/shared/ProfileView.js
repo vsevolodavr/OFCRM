@@ -82,7 +82,7 @@ function renderProfile(){
         const lateBadge=isLateIncome
           ?`<span style="font-size:9px;font-weight:900;color:#fbbf24;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.38);padding:2px 7px;border-radius:999px;text-transform:uppercase">долет</span>`
           :"";
-        const amountColor=isKpi?"var(--blue)":((status==="rejected"||isCancelRequest||a.kind==="cancel")?"var(--red)":(isLateIncome?"#fbbf24":"var(--green)"));
+        const amountColor=isKpi?"var(--num-neutral)":((status==="rejected"||isCancelRequest||a.kind==="cancel")?"var(--red)":(isLateIncome?"var(--gold)":"var(--green)"));
         const cardBg = isSplitReview ? "linear-gradient(180deg,rgba(56,189,248,.16),rgba(56,189,248,.08))" : (isCancelRequest ? "linear-gradient(180deg,rgba(248,113,113,.14),rgba(248,113,113,.07))" : (isLateIncome?"linear-gradient(180deg,rgba(245,158,11,.13),rgba(245,158,11,.06))":(status==='rejected'?'rgba(248,113,113,.06)':status==='approved'?'rgba(74,222,128,.06)':'rgba(255,255,255,.03)')));
         const cardBorder = isSplitReview ? "rgba(56,189,248,.42)" : (isCancelRequest ? "rgba(248,113,113,.45)" : (isLateIncome?"rgba(245,158,11,.42)":(status==='rejected'?'rgba(248,113,113,.2)':status==='approved'?'rgba(74,222,128,.2)':'rgba(255,255,255,.08)')));
         const cardShadow = "";
@@ -441,9 +441,9 @@ function renderAgencyGoalCard(){
       </div>
       <div style="background:rgba(245,158,11,.09);border:1px solid rgba(245,158,11,.22);border-radius:11px;padding:8px 9px">
         <div style="font-size:9px;color:#fbbf24;text-transform:uppercase;font-weight:900;margin-bottom:3px">Цель</div>
-        <div style="font-size:20px;line-height:1;font-weight:950;color:#fbbf24">${fmtA(goal)}</div>
+        <div style="font-size:20px;line-height:1;font-weight:950;color:var(--gold)">${fmtA(goal)}</div>
       </div>
-      <div style="min-width:58px;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.08);border-radius:11px;color:${done?"var(--green)":"#fbbf24"};font-size:18px;font-weight:950">${pctRaw}%</div>
+      <div style="min-width:58px;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.08);border-radius:11px;color:${done?"var(--green)":"var(--gold)"};font-size:18px;font-weight:950">${pctRaw}%</div>
     </div>
     <div style="display:grid;grid-template-columns:repeat(10,1fr);gap:4px;margin-bottom:8px">${segments}</div>
     <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:11px;color:var(--hint)">
@@ -539,7 +539,7 @@ async function showAgencyGoalHistorySheet(){
           <div style="font-size:12px;font-weight:900;color:#fbbf24">${fmtAgencyGoalDate(x.date_from)} - ${fmtAgencyGoalDate(x.date_to)}</div>
           <div style="font-size:10px;color:var(--hint);margin-top:3px">Завершено: ${fmtDT(x.fixed_at)}</div>
         </div>
-        <div style="font-size:13px;font-weight:900;color:${total>=goal?"#fbbf24":"#fbbf24"}">${pct}%</div>
+        <div style="font-size:13px;font-weight:900;color:${total>=goal?"var(--green)":"var(--gold)"}">${pct}%</div>
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:9px">
         <div style="background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:8px">
@@ -548,7 +548,7 @@ async function showAgencyGoalHistorySheet(){
         </div>
         <div style="background:rgba(245,158,11,.08);border:1px solid rgba(245,158,11,.22);border-radius:10px;padding:8px">
           <div style="font-size:9px;color:#fbbf24;font-weight:900;text-transform:uppercase">Цель</div>
-          <div style="font-size:16px;font-weight:900;color:#fbbf24">${fmtA(goal)}</div>
+          <div style="font-size:16px;font-weight:900;color:var(--gold)">${fmtA(goal)}</div>
         </div>
       </div>
     </div>`;
@@ -814,7 +814,7 @@ function _repaintAdminJournalList(){
           </div>
           <div style="font-size:11px;color:var(--text);margin-top:3px">${escapeHtml(detailsLine)}</div>
         </div>
-        ${n.amt?`<div style="font-size:16px;font-weight:900;color:${st.color};white-space:nowrap">${n.kind==="cancel"?"-":"+"}${fmtPay(n.amt)}</div>`:""}
+        ${n.amt?`<div style="font-size:16px;font-weight:900;color:${journalAmountColor(n)};white-space:nowrap">${n.kind==="cancel"?"-":"+"}${fmtPay(n.amt)}</div>`:""}
       </div>
       ${n.body?`<div style="font-size:10px;color:var(--hint);margin-top:3px">${escapeHtml(n.body)}</div>`:""}
       ${extraDetailsHtml}
@@ -1332,7 +1332,7 @@ function _repaintOperatorJournalList(){
           </div>
           <div style="font-size:11px;color:var(--text);margin-top:3px">${escapeHtml(detailsLine)}</div>
         </div>
-        ${n.amt?`<div style="font-size:16px;font-weight:900;color:${st.color};white-space:nowrap">${n.kind==="cancel"?"-":"+"}${fmtPay(n.amt)}</div>`:""}
+        ${n.amt?`<div style="font-size:16px;font-weight:900;color:${journalAmountColor(n)};white-space:nowrap">${n.kind==="cancel"?"-":"+"}${fmtPay(n.amt)}</div>`:""}
       </div>
       ${n.body?`<div style="font-size:10px;color:var(--hint);margin-top:3px">${escapeHtml(n.body)}</div>`:""}
       ${extraDetailsHtml}

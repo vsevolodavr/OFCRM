@@ -1,0 +1,1158 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>Owner Dashboard V2</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700&display=swap');
+
+  :root {
+    --bg: #0A0A0F;
+    --bg2: #111118;
+    --bg3: #16161F;
+    --card: #1A1A26;
+    --card2: #1F1F2E;
+    --border: rgba(255,255,255,0.07);
+    --border2: rgba(255,255,255,0.12);
+    --green: #22C55E;
+    --green-dim: rgba(34,197,94,0.12);
+    --green-glow: rgba(34,197,94,0.25);
+    --red: #EF4444;
+    --red-dim: rgba(239,68,68,0.12);
+    --gold: #F59E0B;
+    --gold-dim: rgba(245,158,11,0.12);
+    --gold-glow: rgba(245,158,11,0.3);
+    --blue: #6366F1;
+    --blue-dim: rgba(99,102,241,0.12);
+    --text: #F1F1F5;
+    --text2: #9999BB;
+    --text3: #55556A;
+    --mono: 'JetBrains Mono', monospace;
+    --sans: 'Inter', sans-serif;
+    --radius: 16px;
+    --radius-sm: 10px;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 14px;
+    line-height: 1.5;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* PHONE FRAME */
+  .phone-wrap {
+    min-height: 100vh;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 24px 16px 100px;
+    background: radial-gradient(ellipse at 50% 0%, rgba(99,102,241,0.08) 0%, transparent 60%);
+  }
+
+  .phone {
+    width: 100%;
+    max-width: 390px;
+    position: relative;
+  }
+
+  /* HEADER */
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 20px 12px;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    background: rgba(10,10,15,0.92);
+    backdrop-filter: blur(20px);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .header-left { display: flex; align-items: center; gap: 10px; }
+
+  .logo-dot {
+    width: 28px; height: 28px;
+    background: linear-gradient(135deg, var(--gold), #E07B1A);
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 14px; font-weight: 800; color: #000;
+    box-shadow: 0 0 16px var(--gold-glow);
+    flex-shrink: 0;
+  }
+
+  .header-title { font-size: 15px; font-weight: 700; color: var(--text); }
+  .header-sub { font-size: 11px; color: var(--text3); font-weight: 400; }
+
+  .header-right { display: flex; align-items: center; gap: 8px; }
+
+  .period-badge {
+    font-size: 11px; font-weight: 600;
+    padding: 4px 10px;
+    background: var(--card);
+    border: 1px solid var(--border2);
+    border-radius: 20px;
+    color: var(--text2);
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .period-badge:hover { border-color: var(--gold); color: var(--gold); }
+
+  .alert-btn {
+    width: 30px; height: 30px;
+    background: var(--red-dim);
+    border: 1px solid rgba(239,68,68,0.3);
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px; cursor: pointer;
+    position: relative;
+    transition: all 0.2s;
+  }
+  .alert-btn:hover { background: rgba(239,68,68,0.2); }
+  .alert-dot {
+    position: absolute; top: -2px; right: -2px;
+    width: 8px; height: 8px;
+    background: var(--red);
+    border-radius: 50%;
+    border: 1.5px solid var(--bg);
+    animation: pulse 2s infinite;
+  }
+  @keyframes pulse { 0%,100%{opacity:1;transform:scale(1)} 50%{opacity:0.7;transform:scale(0.9)} }
+
+  /* SCROLL AREA */
+  .scroll-area { padding: 0 0 20px; }
+
+  /* SECTION LABEL */
+  .section-label {
+    padding: 20px 20px 8px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--text3);
+  }
+
+  /* ── RADAR ────────────────────────────── */
+  .radar-wrap { padding: 0 16px; }
+
+  .radar-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .radar-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 14px 12px;
+    cursor: pointer;
+    transition: all 0.25s;
+    position: relative;
+    overflow: hidden;
+  }
+  .radar-card::before {
+    content: '';
+    position: absolute; top: 0; left: 0; right: 0; height: 2px;
+    background: var(--accent-color, var(--blue));
+    opacity: 0;
+    transition: opacity 0.25s;
+  }
+  .radar-card:hover::before, .radar-card.active::before { opacity: 1; }
+  .radar-card:hover { border-color: var(--border2); transform: translateY(-1px); }
+  .radar-card.active {
+    background: var(--card2);
+    border-color: var(--border2);
+    box-shadow: 0 8px 32px rgba(0,0,0,0.3);
+  }
+
+  .radar-card-icon { font-size: 16px; margin-bottom: 6px; }
+  .radar-card-label { font-size: 10px; font-weight: 600; letter-spacing: 0.08em; color: var(--text3); text-transform: uppercase; margin-bottom: 4px; }
+  .radar-card-value { font-size: 20px; font-weight: 800; font-family: var(--mono); color: var(--text); }
+  .radar-card-sub { font-size: 11px; color: var(--text2); margin-top: 3px; }
+
+  .badge-up { color: var(--green); font-size: 10px; font-weight: 700; }
+  .badge-down { color: var(--red); font-size: 10px; font-weight: 700; }
+
+  /* Radar expand panel */
+  .radar-expand {
+    margin-top: 8px;
+    background: var(--card2);
+    border: 1px solid var(--border2);
+    border-radius: var(--radius);
+    overflow: hidden;
+    max-height: 0;
+    transition: max-height 0.4s ease, opacity 0.3s;
+    opacity: 0;
+  }
+  .radar-expand.open { max-height: 600px; opacity: 1; }
+  .radar-expand-inner { padding: 16px; }
+
+  .chatter-row {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .chatter-row:last-child { border-bottom: none; }
+
+  .chatter-avatar {
+    width: 30px; height: 30px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; font-weight: 700; flex-shrink: 0;
+  }
+  .chatter-name { font-size: 13px; font-weight: 600; color: var(--text); }
+  .chatter-meta { font-size: 11px; color: var(--text2); }
+
+  .chatter-right { margin-left: auto; text-align: right; }
+  .chatter-val { font-family: var(--mono); font-size: 13px; font-weight: 700; }
+  .chatter-pct { font-size: 10px; }
+
+  .mini-bar-wrap { margin-top: 4px; height: 3px; background: var(--bg3); border-radius: 2px; overflow: hidden; }
+  .mini-bar-fill { height: 100%; border-radius: 2px; transition: width 0.6s ease; }
+
+  /* Forecast block */
+  .forecast-block {
+    background: linear-gradient(135deg, rgba(34,197,94,0.08), rgba(99,102,241,0.08));
+    border: 1px solid rgba(34,197,94,0.2);
+    border-radius: var(--radius);
+    padding: 16px;
+    margin-top: 8px;
+  }
+  .forecast-label { font-size: 10px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text3); margin-bottom: 12px; }
+  .forecast-row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+  .forecast-row:last-child { margin-bottom: 0; }
+  .forecast-key { font-size: 12px; color: var(--text2); }
+  .forecast-val { font-family: var(--mono); font-size: 15px; font-weight: 700; color: var(--green); }
+
+  .forecast-need {
+    background: var(--gold-dim);
+    border: 1px solid rgba(245,158,11,0.25);
+    border-radius: var(--radius-sm);
+    padding: 12px 14px;
+    margin-top: 12px;
+  }
+  .forecast-need-title { font-size: 10px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--gold); margin-bottom: 8px; }
+  .forecast-need-row { display: flex; justify-content: space-between; margin-bottom: 5px; font-size: 12px; }
+  .forecast-need-row:last-child { margin-bottom: 0; }
+  .fval { font-family: var(--mono); font-weight: 700; color: var(--gold); }
+
+  /* ── AGENCY HEALTH ──────────────────── */
+  .health-wrap { padding: 0 16px; }
+  .health-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    display: flex; gap: 8px; flex-wrap: wrap;
+  }
+  .health-item {
+    display: flex; align-items: center; gap: 6px;
+    background: var(--bg3);
+    border-radius: 20px;
+    padding: 5px 10px;
+    font-size: 11px; font-weight: 600;
+  }
+  .health-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+
+  /* ── AGENCY SNAPSHOT ────────────────── */
+  .snapshot-wrap { padding: 0 16px; }
+  .snapshot-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+  .snap-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px;
+    position: relative;
+    overflow: hidden;
+    transition: all 0.2s;
+  }
+  .snap-card:hover { border-color: var(--border2); }
+  .snap-card::after {
+    content: '';
+    position: absolute; bottom: 0; left: 0; right: 0; height: 2px;
+    background: var(--snap-color, var(--blue));
+    opacity: 0.5;
+  }
+
+  .snap-label { font-size: 10px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text3); margin-bottom: 6px; }
+  .snap-value { font-family: var(--mono); font-size: 22px; font-weight: 800; color: var(--text); line-height: 1; }
+  .snap-sub { font-size: 11px; margin-top: 6px; }
+  .snap-icon { position: absolute; top: 12px; right: 12px; font-size: 18px; opacity: 0.35; }
+
+  /* ── WATERFALL ──────────────────────── */
+  .waterfall-wrap { padding: 0 16px; }
+  .waterfall-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+
+  .wf-row {
+    display: flex; align-items: center;
+    padding: 13px 16px;
+    border-bottom: 1px solid var(--border);
+    transition: background 0.15s;
+    cursor: pointer;
+    gap: 10px;
+  }
+  .wf-row:last-child { border-bottom: none; }
+  .wf-row:hover { background: rgba(255,255,255,0.03); }
+
+  .wf-arrow { font-size: 12px; color: var(--text3); width: 14px; flex-shrink: 0; }
+  .wf-label { font-size: 13px; font-weight: 500; color: var(--text2); flex: 1; }
+  .wf-bar-wrap { flex: 1; height: 4px; background: var(--bg3); border-radius: 2px; overflow: hidden; }
+  .wf-bar { height: 100%; border-radius: 2px; }
+  .wf-value { font-family: var(--mono); font-size: 13px; font-weight: 700; text-align: right; min-width: 72px; }
+
+  .wf-total {
+    background: linear-gradient(135deg, rgba(34,197,94,0.08), transparent);
+    border-top: 1px solid rgba(34,197,94,0.2) !important;
+  }
+  .wf-total .wf-label { font-weight: 700; color: var(--text); font-size: 14px; }
+  .wf-total .wf-value { font-size: 16px; color: var(--green); }
+
+  .margin-chip {
+    background: var(--green-dim);
+    border: 1px solid rgba(34,197,94,0.25);
+    border-radius: 20px;
+    padding: 3px 9px;
+    font-size: 11px; font-weight: 700;
+    color: var(--green);
+    white-space: nowrap;
+  }
+
+  /* ── MONEY MAP ──────────────────────── */
+  .money-wrap { padding: 0 16px; }
+  .money-total {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius) var(--radius) 0 0;
+    padding: 14px 16px;
+    display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 1px solid var(--border);
+  }
+  .money-total-label { font-size: 11px; color: var(--text3); font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; }
+  .money-total-val { font-family: var(--mono); font-size: 22px; font-weight: 800; color: var(--gold); }
+
+  .wallet-list { background: var(--card); border: 1px solid var(--border); border-top: none; border-radius: 0 0 var(--radius) var(--radius); }
+
+  .wallet-item {
+    border-bottom: 1px solid var(--border);
+    overflow: hidden;
+  }
+  .wallet-item:last-child { border-bottom: none; }
+
+  .wallet-header {
+    display: flex; align-items: center; gap: 10px;
+    padding: 12px 16px;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .wallet-header:hover { background: rgba(255,255,255,0.03); }
+
+  .wallet-icon {
+    width: 32px; height: 32px; border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 15px; flex-shrink: 0;
+  }
+  .wallet-name { font-size: 13px; font-weight: 600; }
+  .wallet-count { font-size: 11px; color: var(--text3); }
+  .wallet-balance { margin-left: auto; font-family: var(--mono); font-size: 14px; font-weight: 700; }
+  .wallet-chevron { font-size: 11px; color: var(--text3); margin-left: 6px; transition: transform 0.25s; }
+  .wallet-item.open .wallet-chevron { transform: rotate(180deg); }
+
+  .wallet-accounts {
+    max-height: 0; overflow: hidden;
+    transition: max-height 0.35s ease;
+    background: rgba(0,0,0,0.2);
+  }
+  .wallet-item.open .wallet-accounts { max-height: 400px; }
+
+  .account-row {
+    display: flex; align-items: center;
+    padding: 9px 16px 9px 56px;
+    border-bottom: 1px solid var(--border);
+    gap: 8px;
+  }
+  .account-row:last-child { border-bottom: none; }
+  .account-name { font-size: 12px; color: var(--text2); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .account-balance { font-family: var(--mono); font-size: 12px; font-weight: 600; }
+
+  .status-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+
+  .acc-bar-wrap { flex: 1; max-width: 60px; height: 3px; background: var(--bg3); border-radius: 2px; overflow: hidden; }
+  .acc-bar { height: 100%; border-radius: 2px; }
+
+  /* ── OWNER ALERTS ───────────────────── */
+  .alerts-wrap { padding: 0 16px; }
+
+  .alert-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+
+  .alert-item {
+    display: flex; align-items: flex-start; gap: 10px;
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .alert-item:last-child { border-bottom: none; }
+  .alert-item:hover { background: rgba(255,255,255,0.02); }
+
+  .alert-icon {
+    width: 28px; height: 28px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 13px; flex-shrink: 0; margin-top: 1px;
+  }
+
+  .alert-text { flex: 1; }
+  .alert-title { font-size: 13px; font-weight: 600; color: var(--text); line-height: 1.3; }
+  .alert-desc { font-size: 11px; color: var(--text2); margin-top: 2px; }
+  .alert-time { font-size: 10px; color: var(--text3); margin-left: auto; white-space: nowrap; padding-top: 2px; }
+
+  .alert-critical .alert-icon { background: var(--red-dim); }
+  .alert-warn .alert-icon { background: var(--gold-dim); }
+  .alert-info .alert-icon { background: var(--blue-dim); }
+
+  /* ── TOP / BOTTOM ───────────────────── */
+  .topbot-wrap { padding: 0 16px; }
+  .topbot-tabs { display: flex; gap: 6px; margin-bottom: 8px; }
+
+  .tb-tab {
+    padding: 6px 14px;
+    border-radius: 20px;
+    font-size: 11px; font-weight: 700;
+    cursor: pointer; transition: all 0.2s;
+    border: 1px solid var(--border);
+    color: var(--text3);
+    background: transparent;
+  }
+  .tb-tab.active { background: var(--card); border-color: var(--border2); color: var(--text); }
+
+  .tb-panel { display: none; }
+  .tb-panel.active { display: block; }
+
+  .tb-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+
+  .tb-row {
+    display: flex; align-items: center; gap: 10px;
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .tb-row:last-child { border-bottom: none; }
+
+  .tb-rank {
+    width: 22px; height: 22px; border-radius: 7px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 800; flex-shrink: 0;
+    background: var(--bg3);
+    color: var(--text3);
+  }
+  .tb-rank.gold-rank { background: var(--gold-dim); color: var(--gold); }
+  .tb-rank.silver-rank { background: rgba(156,163,175,0.12); color: #9CA3AF; }
+  .tb-rank.bronze-rank { background: rgba(180,120,60,0.15); color: #CD7F32; }
+  .tb-rank.bad-rank { background: var(--red-dim); color: var(--red); }
+
+  .tb-name { font-size: 13px; font-weight: 600; flex: 1; }
+  .tb-right { text-align: right; }
+  .tb-val { font-family: var(--mono); font-size: 13px; font-weight: 700; }
+  .tb-margin { font-size: 10px; font-weight: 600; margin-top: 1px; }
+
+  /* ── FORECAST BOTTOM ────────────────── */
+  .forecast-wrap { padding: 0 16px; }
+  .fc-card {
+    background: linear-gradient(135deg, rgba(34,197,94,0.05) 0%, rgba(99,102,241,0.05) 100%);
+    border: 1px solid rgba(34,197,94,0.18);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+
+  .fc-header {
+    padding: 14px 16px 10px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .fc-header-label { font-size: 10px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text3); }
+  .fc-header-badge {
+    font-size: 10px; font-weight: 700; padding: 3px 9px;
+    background: var(--green-dim); border-radius: 20px; color: var(--green);
+  }
+
+  .fc-row {
+    display: flex; align-items: baseline; justify-content: space-between;
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .fc-row:last-child { border-bottom: none; }
+  .fc-key { font-size: 12px; color: var(--text2); }
+  .fc-val { font-family: var(--mono); font-size: 16px; font-weight: 800; color: var(--green); }
+
+  .fc-divider {
+    background: rgba(245,158,11,0.06);
+    border-top: 1px solid rgba(245,158,11,0.18);
+    padding: 12px 16px;
+  }
+  .fc-div-label { font-size: 10px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--gold); margin-bottom: 10px; }
+  .fc-div-row { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 6px; }
+  .fc-div-row:last-child { margin-bottom: 0; }
+  .fc-div-val { font-family: var(--mono); font-weight: 700; color: var(--gold); }
+
+  /* ── BOTTOM NAV ─────────────────────── */
+  .bottom-nav {
+    position: fixed; bottom: 0; left: 50%;
+    transform: translateX(-50%);
+    width: 100%; max-width: 390px;
+    background: rgba(17,17,24,0.95);
+    backdrop-filter: blur(20px);
+    border-top: 1px solid var(--border);
+    display: flex;
+    padding: 8px 0 14px;
+    z-index: 200;
+  }
+
+  .nav-item {
+    flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px;
+    padding: 4px 0; cursor: pointer; transition: all 0.2s;
+    color: var(--text3);
+  }
+  .nav-item.active { color: var(--gold); }
+  .nav-item:hover { color: var(--text2); }
+
+  .nav-icon { font-size: 18px; line-height: 1; }
+  .nav-label { font-size: 9px; font-weight: 600; letter-spacing: 0.05em; }
+  .nav-active-dot {
+    width: 4px; height: 4px; border-radius: 50%;
+    background: var(--gold);
+    position: absolute; bottom: 6px;
+  }
+
+  /* Utilities */
+  .green { color: var(--green); }
+  .red { color: var(--red); }
+  .gold { color: var(--gold); }
+  .dim { color: var(--text2); }
+  .mono { font-family: var(--mono); }
+
+  .spacer { height: 8px; }
+
+  /* Scroll snap feel */
+  .scroll-area { scroll-behavior: smooth; }
+
+  /* Animations */
+  @keyframes slideDown { from { opacity:0; transform:translateY(-8px); } to { opacity:1; transform:translateY(0); } }
+  .animate-in { animation: slideDown 0.3s ease; }
+
+  /* Number counter animation */
+  .counting { opacity: 0.7; }
+</style>
+</head>
+<body>
+
+<div class="phone-wrap">
+<div class="phone">
+
+  <!-- HEADER -->
+  <div class="header">
+    <div class="header-left">
+      <div class="logo-dot">M</div>
+      <div>
+        <div class="header-title">Owner Dashboard</div>
+        <div class="header-sub">Июнь 2026</div>
+      </div>
+    </div>
+    <div class="header-right">
+      <div class="period-badge">Июнь ▾</div>
+      <div class="alert-btn" onclick="scrollToAlerts()">
+        🔔
+        <div class="alert-dot"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="scroll-area">
+
+    <!-- ── AGENCY HEALTH ── -->
+    <div class="section-label">Agency Health</div>
+    <div class="health-wrap">
+      <div class="health-card">
+        <div class="health-item">
+          <div class="health-dot" style="background:var(--green)"></div>
+          <span>Доход</span>
+        </div>
+        <div class="health-item">
+          <div class="health-dot" style="background:var(--green)"></div>
+          <span>Ликвидность</span>
+        </div>
+        <div class="health-item">
+          <div class="health-dot" style="background:var(--gold)"></div>
+          <span>План 87%</span>
+        </div>
+        <div class="health-item">
+          <div class="health-dot" style="background:var(--red)"></div>
+          <span>Diana ↓</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── RADAR ── -->
+    <div class="section-label">Radar</div>
+    <div class="radar-wrap">
+      <div class="radar-grid">
+
+        <div class="radar-card" style="--accent-color: var(--blue)" onclick="toggleRadar('today')">
+          <div class="radar-card-icon">📅</div>
+          <div class="radar-card-label">Сегодня</div>
+          <div class="radar-card-value">$3 420</div>
+          <div class="radar-card-sub"><span class="badge-up">↑ +12%</span> vs вчера</div>
+        </div>
+
+        <div class="radar-card" style="--accent-color: var(--text3)" onclick="toggleRadar('yesterday')">
+          <div class="radar-card-icon">📆</div>
+          <div class="radar-card-label">Вчера</div>
+          <div class="radar-card-value">$3 051</div>
+          <div class="radar-card-sub"><span class="badge-down">↓ −3%</span> vs позавчера</div>
+        </div>
+
+        <div class="radar-card" style="--accent-color: var(--gold)" onclick="toggleRadar('pace')">
+          <div class="radar-card-icon">⚡</div>
+          <div class="radar-card-label">Темп</div>
+          <div class="radar-card-value gold">87%</div>
+          <div class="radar-card-sub">плана месяца</div>
+        </div>
+
+        <div class="radar-card" style="--accent-color: var(--green)" onclick="toggleRadar('forecast')">
+          <div class="radar-card-icon">🎯</div>
+          <div class="radar-card-label">Прогноз</div>
+          <div class="radar-card-value green">$78.2K</div>
+          <div class="radar-card-sub">из $90K цели</div>
+        </div>
+
+      </div>
+
+      <!-- Expand panels -->
+      <div class="radar-expand" id="radar-today">
+        <div class="radar-expand-inner">
+          <div style="font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:var(--text3);margin-bottom:12px">Чатеры сегодня</div>
+          <div class="chatter-row">
+            <div class="chatter-avatar" style="background:rgba(34,197,94,0.15);color:var(--green)">АМ</div>
+            <div>
+              <div class="chatter-name">Alex M.</div>
+              <div class="chatter-meta">OnlyFans · Binance</div>
+            </div>
+            <div class="chatter-right">
+              <div class="chatter-val green">$890</div>
+              <div class="chatter-pct badge-up">↑ 118%</div>
+              <div class="mini-bar-wrap"><div class="mini-bar-fill" style="width:95%;background:var(--green)"></div></div>
+            </div>
+          </div>
+          <div class="chatter-row">
+            <div class="chatter-avatar" style="background:rgba(99,102,241,0.15);color:var(--blue)">МК</div>
+            <div>
+              <div class="chatter-name">Maria K.</div>
+              <div class="chatter-meta">OnlyFans · PayPal</div>
+            </div>
+            <div class="chatter-right">
+              <div class="chatter-val" style="color:var(--blue)">$741</div>
+              <div class="chatter-pct" style="color:var(--blue)">↑ 98%</div>
+              <div class="mini-bar-wrap"><div class="mini-bar-fill" style="width:78%;background:var(--blue)"></div></div>
+            </div>
+          </div>
+          <div class="chatter-row">
+            <div class="chatter-avatar" style="background:rgba(245,158,11,0.15);color:var(--gold)">ВС</div>
+            <div>
+              <div class="chatter-name">Влад С.</div>
+              <div class="chatter-meta">Fansly · USDT</div>
+            </div>
+            <div class="chatter-right">
+              <div class="chatter-val gold">$612</div>
+              <div class="chatter-pct badge-down">↓ 74%</div>
+              <div class="mini-bar-wrap"><div class="mini-bar-fill" style="width:61%;background:var(--gold)"></div></div>
+            </div>
+          </div>
+          <div class="chatter-row">
+            <div class="chatter-avatar" style="background:var(--red-dim);color:var(--red)">ДП</div>
+            <div>
+              <div class="chatter-name">Дима П.</div>
+              <div class="chatter-meta">OnlyFans · PayPal</div>
+            </div>
+            <div class="chatter-right">
+              <div class="chatter-val red">$398</div>
+              <div class="chatter-pct badge-down">↓ 48%</div>
+              <div class="mini-bar-wrap"><div class="mini-bar-fill" style="width:40%;background:var(--red)"></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="radar-expand" id="radar-yesterday">
+        <div class="radar-expand-inner">
+          <div style="font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:var(--text3);margin-bottom:12px">Чатеры вчера</div>
+          <div class="chatter-row">
+            <div class="chatter-avatar" style="background:rgba(34,197,94,0.15);color:var(--green)">АМ</div>
+            <div><div class="chatter-name">Alex M.</div><div class="chatter-meta">OnlyFans</div></div>
+            <div class="chatter-right"><div class="chatter-val green">$795</div><div class="mini-bar-wrap"><div class="mini-bar-fill" style="width:83%;background:var(--green)"></div></div></div>
+          </div>
+          <div class="chatter-row">
+            <div class="chatter-avatar" style="background:rgba(99,102,241,0.15);color:var(--blue)">МК</div>
+            <div><div class="chatter-name">Maria K.</div><div class="chatter-meta">OnlyFans</div></div>
+            <div class="chatter-right"><div class="chatter-val" style="color:var(--blue)">$756</div><div class="mini-bar-wrap"><div class="mini-bar-fill" style="width:79%;background:var(--blue)"></div></div></div>
+          </div>
+          <div class="chatter-row">
+            <div class="chatter-avatar" style="background:rgba(245,158,11,0.15);color:var(--gold)">ВС</div>
+            <div><div class="chatter-name">Влад С.</div><div class="chatter-meta">Fansly</div></div>
+            <div class="chatter-right"><div class="chatter-val gold">$830</div><div class="mini-bar-wrap"><div class="mini-bar-fill" style="width:87%;background:var(--gold)"></div></div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="radar-expand" id="radar-pace">
+        <div class="radar-expand-inner">
+          <div style="font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:var(--green);margin-bottom:10px">🏃 Обгоняют план</div>
+          <div class="chatter-row">
+            <div class="chatter-avatar" style="background:rgba(34,197,94,0.15);color:var(--green)">АМ</div>
+            <div><div class="chatter-name">Alex M.</div><div class="chatter-meta">Цель $22 000</div></div>
+            <div class="chatter-right"><div class="chatter-val green">$19 800</div><div class="chatter-pct badge-up">118%</div></div>
+          </div>
+          <div style="font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:var(--gold);margin:12px 0 10px">⚡ Идут в темп</div>
+          <div class="chatter-row">
+            <div class="chatter-avatar" style="background:rgba(99,102,241,0.15);color:var(--blue)">МК</div>
+            <div><div class="chatter-name">Maria K.</div><div class="chatter-meta">Цель $20 000</div></div>
+            <div class="chatter-right"><div class="chatter-val" style="color:var(--blue)">$18 200</div><div class="chatter-pct" style="color:var(--blue)">91%</div></div>
+          </div>
+          <div style="font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:var(--red);margin:12px 0 10px">⚠️ Отстают</div>
+          <div class="chatter-row">
+            <div class="chatter-avatar" style="background:var(--red-dim);color:var(--red)">ВС</div>
+            <div><div class="chatter-name">Влад С.</div><div class="chatter-meta">Цель $18 000</div></div>
+            <div class="chatter-right"><div class="chatter-val red">$13 320</div><div class="chatter-pct badge-down">74%  −$4 680</div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="radar-expand" id="radar-forecast">
+        <div class="radar-expand-inner">
+          <div class="forecast-block">
+            <div class="forecast-label">Если ничего не менять</div>
+            <div class="forecast-row"><span class="forecast-key">Доход месяца</span><span class="forecast-val">$78 200</span></div>
+            <div class="forecast-row"><span class="forecast-key">Чистая прибыль</span><span class="forecast-val">$31 400</span></div>
+            <div class="forecast-row"><span class="forecast-key">Выполнение плана</span><span class="forecast-val">87%</span></div>
+            <div class="forecast-need">
+              <div class="forecast-need-title">Чтобы выполнить план</div>
+              <div class="forecast-need-row"><span class="dim">Ещё нужно</span><span class="fval">$11 800</span></div>
+              <div class="forecast-need-row"><span class="dim">Дней осталось</span><span class="fval">18</span></div>
+              <div class="forecast-need-row"><span class="dim">Нужно в день</span><span class="fval">$655</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div><!-- /radar-wrap -->
+
+    <!-- ── AGENCY SNAPSHOT ── -->
+    <div class="section-label">Финансовый снимок</div>
+    <div class="snapshot-wrap">
+      <div class="snapshot-grid">
+        <div class="snap-card" style="--snap-color: var(--green)">
+          <div class="snap-icon">💰</div>
+          <div class="snap-label">Выручка</div>
+          <div class="snap-value">$54K</div>
+          <div class="snap-sub"><span class="badge-up">↑ +14%</span> <span class="dim">vs май</span></div>
+        </div>
+        <div class="snap-card" style="--snap-color: var(--blue)">
+          <div class="snap-icon">📈</div>
+          <div class="snap-label">Чистая прибыль</div>
+          <div class="snap-value green">$21.8K</div>
+          <div class="snap-sub"><span class="margin-chip">40.4%</span></div>
+        </div>
+        <div class="snap-card" style="--snap-color: var(--gold)">
+          <div class="snap-icon">🏦</div>
+          <div class="snap-label">Ликвидность</div>
+          <div class="snap-value gold">$38.4K</div>
+          <div class="snap-sub"><span class="dim">все кошельки</span></div>
+        </div>
+        <div class="snap-card" style="--snap-color: var(--gold)">
+          <div class="snap-icon">🎯</div>
+          <div class="snap-label">Выполнение</div>
+          <div class="snap-value">87%</div>
+          <div class="snap-sub"><span class="dim">из $90 000</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── PROFIT WATERFALL ── -->
+    <div class="section-label">Profit Waterfall</div>
+    <div class="waterfall-wrap">
+      <div class="waterfall-card">
+        <div class="wf-row">
+          <div class="wf-arrow">▶</div>
+          <div class="wf-label">Выручка</div>
+          <div class="wf-bar-wrap"><div class="wf-bar" style="width:100%;background:var(--green)"></div></div>
+          <div class="wf-value green">$54 000</div>
+        </div>
+        <div class="wf-row">
+          <div class="wf-arrow">↓</div>
+          <div class="wf-label">Зарплаты</div>
+          <div class="wf-bar-wrap"><div class="wf-bar" style="width:48%;background:var(--red)"></div></div>
+          <div class="wf-value red">−$18 500</div>
+        </div>
+        <div class="wf-row">
+          <div class="wf-arrow">↓</div>
+          <div class="wf-label">Расходы</div>
+          <div class="wf-bar-wrap"><div class="wf-bar" style="width:22%;background:var(--red)"></div></div>
+          <div class="wf-value red">−$13 700</div>
+        </div>
+        <div class="wf-row wf-total">
+          <div class="wf-arrow">★</div>
+          <div class="wf-label">Чистая прибыль</div>
+          <div class="wf-bar-wrap"><div class="wf-bar" style="width:40%;background:var(--green)"></div></div>
+          <div class="wf-value">$21 800 <span class="margin-chip">40%</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── MONEY MAP ── -->
+    <div class="section-label">Money Map</div>
+    <div class="money-wrap">
+      <div class="money-total">
+        <div>
+          <div class="money-total-label">Всего в системе</div>
+        </div>
+        <div class="money-total-val">$38 420</div>
+      </div>
+      <div class="wallet-list">
+
+        <div class="wallet-item" id="wallet-binance">
+          <div class="wallet-header" onclick="toggleWallet('binance')">
+            <div class="wallet-icon" style="background:rgba(243,186,47,0.12)">🟡</div>
+            <div>
+              <div class="wallet-name">Binance / USDT</div>
+              <div class="wallet-count">2 кошелька</div>
+            </div>
+            <div class="wallet-balance gold">$14 200</div>
+            <div class="wallet-chevron">▼</div>
+          </div>
+          <div class="wallet-accounts">
+            <div class="account-row">
+              <div class="status-dot" style="background:var(--green)"></div>
+              <div class="account-name">Main Wallet</div>
+              <div class="acc-bar-wrap"><div class="acc-bar" style="width:80%;background:var(--gold)"></div></div>
+              <div class="account-balance gold">$11 400</div>
+            </div>
+            <div class="account-row">
+              <div class="status-dot" style="background:var(--green)"></div>
+              <div class="account-name">Reserve</div>
+              <div class="acc-bar-wrap"><div class="acc-bar" style="width:20%;background:var(--gold)"></div></div>
+              <div class="account-balance gold">$2 800</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="wallet-item" id="wallet-paypal">
+          <div class="wallet-header" onclick="toggleWallet('paypal')">
+            <div class="wallet-icon" style="background:rgba(0,112,240,0.1)">🔵</div>
+            <div>
+              <div class="wallet-name">PayPal</div>
+              <div class="wallet-count">4 аккаунта</div>
+            </div>
+            <div class="wallet-balance" style="color:#4A9EFF">$9 620</div>
+            <div class="wallet-chevron">▼</div>
+          </div>
+          <div class="wallet-accounts">
+            <div class="account-row">
+              <div class="status-dot" style="background:var(--green)"></div>
+              <div class="account-name">filinavaleriia7</div>
+              <div class="acc-bar-wrap"><div class="acc-bar" style="width:70%;background:#4A9EFF"></div></div>
+              <div class="account-balance" style="color:#4A9EFF">$3 200</div>
+            </div>
+            <div class="account-row">
+              <div class="status-dot" style="background:var(--green)"></div>
+              <div class="account-name">glushak506</div>
+              <div class="acc-bar-wrap"><div class="acc-bar" style="width:45%;background:#4A9EFF"></div></div>
+              <div class="account-balance" style="color:#4A9EFF">$2 780</div>
+            </div>
+            <div class="account-row">
+              <div class="status-dot" style="background:var(--gold)"></div>
+              <div class="account-name">hottiebird69</div>
+              <div class="acc-bar-wrap"><div class="acc-bar" style="width:35%;background:#4A9EFF"></div></div>
+              <div class="account-balance" style="color:#4A9EFF">$2 140</div>
+            </div>
+            <div class="account-row">
+              <div class="status-dot" style="background:var(--red)"></div>
+              <div class="account-name">anastasia.shulyak</div>
+              <div class="acc-bar-wrap"><div class="acc-bar" style="width:10%;background:var(--red)"></div></div>
+              <div class="account-balance red">$1 500</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="wallet-item" id="wallet-paxum">
+          <div class="wallet-header" onclick="toggleWallet('paxum')">
+            <div class="wallet-icon" style="background:rgba(34,197,94,0.1)">🟢</div>
+            <div>
+              <div class="wallet-name">Paxum</div>
+              <div class="wallet-count">1 аккаунт</div>
+            </div>
+            <div class="wallet-balance green">$4 100</div>
+            <div class="wallet-chevron">▼</div>
+          </div>
+          <div class="wallet-accounts">
+            <div class="account-row">
+              <div class="status-dot" style="background:var(--green)"></div>
+              <div class="account-name">agency@paxum.com</div>
+              <div class="acc-bar-wrap"><div class="acc-bar" style="width:90%;background:var(--green)"></div></div>
+              <div class="account-balance green">$4 100</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="wallet-item" id="wallet-of">
+          <div class="wallet-header" onclick="toggleWallet('of')">
+            <div class="wallet-icon" style="background:rgba(0,174,239,0.1)">💎</div>
+            <div>
+              <div class="wallet-name">OnlyFans балансы</div>
+              <div class="wallet-count">7 моделей</div>
+            </div>
+            <div class="wallet-balance" style="color:#00AEFF">$10 500</div>
+            <div class="wallet-chevron">▼</div>
+          </div>
+          <div class="wallet-accounts">
+            <div class="account-row"><div class="status-dot" style="background:var(--green)"></div><div class="account-name">Alex Ginger</div><div class="acc-bar-wrap"><div class="acc-bar" style="width:85%;background:#00AEFF"></div></div><div class="account-balance" style="color:#00AEFF">$2 900</div></div>
+            <div class="account-row"><div class="status-dot" style="background:var(--green)"></div><div class="account-name">Sandra Fox</div><div class="acc-bar-wrap"><div class="acc-bar" style="width:70%;background:#00AEFF"></div></div><div class="account-balance" style="color:#00AEFF">$2 400</div></div>
+            <div class="account-row"><div class="status-dot" style="background:var(--green)"></div><div class="account-name">IZA NOIR</div><div class="acc-bar-wrap"><div class="acc-bar" style="width:50%;background:#00AEFF"></div></div><div class="account-balance" style="color:#00AEFF">$1 800</div></div>
+            <div class="account-row"><div class="status-dot" style="background:var(--gold)"></div><div class="account-name">Diana</div><div class="acc-bar-wrap"><div class="acc-bar" style="width:30%;background:var(--red)"></div></div><div class="account-balance red">$900</div></div>
+            <div class="account-row"><div class="status-dot" style="background:var(--green)"></div><div class="account-name">Lily Cutie</div><div class="acc-bar-wrap"><div class="acc-bar" style="width:55%;background:#00AEFF"></div></div><div class="account-balance" style="color:#00AEFF">$1 200</div></div>
+            <div class="account-row"><div class="status-dot" style="background:var(--green)"></div><div class="account-name">Lena Belle</div><div class="acc-bar-wrap"><div class="acc-bar" style="width:25%;background:#00AEFF"></div></div><div class="account-balance" style="color:#00AEFF">$800</div></div>
+            <div class="account-row"><div class="status-dot" style="background:var(--green)"></div><div class="account-name">Dear Alex</div><div class="acc-bar-wrap"><div class="acc-bar" style="width:15%;background:#00AEFF"></div></div><div class="account-balance" style="color:#00AEFF">$500</div></div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- ── OWNER ALERTS ── -->
+    <div class="section-label" id="alerts-anchor">Owner Alerts</div>
+    <div class="alerts-wrap">
+      <div class="alert-card">
+        <div class="alert-item alert-critical">
+          <div class="alert-icon">🔴</div>
+          <div class="alert-text">
+            <div class="alert-title">Diana — маржа упала до 12%</div>
+            <div class="alert-desc">Порог: 20%. Нужно пересмотреть расходы модели</div>
+          </div>
+          <div class="alert-time">сейчас</div>
+        </div>
+        <div class="alert-item alert-warn">
+          <div class="alert-icon">🟡</div>
+          <div class="alert-text">
+            <div class="alert-title">Влад С. отстаёт на 26%</div>
+            <div class="alert-desc">$13 320 из $18 000 цели. Осталось 18 дней</div>
+          </div>
+          <div class="alert-time">1ч назад</div>
+        </div>
+        <div class="alert-item alert-warn">
+          <div class="alert-icon">🟡</div>
+          <div class="alert-text">
+            <div class="alert-title">PayPal №2 не выводился 6 дней</div>
+            <div class="alert-desc">Баланс $1 500. Рекомендуется вывод</div>
+          </div>
+          <div class="alert-time">6д назад</div>
+        </div>
+        <div class="alert-item alert-info">
+          <div class="alert-icon">🔵</div>
+          <div class="alert-text">
+            <div class="alert-title">Прогноз ниже цели месяца</div>
+            <div class="alert-desc">$78 200 из $90 000. Дефицит $11 800</div>
+          </div>
+          <div class="alert-time">сегодня</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── TOP / BOTTOM ── -->
+    <div class="section-label">Top / Bottom</div>
+    <div class="topbot-wrap">
+      <div class="topbot-tabs">
+        <div class="tb-tab active" onclick="switchTab(this,'models')">Модели</div>
+        <div class="tb-tab" onclick="switchTab(this,'chatters')">Чатеры</div>
+      </div>
+
+      <div class="tb-panel active" id="tab-models">
+        <div class="tb-card">
+          <div style="padding:8px 14px 4px;font-size:10px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:var(--green)">Топ</div>
+          <div class="tb-row">
+            <div class="tb-rank gold-rank">1</div>
+            <div class="tb-name">Alex Ginger</div>
+            <div class="tb-right"><div class="tb-val green">$14 200</div><div class="tb-margin green">Маржа 52%</div></div>
+          </div>
+          <div class="tb-row">
+            <div class="tb-rank silver-rank">2</div>
+            <div class="tb-name">Sandra Fox</div>
+            <div class="tb-right"><div class="tb-val green">$12 800</div><div class="tb-margin green">Маржа 47%</div></div>
+          </div>
+          <div class="tb-row">
+            <div class="tb-rank bronze-rank">3</div>
+            <div class="tb-name">IZA NOIR</div>
+            <div class="tb-right"><div class="tb-val green">$9 400</div><div class="tb-margin green">Маржа 44%</div></div>
+          </div>
+          <div style="padding:8px 14px 4px;font-size:10px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:var(--red);border-top:1px solid var(--border)">Аутсайдеры</div>
+          <div class="tb-row">
+            <div class="tb-rank bad-rank">↓</div>
+            <div class="tb-name">Diana</div>
+            <div class="tb-right"><div class="tb-val red">$3 100</div><div class="tb-margin red">Маржа 12%</div></div>
+          </div>
+          <div class="tb-row">
+            <div class="tb-rank bad-rank">↓</div>
+            <div class="tb-name">Lena Belle</div>
+            <div class="tb-right"><div class="tb-val red">$4 200</div><div class="tb-margin red">Маржа 21%</div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tb-panel" id="tab-chatters">
+        <div class="tb-card">
+          <div style="padding:8px 14px 4px;font-size:10px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:var(--green)">Топ чатеры</div>
+          <div class="tb-row">
+            <div class="tb-rank gold-rank">1</div>
+            <div class="tb-name">Alex M.</div>
+            <div class="tb-right"><div class="tb-val green">$19 800</div><div class="tb-margin badge-up">↑ 118%</div></div>
+          </div>
+          <div class="tb-row">
+            <div class="tb-rank silver-rank">2</div>
+            <div class="tb-name">Maria K.</div>
+            <div class="tb-right"><div class="tb-val" style="color:var(--blue)">$18 200</div><div class="tb-margin" style="color:var(--blue)">91%</div></div>
+          </div>
+          <div style="padding:8px 14px 4px;font-size:10px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:var(--red);border-top:1px solid var(--border)">Отстают</div>
+          <div class="tb-row">
+            <div class="tb-rank bad-rank">↓</div>
+            <div class="tb-name">Влад С.</div>
+            <div class="tb-right"><div class="tb-val red">$13 320</div><div class="tb-margin badge-down">↓ 74%</div></div>
+          </div>
+          <div class="tb-row">
+            <div class="tb-rank bad-rank">↓</div>
+            <div class="tb-name">Дима П.</div>
+            <div class="tb-right"><div class="tb-val red">$9 600</div><div class="tb-margin badge-down">↓ 53%</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── FORECAST BOTTOM ── -->
+    <div class="section-label">Прогноз месяца</div>
+    <div class="forecast-wrap">
+      <div class="fc-card">
+        <div class="fc-header">
+          <div class="fc-header-label">Если ничего не менять</div>
+          <div class="fc-header-badge">87% плана</div>
+        </div>
+        <div class="fc-row"><span class="fc-key">Доход</span><span class="fc-val">$78 200</span></div>
+        <div class="fc-row"><span class="fc-key">Прибыль</span><span class="fc-val">$31 400</span></div>
+        <div class="fc-row" style="border-bottom:none"><span class="fc-key">Выполнение</span><span class="fc-val">87%</span></div>
+        <div class="fc-divider">
+          <div class="fc-div-label">Чтобы выполнить план</div>
+          <div class="fc-div-row"><span class="dim">Ещё нужно</span><span class="fc-div-val">$11 800</span></div>
+          <div class="fc-div-row"><span class="dim">Дней осталось</span><span class="fc-div-val">18</span></div>
+          <div class="fc-div-row"><span class="dim">Нужно в день</span><span class="fc-div-val">$655</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="spacer" style="height:40px"></div>
+
+  </div><!-- /scroll-area -->
+
+  <!-- BOTTOM NAV -->
+  <div class="bottom-nav">
+    <div class="nav-item active">
+      <div class="nav-icon">📊</div>
+      <div class="nav-label">Dashboard</div>
+    </div>
+    <div class="nav-item">
+      <div class="nav-icon">👥</div>
+      <div class="nav-label">Команды</div>
+    </div>
+    <div class="nav-item">
+      <div class="nav-icon">💸</div>
+      <div class="nav-label">Зарплата</div>
+    </div>
+    <div class="nav-item">
+      <div class="nav-icon">📉</div>
+      <div class="nav-label">Аналитика</div>
+    </div>
+    <div class="nav-item">
+      <div class="nav-icon">👤</div>
+      <div class="nav-label">Профиль</div>
+    </div>
+  </div>
+
+</div><!-- /phone -->
+</div><!-- /phone-wrap -->
+
+<script>
+  // Radar toggle
+  let activeRadar = null;
+  function toggleRadar(id) {
+    const panel = document.getElementById('radar-' + id);
+    const cards = document.querySelectorAll('.radar-card');
+
+    if (activeRadar === id) {
+      panel.classList.remove('open');
+      cards.forEach(c => c.classList.remove('active'));
+      activeRadar = null;
+    } else {
+      document.querySelectorAll('.radar-expand').forEach(p => p.classList.remove('open'));
+      cards.forEach(c => c.classList.remove('active'));
+
+      panel.classList.add('open');
+      const idx = ['today','yesterday','pace','forecast'].indexOf(id);
+      if (idx >= 0) cards[idx].classList.add('active');
+      activeRadar = id;
+    }
+  }
+
+  // Wallet toggle
+  function toggleWallet(id) {
+    const item = document.getElementById('wallet-' + id);
+    item.classList.toggle('open');
+  }
+
+  // Top/Bottom tabs
+  function switchTab(el, tabId) {
+    document.querySelectorAll('.tb-tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.tb-panel').forEach(p => p.classList.remove('active'));
+    el.classList.add('active');
+    document.getElementById('tab-' + tabId).classList.add('active');
+  }
+
+  // Scroll to alerts
+  function scrollToAlerts() {
+    document.getElementById('alerts-anchor').scrollIntoView({ behavior: 'smooth' });
+  }
+
+  // Nav items
+  document.querySelectorAll('.nav-item').forEach(item => {
+    item.addEventListener('click', function() {
+      document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+      this.classList.add('active');
+    });
+  });
+</script>
+
+</body>
+</html>

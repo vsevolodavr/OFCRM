@@ -17,6 +17,10 @@ BOT_TOKEN    = os.getenv("BOT_TOKEN", "")
 SUPER_ADMINS = _parse_ids(os.getenv("SUPER_ADMIN_IDS", ""))
 
 # ── База данных ───────────────────────────────────────────────────────────────
+DATABASE_URL = os.getenv("DATABASE_URL", "")
+PG_POOL_MIN = int(os.getenv("PG_POOL_MIN", "1") or 1)
+PG_POOL_MAX = int(os.getenv("PG_POOL_MAX", "10") or 10)
+
 # ── Веб ───────────────────────────────────────────────────────────────────────
 WEB_HOST   = os.getenv("WEB_HOST", "0.0.0.0")
 WEB_PORT   = int(os.getenv("WEB_PORT", "5000"))

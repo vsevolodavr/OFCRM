@@ -1,11 +1,14 @@
 """Shift-related SQL queries."""
 
+from app.db.date_range import inclusive_date_range_bounds, occurred_at_range_clause
 from app.db.pg import pg_exec, pg_fetch, pg_one
 
 
 def get_team_goal_operator_rows(date_from: str, date_to: str, now_d: str):
+    start_ts, end_ts = inclusive_date_range_bounds(date_from, date_to)
+    income_clause = occurred_at_range_clause("occurred_at")
     return pg_fetch(
-        """SELECT o.id AS operator_id,
+        f"""SELECT o.id AS operator_id,
                   COALESCE(o.display_name, u.display_name, 'Оператор') AS operator_name,
                   u.telegram_id AS telegram_id,
                   COALESCE(t.target_amount,0) AS target_amount,
@@ -22,7 +25,7 @@ def get_team_goal_operator_rows(date_from: str, date_to: str, now_d: str):
              SELECT operator_id, COALESCE(SUM(amount),0) AS total
              FROM income_entries
              WHERE status='approved'
-               AND occurred_at::date BETWEEN %s::date AND %s::date
+               AND {income_clause}
              GROUP BY operator_id
            ) ie ON ie.operator_id=o.id
            LEFT JOIN (
@@ -65,8 +68,8 @@ def get_team_goal_operator_rows(date_from: str, date_to: str, now_d: str):
            WHERE o.is_active=true
            ORDER BY total DESC, operator_name ASC""",
         (
-            date_from,
-            date_to,
+            start_ts,
+            end_ts,
             date_from,
             date_to,
             now_d,
@@ -185,7 +188,8 @@ def list_shift_assignments(date_from: str, date_to: str, operator_id: str | None
 
 
 def list_worked_shift_dates(date_from: str, date_to: str, operator_id: str | None = None):
-    params = [date_from, date_to]
+    start_ts, end_ts = inclusive_date_range_bounds(date_from, date_to)
+    params = [start_ts, end_ts]
     op_filter = ""
     if operator_id:
         op_filter = "AND ss.operator_id=%s"
@@ -193,7 +197,8 @@ def list_worked_shift_dates(date_from: str, date_to: str, operator_id: str | Non
     return pg_fetch(
         f"""SELECT DISTINCT ss.operator_id, ss.started_at::date AS shift_date
            FROM shift_sessions ss
-           WHERE ss.started_at::date BETWEEN %s::date AND %s::date
+           WHERE ss.started_at >= %s
+             AND ss.started_at < %s
              {op_filter}""",
         tuple(params),
     )

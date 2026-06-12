@@ -2,16 +2,29 @@
 // UTILS
 // ═══════════════════════════════════════════════════════════════
 function fmtA(n){ return "$"+Math.round(n).toLocaleString("ru"); }
-const MONEY_COLOR_GOAL = "#fbbf24";
-const MONEY_COLOR_EARNED = "var(--green)";
+const NUM_COLOR_GREEN = "var(--green)";
+const NUM_COLOR_RED = "var(--red)";
+const NUM_COLOR_GOLD = "var(--gold)";
+const NUM_COLOR_NEUTRAL = "var(--num-neutral)";
+const MONEY_COLOR_GOAL = NUM_COLOR_GOLD;
+const MONEY_COLOR_EARNED = NUM_COLOR_GREEN;
 function goalAmountReached(earned, goal){
   return Number(goal || 0) > 0 && Number(earned || 0) >= Number(goal || 0);
 }
 function moneyColorGoal(earned, goal){
-  return MONEY_COLOR_GOAL;
+  return goalAmountReached(earned, goal) ? NUM_COLOR_GREEN : NUM_COLOR_GOLD;
 }
 function moneyColorEarned(earned, goal){
-  return goalAmountReached(earned, goal) ? MONEY_COLOR_GOAL : MONEY_COLOR_EARNED;
+  return NUM_COLOR_GREEN;
+}
+function journalAmountColor(n){
+  if(!n) return NUM_COLOR_GREEN;
+  if(n.kind==="cancel") return NUM_COLOR_RED;
+  if(n.isLateIncome) return NUM_COLOR_GOLD;
+  if(n.typeId==="alt") return NUM_COLOR_GOLD;
+  if(n.kind==="split") return NUM_COLOR_NEUTRAL;
+  if(n.typeId==="kpi" || n.kind==="kpi_info") return NUM_COLOR_NEUTRAL;
+  return NUM_COLOR_GREEN;
 }
 function fmtMoneyByRole(amount, role, earned, goal){
   const color = role === "goal" ? moneyColorGoal(earned, goal) : moneyColorEarned(earned, goal);
@@ -32,8 +45,8 @@ function teamGoalRemainingLabel(done, goal){
   if(earned >= target){
     const over = Math.max(0, earned - target);
     return over > 0
-      ? `<span style="color:${MONEY_COLOR_GOAL}">+${fmtA(over)}</span>`
-      : `<span style="color:${MONEY_COLOR_GOAL}">Выполнено</span>`;
+      ? `<span style="color:${NUM_COLOR_GREEN}">+${fmtA(over)}</span>`
+      : `<span style="color:${NUM_COLOR_GREEN}">Выполнено</span>`;
   }
   return `Осталось ${fmtA(left)}`;
 }
@@ -83,6 +96,19 @@ function ava(name,color,size=28){
   const c=color||"#2563eb";
   const l=(name||"?").replace("@","")[0].toUpperCase();
   return `<span class="ava" style="width:${size}px;height:${size}px;background:${c};font-size:${Math.round(size*0.38)}px">${l}</span>`;
+}
+function operatorNameOnly(ref){
+  if(ref == null) return "Оператор";
+  if(typeof ref === "object"){
+    const uname = String(ref.username || (ref.tg_contact || "").replace(/^@/, "")).trim();
+    let name = String(ref.name || ref.display_name || ref.operator_name || ref.entity_name || "").trim();
+    name = name.replace(/\s+@[A-Za-z][A-Za-z0-9_]{4,31}\s*$/,"").trim();
+    if(name.startsWith("@")) name = name.slice(1);
+    if(!name || (uname && name.toLowerCase() === uname.toLowerCase())) return uname || "Оператор";
+    return name;
+  }
+  const cleaned = String(ref).trim().replace(/\s+@[A-Za-z][A-Za-z0-9_]{4,31}\s*$/,"").trim();
+  return cleaned || "Оператор";
 }
 function lookupOpsPerson(ref){
   if(!ref || typeof OPS === "undefined" || !Array.isArray(OPS)) return null;
@@ -677,6 +703,7 @@ function buildPersistableState(){
       opStatsCustomCalMonth: S.opStatsCustomCalMonth,
       opStatsCustomSurface: S.opStatsCustomSurface,
       incomeHistoryOpen: S.incomeHistoryOpen,
+      incomeFormOpen: S.incomeFormOpen,
       lateIncomeMode: S.lateIncomeMode,
       expensesMonthOffset: S.expensesMonthOffset,
       analyticsDetailOpen: S.analyticsDetailOpen,
@@ -742,6 +769,7 @@ function applyLoadedState(data){
   if(typeof ui.opStatsCustomCalMonth==="number") S.opStatsCustomCalMonth = ui.opStatsCustomCalMonth;
   if(typeof ui.opStatsCustomSurface==="string") S.opStatsCustomSurface = ui.opStatsCustomSurface;
   if(typeof ui.incomeHistoryOpen==="boolean") S.incomeHistoryOpen = ui.incomeHistoryOpen;
+  if(typeof ui.incomeFormOpen==="boolean") S.incomeFormOpen = ui.incomeFormOpen;
   if(typeof ui.lateIncomeMode==="boolean") S.lateIncomeMode = ui.lateIncomeMode;
   if(typeof ui.expensesMonthOffset==="number") S.expensesMonthOffset = ui.expensesMonthOffset;
   if(typeof ui.analyticsDetailOpen==="boolean") S.analyticsDetailOpen = ui.analyticsDetailOpen;
@@ -754,50 +782,247 @@ function applyLoadedState(data){
   recalcAllData();
 }
 
-async function loadStateFromBackend(){
-  await loadRealData();
-  await Promise.all([
-    Promise.resolve(loadAgencyGoal()).catch(()=>null),
-    Promise.resolve(loadTeamGoal()).catch(()=>null),
-  ]);
+function _queryClient(){
+  return window.MiniAppQueryClient || null;
+}
 
-  const initialLoads = [
-    Promise.resolve(loadTeamGoalProgress()).catch(()=>null),
-    Promise.resolve(loadTeamDashboard(true)).catch(()=>null),
-    Promise.resolve(loadKpiGoals()).catch(()=>null),
-    Promise.resolve(loadPaymentRequisites(S.isAdmin)).catch(()=>null),
-    Promise.resolve(loadIncomeHistory()).catch(()=>null),
-  ];
-  if(typeof loadKpiSubtypes === "function"){
-    initialLoads.push(Promise.resolve(loadKpiSubtypes(S.isAdmin)).catch(()=>null));
+function _domainTtl(name){
+  const spec = window.MiniAppDomainRegistry && window.MiniAppDomainRegistry.get(name);
+  return spec ? spec.ttlMs : 15000;
+}
+
+function applyBootstrapPayload(payload){
+  if(!payload || !payload.ok) return false;
+  if(payload.people){
+    if(Array.isArray(payload.people.operators)){
+      const mapped = payload.people.operators.map(apiOpToUi);
+      OPS.length = 0; DB_OPS.length = 0;
+      mapped.forEach(o => { OPS.push(o); DB_OPS.push(o); });
+    }
+    if(Array.isArray(payload.people.models)){
+      replaceModelsFromApi(payload.people.models);
+    }
+    window.MiniAppStore?.bindDomains?.({ people: payload.people });
+    window.MiniAppQueryClient?.setQueryData?.("people", payload.people);
   }
-  await Promise.all(initialLoads);
+  if(payload.teams){
+    S.teamDashboard = payload.teams;
+    S.teamDashboardLoaded = true;
+    window.MiniAppStore?.bindDomains?.({ teams: payload.teams });
+    window.MiniAppQueryClient?.setQueryData?.("teams", payload.teams);
+  }
+  if(payload.goals && payload.goals.agency_goal){
+    const g = payload.goals.agency_goal;
+    AGENCY_GOAL = Object.assign(AGENCY_GOAL || {}, g);
+    AGENCY_GOAL_CAN_EDIT = !!g.can_edit;
+    window.MiniAppStore?.bindDomains?.({ goals: payload.goals });
+  }
+  if(payload.notifications){
+    S.__bootstrapNotificationCounters = payload.notifications;
+    window.MiniAppStore?.bindDomains?.({ notifications: payload.notifications });
+  }
+  window.MiniAppStore?.bindDomains?.({ bootstrap: payload });
+  window.MiniAppQueryClient?.setQueryData?.("bootstrap", payload);
+  recalcAllData();
+  recalcTeamStats();
+  return true;
+}
 
+async function loadPeopleDomain(force=false){
+  const qc = _queryClient();
+  if(!force && S.__criticalBootstrapPromise && !window.MiniAppQueryClient?.isFresh?.("people", _domainTtl("people"))){
+    await S.__criticalBootstrapPromise.catch(()=>null);
+    if(window.MiniAppQueryClient?.isFresh?.("people", _domainTtl("people"))) return window.MiniAppQueryClient.getData("people");
+  }
+  if(!qc) return loadRealData();
+  return qc.loadQuery("people", () => loadRealData(), { force, ttlMs: _domainTtl("people") });
+}
+
+async function loadTeamsDomain(force=false){
+  const qc = _queryClient();
+  if(!force && S.__criticalBootstrapPromise && !window.MiniAppQueryClient?.isFresh?.("teams", _domainTtl("teams"))){
+    await S.__criticalBootstrapPromise.catch(()=>null);
+    if(window.MiniAppQueryClient?.isFresh?.("teams", _domainTtl("teams"))) return window.MiniAppQueryClient.getData("teams");
+  }
+  const loader = async () => {
+    const data = await loadTeamDashboard(!!force);
+    window.MiniAppStore?.bindDomains?.({ teams: data || S.teamDashboard || null });
+    return data || S.teamDashboard || null;
+  };
+  if(!qc) return loader();
+  return qc.loadQuery("teams", loader, { force, ttlMs: _domainTtl("teams") });
+}
+
+async function loadIncomeHistoryDomain(force=false){
+  const qc = _queryClient();
+  if(!qc) return loadIncomeHistory();
+  return qc.loadQuery("income", () => loadIncomeHistory(), { force, ttlMs: _domainTtl("income") });
+}
+
+async function loadIncomeSummaryDomain(force=false){
+  const qc = _queryClient();
+  const loader = async () => {
+    const r = await IncomeApi.summary();
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok) throw new Error(d.error || "income_summary_failed");
+    applyIncomeSummaryPayload(d);
+    return d;
+  };
+  if(!qc) return loader();
+  return qc.loadQuery("incomeSummary", loader, { force, ttlMs: _domainTtl("incomeSummary") });
+}
+
+async function loadAnalyticsSummaryDomain(force=false){
+  const qc = _queryClient();
+  const loader = async () => {
+    const r = await IncomeApi.analyticsSummary();
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok) throw new Error(d.error || "analytics_summary_failed");
+    applyIncomeSummaryPayload(d);
+    return d;
+  };
+  if(!qc) return loader();
+  return qc.loadQuery("analyticsSummary", loader, { force, ttlMs: _domainTtl("analyticsSummary") });
+}
+
+async function loadPayrollSummaryDomain(force=false){
+  const qc = _queryClient();
+  const loader = async () => {
+    const r = await PayrollApi.summary();
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok) throw new Error(d.error || "payroll_summary_failed");
+    applyPayrollSummaryPayload(d);
+    return d;
+  };
+  if(!qc) return loader();
+  return qc.loadQuery("payrollSummary", loader, { force, ttlMs: _domainTtl("payrollSummary") });
+}
+
+async function loadProfileSummaryDomain(force=false){
+  const qc = _queryClient();
+  const loader = async () => {
+    const r = await window.MiniAppApi.request(`/api/miniapp/profile/summary?_ts=${Date.now()}`, { cache: "no-store" });
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok) throw new Error(d.error || "profile_summary_failed");
+    applyProfileSummaryPayload(d);
+    return d;
+  };
+  if(!qc) return loader();
+  return qc.loadQuery("profileSummary", loader, { force, ttlMs: _domainTtl("profileSummary") });
+}
+
+async function loadNotificationsDomain(force=false){
+  const qc = _queryClient();
+  const loader = async () => {
+    if(S.isAdmin) await loadAdminNotifications();
+    else await loadOperatorNotifications();
+    return {
+      admin: S.adminPaymentApprovals || [],
+      operator: S.operatorNotifications || [],
+    };
+  };
+  if(!qc) return loader();
+  return qc.loadQuery("notifications", loader, { force, ttlMs: _domainTtl("notifications") });
+}
+
+async function loadShiftsDomain(force=false){
+  const qc = _queryClient();
+  const loader = async () => {
+    await loadShifts();
+    if(!S.isAdmin) await loadShiftSession();
+    return {
+      submissions: SHIFT_SUBMISSIONS || [],
+      shiftStart: S.shiftStart || null,
+    };
+  };
+  if(!qc) return loader();
+  return qc.loadQuery("shifts", loader, { force, ttlMs: _domainTtl("shifts") });
+}
+
+async function loadGoalsDomain(force=false){
+  const qc = _queryClient();
+  const loader = async () => {
+    await Promise.all([
+      Promise.resolve(loadAgencyGoal()).catch(()=>null),
+      Promise.resolve(loadTeamGoal()).catch(()=>null),
+      Promise.resolve(loadTeamGoalProgress()).catch(()=>null),
+    ]);
+    return {
+      agency: AGENCY_GOAL || null,
+      teamGoal: TEAM_GOAL || 0,
+    };
+  };
+  if(!qc) return loader();
+  return qc.loadQuery("goals", loader, { force, ttlMs: _domainTtl("goals") });
+}
+
+async function loadPayrollDomain(force=false){
+  const qc = _queryClient();
+  const loader = async () => {
+    if(typeof loadPayroll === "function") await loadPayroll();
+    return {
+      operator: OPERATOR_PAYROLL || [],
+      model: MODEL_PAYROLL || [],
+    };
+  };
+  if(!qc) return loader();
+  return qc.loadQuery("payroll", loader, { force, ttlMs: _domainTtl("payroll") });
+}
+
+async function loadCriticalBootstrap(){
+  if(S.__criticalBootstrapPromise) return S.__criticalBootstrapPromise;
+  S.__criticalBootstrapPromise = (async ()=>{
+  if(typeof BootstrapApi !== "undefined"){
+    try{
+      const data = await BootstrapApi.load();
+      if(applyBootstrapPayload(data)){
+        return;
+      }
+    }catch(e){
+      console.warn("bootstrap endpoint failed, fallback to legacy loaders", e);
+    }
+  }
+  await loadPeopleDomain(true);
   await Promise.all([
-    Promise.resolve(loadShifts()).catch(()=>null),
-    Promise.resolve(loadShiftSession()).catch(()=>null),
+    Promise.resolve(loadTeamsDomain(true)).catch(()=>null),
+    Promise.resolve(loadGoalsDomain(true)).catch(()=>null),
   ]);
   recalcTeamStats();
+  })().finally(()=>{
+    S.__criticalBootstrapPromise = null;
+  });
+  return S.__criticalBootstrapPromise;
+}
 
-  const secondaryLoads = [];
-  if(S.isAdmin) secondaryLoads.push(Promise.resolve(loadExpenses()).catch(()=>null));
-  if(!S.isAdmin) secondaryLoads.push(Promise.resolve(loadMyPayroll()).catch(()=>null));
-  if(S.isAdmin) secondaryLoads.push(Promise.resolve(loadAdminNotifications()).catch(()=>null));
-  else secondaryLoads.push(Promise.resolve(loadOperatorNotifications()).catch(()=>null));
-  S.__initialSecondaryLoads = Promise.all(secondaryLoads).then(()=>{
-    if(typeof __BOOTSTRAP_DONE !== "undefined" && __BOOTSTRAP_DONE && typeof buildNav === "function"){
-      buildNav();
+function hydrateNonCriticalDomains(){
+  const jobs = [
+    Promise.resolve(loadKpiGoals()).catch(()=>null),
+    Promise.resolve(loadPaymentRequisites(S.isAdmin)).catch(()=>null),
+    Promise.resolve(loadIncomeSummaryDomain()).catch(()=>null),
+    Promise.resolve(loadProfileSummaryDomain()).catch(()=>null),
+    Promise.resolve(loadNotificationsDomain(true)).catch(()=>null),
+  ];
+  if(typeof loadKpiSubtypes === "function"){
+    jobs.push(Promise.resolve(loadKpiSubtypes(S.isAdmin)).catch(()=>null));
+  }
+  if(S.isAdmin) jobs.push(Promise.resolve(loadExpenses()).catch(()=>null));
+  if(!S.isAdmin) jobs.push(Promise.resolve(loadMyPayroll()).catch(()=>null));
+  if(S.isAdmin && canManagePayroll()){
+    jobs.push(Promise.resolve(loadPayrollSummaryDomain()).catch(()=>null));
+    jobs.push(Promise.resolve(loadAnalyticsSummaryDomain()).catch(()=>null));
+  }
+  S.__initialSecondaryLoads = Promise.all(jobs).then(()=>{
+    if(__BOOTSTRAP_DONE && typeof buildNav === "function") buildNav();
+    if(S.page && window.MiniAppPageController && window.MiniAppPageController.isCurrent(S.page, window.MiniAppPageController.version())){
+      window.MiniAppPageController.renderCached(S.page);
     }
   }).catch(()=>null);
-  if(S.isAdmin && canManagePayroll()){
-    setTimeout(()=>{
-      if(typeof loadPayroll === "function"){
-        loadPayroll().then(()=>{
-          if(S.page==="salary" && typeof renderSalary === "function") renderSalary();
-        }).catch(()=>null);
-      }
-    }, 2500);
-  }
+  return S.__initialSecondaryLoads;
+}
+
+async function loadStateFromBackend(){
+  await loadCriticalBootstrap();
+  hydrateNonCriticalDomains();
 }
 
 function toIncomeTypeLabel(t){
@@ -807,6 +1032,170 @@ function toIncomeTypeLabel(t){
   if(t==="kpi") return "KPI";
   if(t==="alt") return "Crypto";
   return t || "OnlyFans";
+}
+
+function mapIncomeEntryFromApi(e){
+  const op = OPS.find(o=>String(o._uuid)===String(e.operator_id));
+  const created = e.created_at ? new Date(e.created_at) : null;
+  const time = created && !isNaN(created.getTime())
+    ? created.toLocaleTimeString("ru-RU", {hour:"2-digit", minute:"2-digit"})
+    : "сейчас";
+  const meta = e.meta_json || {};
+  const splitMeta = meta.split || null;
+  const proof = meta.proof || {};
+  const metaLabel = meta.note || (meta.requisite?.title || meta.requisite?.network || "") || (proof.screen_token ? "есть скрин" : "");
+  const entryTypeId = splitMeta ? "split" : (e.entry_type || "");
+  return {
+    _uuid: e.id,
+    operatorId: e.operator_id || "",
+    operatorName: op?.name || e.operator_name || "",
+    model: e.model_name || "—",
+    type: toIncomeTypeLabel(entryTypeId),
+    typeId: entryTypeId,
+    rawTypeId: e.entry_type || "",
+    splitWithName: splitMeta?.with_operator_name || "",
+    splitTotalAmount: splitMeta?.total_amount != null ? Number(splitMeta.total_amount) : null,
+    subtype: e.entry_subtype || "",
+    subtypeId: e.entry_subtype || "",
+    subtypeIcon: "",
+    amt: parseFloat(e.amount || 0),
+    metaLabel,
+    note: meta.note || "",
+    meta,
+    screenToken: proof.screen_token || "",
+    time,
+    createdAt: e.created_at || "",
+    updatedAt: e.updated_at || "",
+    approvedAt: e.approved_at || "",
+    occurredAt: e.occurred_at || e.created_at || "",
+    dayIndex: created && !isNaN(created.getTime()) ? created.getDate()-1 : (DAY_OF_MONTH-1),
+    tg: op?.tg || S.meTg || 0,
+    status: e.status || "new",
+  };
+}
+
+function applyIncomeSummaryPayload(payload, opts={}){
+  if(!payload || !payload.ok) return false;
+  const entries = Array.isArray(payload.entries) ? payload.entries.map(mapIncomeEntryFromApi) : [];
+  const keepExisting = opts.keepExisting && Array.isArray(INCOME_HISTORY) && INCOME_HISTORY.length > entries.length;
+  if(!keepExisting){
+    INCOME_HISTORY.length = 0;
+    entries.forEach(row=>INCOME_HISTORY.push(row));
+  }
+  S.incomeSummary = payload.totals || {};
+  if(S.isAdmin) rebuildAdminRealtimeFromIncome();
+  recalcAllData();
+  recalcTeamStats();
+  return true;
+}
+
+function applyPayrollSummaryPayload(payload){
+  if(!payload || !payload.ok) return false;
+  if(Array.isArray(payload.operators)){
+    OPERATOR_PAYROLL = payload.operators || [];
+    OPERATOR_PAYROLL.forEach(p=>{
+      const op=OPS.find(o=>String(o._uuid)===String(p.operator_id));
+      if(!op) return;
+      const visible = Number(p.base_amount ?? p.total_amount ?? 0);
+      op.salary = visible;
+      op.bonus = 0;
+      op.owed = visible;
+      op.payrollRevenue = Number(p.revenue_amount || 0);
+      op.payrollGoal = Number(p.goal_amount || 0);
+      op.payrollGoalReached = !!p.goal_reached;
+      op.payrollPeriodLabel = p.period_label || "";
+      op.pendingPayoutsTotal = Number(p.pending_payouts_total || 0);
+      op.pendingPayoutsCount = Number(p.pending_payouts_count || 0);
+    });
+  }
+  if(Array.isArray(payload.models)){
+    MODEL_PAYROLL = payload.models || [];
+  }
+  if(payload.payroll){
+    MY_PAYROLL = payload.payroll || null;
+    MY_PAYOUTS = payload.payouts || [];
+    const op=getCurrentOperator();
+    if(op && MY_PAYROLL){
+      const visible = Number(MY_PAYROLL.operator_visible_amount ?? MY_PAYROLL.display_amount ?? MY_PAYROLL.base_amount ?? MY_PAYROLL.total_amount ?? 0);
+      op.salary = visible;
+      op.owed = visible;
+      op.payrollRevenue = Number(MY_PAYROLL.revenue_amount || 0);
+      op.payrollGoal = Number(MY_PAYROLL.goal_amount || 0);
+      op.payrollGoalReached = !!MY_PAYROLL.goal_reached;
+    }
+  }
+  S.payrollSummary = payload.totals || {};
+  return true;
+}
+
+function applyProfileSummaryPayload(payload){
+  if(!payload || !payload.ok) return false;
+  if(S.isAdmin && payload.notifications){
+    const d = payload.notifications || {};
+    const notifRows = d.notifications || [];
+    const adminCanApprove = d.can_approve !== false;
+    S.adminCanApprove = adminCanApprove;
+    S.adminCanDeleteIncome = d.can_delete_income === true;
+    S.adminPaymentApprovals = notifRows.map(n=>{
+      const row = mapAdminNotificationRow(n);
+      row.requireAction = (n.payload_json || {}).require_action !== false && adminCanApprove;
+      row.canApprove = adminCanApprove;
+      return row;
+    });
+    if(Array.isArray(payload.realtime)){
+      S.adminRealtimeStream = payload.realtime.map(mapIncomeEntryFromApi).map(h=>({
+        id: String(h._uuid || ""),
+        time: h.approvedAt || h.updatedAt || h.createdAt || h.occurredAt || "",
+        operator: h.operatorName || "Оператор",
+        subtype: h.subtype || h.type || "Событие",
+        amount: Number(h.amt || 0),
+        isNegative: false,
+        typeId: h.typeId || "",
+      }));
+    }
+  }
+  if(!S.isAdmin){
+    if(payload.notifications && Array.isArray(payload.notifications.notifications)){
+      const seenById = new Map((S.operatorNotifications||[]).map(n=>[String(n._uuid), !!n.seen]));
+      S.operatorNotifications = payload.notifications.notifications.map(n=>{
+        const p = n.payload_json || {};
+        const kind = p.kind || "";
+        const isShift = kind.startsWith("shift_") || n.related_entity_type === "shift_submission";
+        return {
+          _uuid: n.id,
+          title: n.title || "Уведомление",
+          body: n.body || "",
+          status: n.status || "new",
+          seen: seenById.get(String(n.id)) || false,
+          createdAt: n.created_at || "",
+          resolvedAt: n.resolved_at || "",
+          kind,
+          isShift,
+          requireAction: !!p.require_action,
+          model: p.model || "",
+          amount: parseFloat(p.amount || 0),
+          type: toIncomeTypeLabel(p.type || ""),
+          subtype: p.subtype || "",
+          comment: p.comment || "",
+          note: p.note || "",
+          screenToken: p.screen_token || "",
+          requestedAt: p.requested_at || "",
+          decisionAt: p.decision_at || "",
+          operatorTgId: p.operator_tg_id || 0,
+          shiftDates: Array.isArray(p.dates) ? p.dates : [],
+          shiftPeriodStart: p.period_start || "",
+          shiftPeriodEnd: p.period_end || "",
+        };
+      });
+    }
+    if(payload.payroll && payload.payroll.ok) applyPayrollSummaryPayload(payload.payroll);
+    if(payload.shift){
+      S.shiftStart = payload.shift.session?.started_at ? new Date(payload.shift.session.started_at).getTime() : null;
+      S.shiftClosePending = payload.shift.pending_close || null;
+    }
+  }
+  buildNav();
+  return true;
 }
 function toIncomeStatusLabel(s){
   if(s==="pending_admin") return "на подтверждении";
@@ -1180,43 +1569,7 @@ async function loadIncomeHistory(){
     if(!d.ok) return;
     INCOME_HISTORY.length = 0;
     (d.entries || []).forEach(e=>{
-      const op = OPS.find(o=>String(o._uuid)===String(e.operator_id));
-      const created = e.created_at ? new Date(e.created_at) : null;
-      const time = created && !isNaN(created.getTime())
-        ? created.toLocaleTimeString("ru-RU", {hour:"2-digit", minute:"2-digit"})
-        : "сейчас";
-      const meta = e.meta_json || {};
-      const splitMeta = meta.split || null;
-      const proof = meta.proof || {};
-      const metaLabel = meta.note || (meta.requisite?.title || meta.requisite?.network || "") || (proof.screen_token ? "есть скрин" : "");
-      const entryTypeId = splitMeta ? "split" : (e.entry_type || "");
-      INCOME_HISTORY.push({
-        _uuid: e.id,
-        operatorId: e.operator_id || "",
-        operatorName: op?.name || e.operator_name || "",
-        model: e.model_name || "—",
-        type: toIncomeTypeLabel(entryTypeId),
-        typeId: entryTypeId,
-        rawTypeId: e.entry_type || "",
-        splitWithName: splitMeta?.with_operator_name || "",
-        splitTotalAmount: splitMeta?.total_amount != null ? Number(splitMeta.total_amount) : null,
-        subtype: e.entry_subtype || "",
-        subtypeId: e.entry_subtype || "",
-        subtypeIcon: "",
-        amt: parseFloat(e.amount || 0),
-        metaLabel,
-        note: meta.note || "",
-        meta,
-        screenToken: proof.screen_token || "",
-        time,
-        createdAt: e.created_at || "",
-        updatedAt: e.updated_at || "",
-        approvedAt: e.approved_at || "",
-        occurredAt: e.occurred_at || e.created_at || "",
-        dayIndex: created && !isNaN(created.getTime()) ? created.getDate()-1 : (DAY_OF_MONTH-1),
-        tg: op?.tg || S.meTg || 0,
-        status: e.status || "new",
-      });
+      INCOME_HISTORY.push(mapIncomeEntryFromApi(e));
     });
     if(S.isAdmin){
       rebuildAdminRealtimeFromIncome();
