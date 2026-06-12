@@ -123,6 +123,7 @@ def create_split_income_entries(
         payload = {
             "kind": "split_income_review",
             "entry_id": primary_id,
+            "operator_id": str(primary_operator_id),
             "entry_ids": [primary_id, partner_id_entry],
             "amount": float(total_amount),
             "half_amount": half,

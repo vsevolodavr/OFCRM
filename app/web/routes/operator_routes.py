@@ -30,6 +30,7 @@ def register_operator_routes(bp):
             fetch_telegram_user_profile_fn=fetch_telegram_user_profile,
             clean_name_fn=clean_name,
             clean_username_fn=clean_username,
+            actor_user_id=g.user_id,
         )
         return jsonify_safe(payload, status)
 

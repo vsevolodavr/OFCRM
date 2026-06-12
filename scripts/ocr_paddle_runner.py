@@ -8,7 +8,7 @@ from paddleocr import PaddleOCR
 from PIL import Image
 
 
-MONEY_RE = re.compile(r"[$S]?\s*([0-9]{1,5}(?:[.,:][0-9]{2})?)(?![0-9]|[.,:][0-9])")
+MONEY_RE = re.compile(r"[$S]?\s*([0-9]{1,5}(?:[.,:][0-9]{2})?)(?![0-9]|[.,:][0-9])", re.IGNORECASE)
 # Keep full width. Narrow crops were clipping the NET cents on real OF screenshots.
 # Downstream header/column logic is enough to ignore non-money text.
 OF_MONEY_COLUMNS_WIDTH_RATIO = 1.0
@@ -32,7 +32,8 @@ def parse_money_candidates(text: str):
     for match in MONEY_RE.finditer(str(text)):
         raw = match.group(0).replace(" ", "")
         raw_value = match.group(1)
-        has_marker = "$" in raw or raw.startswith("S")
+        raw_upper = raw.upper()
+        has_marker = "$" in raw or raw_upper.startswith("S")
         if not has_marker:
             continue
         value_text = raw_value.replace(",", ".").replace(":", ".")
@@ -42,12 +43,16 @@ def parse_money_candidates(text: str):
             continue
         if value <= 0 or value > 100000:
             continue
-        candidates = [amount(value)]
+        candidates = []
         digits_only = re.sub(r"\D", "", raw_value)
-        if "." not in raw_value and "," not in raw_value and ":" not in raw_value and len(digits_only) >= 3:
+        has_decimal = "." in raw_value or "," in raw_value or ":" in raw_value
+        if not has_decimal and len(digits_only) >= 3:
             shifted = amount(int(digits_only) / 100.0)
-            if shifted > 0 and shifted not in candidates:
+            if shifted > 0:
                 candidates.append(shifted)
+        direct = amount(value)
+        if direct > 0 and direct not in candidates:
+            candidates.append(direct)
         out.append(candidates)
     return out
 
@@ -89,8 +94,10 @@ def choose_net(amount_candidates, fee_candidates, net_candidates):
                 continue
             return expected
 
-    # 3. Только NET без validation (когда AMOUNT/FEE заголовков нет, а NET есть)
-    if nets and not amounts and not fees:
+    # 3. Last-resort NET fallback. Real OF screenshots can have AMOUNT/FEE OCR damage
+    # while the NET column is still readable; the caller only passes NET candidates from
+    # the detected/synthesized third money column.
+    if nets:
         return amount(nets[0])
 
     return None
@@ -179,11 +186,45 @@ def extract_by_columns(words):
     return found or extract_by_row_triplets(words)
 
 
+
+
+def extract_inline_amount_triplets(words):
+    """Mobile OF screenshots often merge AMOUNT/FEE/NET into one OCR text blob."""
+    found = []
+    for w in words:
+        groups = parse_money_candidates(w["text"])
+        if len(groups) < 2:
+            continue
+        amounts = [g[0] for g in groups if g]
+        if len(amounts) < 2:
+            continue
+        value = choose_net(
+            amounts[0:1],
+            amounts[1:2] if len(amounts) >= 2 else [],
+            amounts[2:3] if len(amounts) >= 3 else [],
+        )
+        if value is not None:
+            found.append(value)
+    return found
 def extract_by_row_triplets(words):
+    inline = extract_inline_amount_triplets(words)
+    if inline:
+        return inline
     tokens = []
     for w in words:
         candidates_list = parse_money_candidates(w["text"])
         if not candidates_list:
+            continue
+        if len(candidates_list) >= 2:
+            step = max(w["width"] / len(candidates_list), 1)
+            for i, cands in enumerate(candidates_list):
+                tokens.append({
+                    "cx": w["left"] + step * (i + 0.5),
+                    "cy": w["top"] + w["height"] / 2,
+                    "h": w["height"],
+                    "candidates": cands,
+                    "text": w["text"],
+                })
             continue
         tokens.append({
             "cx": w["left"] + w["width"] / 2,
@@ -195,10 +236,18 @@ def extract_by_row_triplets(words):
     found = []
     for row in group_rows(tokens):
         money = [item["candidates"] for item in row["items"]]
-        if len(money) >= 2:
-            value = choose_net(money[0], money[1], money[2] if len(money) >= 3 else [])
+        if len(money) >= 3:
+            value = choose_net(money[0], money[1], money[2])
             if value is not None:
                 found.append(value)
+        elif len(money) == 2:
+            # If AMOUNT is lost but FEE and NET remain, OF rows still have NET as the
+            # larger second value (for example Tesseract can read $5.00 $1.00 $4.00
+            # as $00 $100 $400).
+            first = money[0][0] if money[0] else None
+            second = money[1][0] if money[1] else None
+            if first and second and second > first:
+                found.append(amount(second))
     return found
 
 

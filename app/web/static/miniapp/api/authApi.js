@@ -2,16 +2,25 @@
 (function initAuthApi(global) {
   if (global.AuthApi) return;
 
-  function login(initData) {
+  function browserLoginUrl() {
+    const next = `${global.location.pathname || "/miniapp"}${global.location.search || ""}${global.location.hash || ""}`;
+    return `/auth/telegram?next=${encodeURIComponent(next || "/miniapp")}`;
+  }
+
+  function login(initData, asToken) {
+    const body = { init_data: String(initData || "") };
+    const token = String(asToken || "").trim();
+    if (token) body.as_token = token;
     return global.MiniAppApi.request("/api/miniapp/auth", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ init_data: String(initData || "") }),
+      body: JSON.stringify(body),
       cache: "no-store",
     });
   }
 
   global.AuthApi = {
+    browserLoginUrl: browserLoginUrl,
     login: login,
   };
 })(window);

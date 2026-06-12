@@ -9,8 +9,15 @@
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.2/dist/chart.umd.min.js"></script>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
 <link rel="stylesheet" href="/static/miniapp/styles/app.css?v={{ mini_app_version }}">
+<link rel="stylesheet" href="/static/miniapp/styles/app-background.css?v={{ mini_app_version }}">
+<link rel="stylesheet" href="/static/miniapp/styles/owner-dashboard.css?v={{ mini_app_version }}">
 </head>
 <body>
+
+<div id="app-backdrop" aria-hidden="true">
+  <div id="app-backdrop-gradient"></div>
+  <div id="star-container"></div>
+</div>
 
 <div id="loader">
   <div class="spin"></div>
@@ -21,6 +28,7 @@
 <div id="ptr"><div class="spin" style="width:18px;height:18px;border-width:2px"></div> Обновление...</div>
 
 <!-- Pages -->
+<div class="page" id="page-dashboard"></div>
 <div class="page" id="page-stats"></div>
 <div class="page" id="page-income"></div>
 <div class="page" id="page-salary"></div>
@@ -65,6 +73,10 @@
 <script src="/static/miniapp/core/appData.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/state/legacyState.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/actions/dataActions.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/backgrounds/AppBackground.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/backgrounds/config.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/backgrounds/presets/classic.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/backgrounds/presets/starsWarp.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/components/NotificationsRuntime.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/components/BottomNav.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/components/SubpageNav.js?v={{ mini_app_version }}"></script>
@@ -78,6 +90,7 @@
 <script src="/static/miniapp/insights/insightSlides.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/insights/insightActions.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/insights/renderInsightBanners.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/views/owner/OwnerDashboardView.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/views/shared/StatsView.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/views/operator/OperatorIncomeView.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/views/admin/AdminPayrollView.js?v={{ mini_app_version }}"></script>

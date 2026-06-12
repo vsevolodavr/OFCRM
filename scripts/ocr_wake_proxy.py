@@ -12,7 +12,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-LISTEN_HOST = "127.0.0.1"
+LISTEN_HOST = os.environ.get("OCR_PROXY_HOST", "127.0.0.1")
 LISTEN_PORT = int(os.environ.get("OCR_PROXY_PORT", "5017"))
 BACKEND_HOST = "127.0.0.1"
 BACKEND_PORT = int(os.environ.get("OCR_BACKEND_PORT", "5018"))
@@ -22,6 +22,16 @@ START_TIMEOUT = int(os.environ.get("OCR_START_TIMEOUT", "60"))
 UNIT = os.environ.get("OCR_SYSTEMD_UNIT", "of_ocr_paddle.service")
 
 _START_LOCK = threading.Lock()
+
+ALLOWED_IPS = {ip.strip() for ip in (os.environ.get("OCR_ALLOWED_IPS", "") or "").split(",") if ip.strip()}
+
+
+def _client_allowed(client_ip: str) -> bool:
+    if client_ip in {"127.0.0.1", "::1"}:
+        return True
+    if not ALLOWED_IPS:
+        return LISTEN_HOST in {"0.0.0.0", "::"}
+    return client_ip in ALLOWED_IPS
 
 
 def _run(cmd: list[str]) -> subprocess.CompletedProcess:
@@ -73,7 +83,16 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         return
 
+    def _reject_client(self) -> bool:
+        client_ip = (self.client_address[0] or "").split("%")[-1]
+        if _client_allowed(client_ip):
+            return False
+        self._send_json(403, {"ok": False, "error": "ocr_client_forbidden", "amounts": [], "raw_text": ""})
+        return True
+
     def do_GET(self):
+        if self._reject_client():
+            return
         if self.path != "/health":
             self.send_error(404)
             return
@@ -81,6 +100,8 @@ class Handler(BaseHTTPRequestHandler):
         self._send_json(200, payload)
 
     def do_POST(self):
+        if self._reject_client():
+            return
         if self.path != "/ocr":
             self.send_error(404)
             return

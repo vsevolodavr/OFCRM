@@ -43,6 +43,32 @@ let SHIFT_ACTIVE_SESSIONS = [];
 let SHIFT_WORKED_DATES = [];
 
 // Map API operator → UI operator format
+function formatPersonDisplayName(opts) {
+  const o = opts || {};
+  const role = String(o.role || "operator");
+  const isValidTgUsername = (v) => /^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(v || "");
+  const usernameFromUser = String(o.username || "").replace(/^@/, "").trim();
+  const usernameFromOp = String(o.telegram_username || "").replace(/^@/, "").trim();
+  const uname = isValidTgUsername(usernameFromUser)
+    ? usernameFromUser
+    : (isValidTgUsername(usernameFromOp) ? usernameFromOp : "");
+  const rawName = String(o.display_name || o.user_display_name || o.name || "").trim().replace(/^@+/, "");
+  const isIdFallback = /^(id:)?\d+$/.test(rawName);
+  const normalizedRaw = rawName.replace(/^@/, "").toLowerCase();
+  const isUsernameDuplicate = !!(uname && normalizedRaw === uname.toLowerCase());
+
+  if (role === "admin") {
+    if (o.is_owner === true) return rawName && !isIdFallback ? rawName : "Owner";
+    if (rawName && !isIdFallback && !isUsernameDuplicate) return rawName;
+    return uname ? `@${uname}` : "Тимлид";
+  }
+
+  if (!rawName || isIdFallback || isUsernameDuplicate) {
+    return uname ? `@${uname}` : "Оператор";
+  }
+  return rawName;
+}
+
 function apiOpToUi(o) {
   const joined  = o.joined_at ? o.joined_at.slice(0,10).split("-").reverse().join(".") : "";
   const isValidTgUsername = (v) => /^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(v || "");
@@ -51,15 +77,13 @@ function apiOpToUi(o) {
   const uname = isValidTgUsername(usernameFromUser)
     ? usernameFromUser
     : (isValidTgUsername(usernameFromOp) ? usernameFromOp : "");
-  const rawName = (o.display_name || o.user_display_name || "").trim().replace(/^@+/, "");
-  // Чистое отображаемое имя: если display_name содержит только цифры или начинается с "id:" — не используем
-  const isIdFallback = /^(id:)?\d+$/.test(rawName);
-  const normalizedRaw = rawName.replace(/^@/, "").toLowerCase();
-  const isUsernameDuplicate = !!(uname && normalizedRaw === uname.toLowerCase());
-  // Если в БД осталось старое "id:12345" — заменяем на @username или Оператор
-  const displayName = (!rawName || isIdFallback || isUsernameDuplicate)
-    ? (uname ? "@"+uname : "Оператор")
-    : rawName;
+  const displayName = formatPersonDisplayName({
+    role: "operator",
+    display_name: o.display_name,
+    user_display_name: o.user_display_name,
+    username: o.username,
+    telegram_username: o.telegram_username,
+  });
   return {
     tg:           parseInt(o.telegram_id) || 0,
     _uuid:        o.id,
@@ -230,12 +254,16 @@ async function loadRealData() {
       (d.users || [])
         .filter(u => u.role === "admin")
         .forEach(u => {
-          const uname = (u.username || "").replace(/^@/, "");
-          const displayName = (u.display_name || "").trim() || (uname ? `@${uname}` : "Администратор");
+          const displayName = formatPersonDisplayName({
+            role: "admin",
+            display_name: u.display_name,
+            username: u.username,
+            is_owner: u.is_owner === true,
+          });
           ADMINS.push({
             _uuid: u.id,
             tg: parseInt(u.telegram_id) || 0,
-            username: uname,
+            username: (u.username || "").replace(/^@/, ""),
             name: displayName,
             is_owner: u.is_owner === true,
             photo_url: u.photo_url || "",

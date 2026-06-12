@@ -16,6 +16,7 @@ def build_require_auth(
     restore_session_fn,
     clear_session_fn,
     to_str_fn,
+    resolve_user_fn=None,
 ):
     def require_auth(f):
         @wraps(f)
@@ -24,17 +25,22 @@ def build_require_auth(
             ensure_schema_fn()
             cleanup_screens_fn()
 
-            tg_id = session.get("ma_tg_id")
-            if not tg_id:
-                ok, err, status = restore_session_fn(request.headers.get("X-Telegram-Init-Data") or "")
-                if not ok:
+            if resolve_user_fn is not None:
+                user, err, status = resolve_user_fn()
+                if not user:
                     return jsonify_fn({"ok": False, "error": err}, status)
+            else:
                 tg_id = session.get("ma_tg_id")
+                if not tg_id:
+                    ok, err, status = restore_session_fn(request.headers.get("X-Telegram-Init-Data") or "")
+                    if not ok:
+                        return jsonify_fn({"ok": False, "error": err}, status)
+                    tg_id = session.get("ma_tg_id")
 
-            user = pg_one("SELECT * FROM app_users WHERE telegram_id=%s", (int(tg_id),))
-            if not user:
-                clear_session_fn()
-                return jsonify_fn({"ok": False, "error": "access_denied"}, 403)
+                user = pg_one("SELECT * FROM app_users WHERE telegram_id=%s", (int(tg_id),))
+                if not user:
+                    clear_session_fn()
+                    return jsonify_fn({"ok": False, "error": "access_denied"}, 403)
 
             if (user.get("status") or "active") != "active":
                 clear_session_fn()
@@ -58,14 +64,15 @@ def build_require_auth(
                     clear_session_fn()
                     return jsonify_fn({"ok": False, "error": "operator_not_configured"}, 403)
 
+            tg_id = int(user.get("telegram_id") or 0)
             # keep session synchronized with current DB state
-            session["ma_tg_id"] = int(tg_id)
+            session["ma_tg_id"] = tg_id
             session["ma_user_id"] = to_str_fn(user["id"])
             session["ma_is_admin"] = is_admin
             session["ma_display_name"] = user.get("display_name")
             session["ma_operator_id"] = operator_id
 
-            g.tg_id = int(tg_id)
+            g.tg_id = tg_id
             g.is_admin = is_admin
             g.operator_id = operator_id
             g.user_id = to_str_fn(user["id"])

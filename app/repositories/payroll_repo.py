@@ -398,3 +398,64 @@ def delete_model_pending_by_early_batch(batch_id: str, conn=None):
         (batch_id,),
         conn=conn,
     )
+
+
+DEFAULT_OPERATOR_MODEL_PAYOUT_PERCENT = 0.20
+DEFAULT_MODEL_PAYOUT_PERCENT = 0.25
+
+
+def seed_operator_model_payout_defaults(
+    operator_id: str,
+    payout_percent: float = DEFAULT_OPERATOR_MODEL_PAYOUT_PERCENT,
+    user_id: str | None = None,
+):
+    """Fill missing operator-model payout rows for all active models."""
+    pg_exec(
+        """INSERT INTO miniapp_operator_model_payout_settings
+               (operator_id, model_id, payout_percent, updated_by_user_id, updated_at, created_at)
+           SELECT %s, m.id, %s, %s, now(), now()
+           FROM models m
+           WHERE m.is_active=true
+             AND NOT EXISTS (
+               SELECT 1
+               FROM miniapp_operator_model_payout_settings s
+               WHERE s.operator_id=%s AND s.model_id=m.id
+             )""",
+        (operator_id, payout_percent, user_id, operator_id),
+    )
+
+
+def seed_model_payout_default(
+    model_id: str,
+    payout_percent: float = DEFAULT_MODEL_PAYOUT_PERCENT,
+    user_id: str | None = None,
+):
+    """Set default model payout percent when the model has no setting yet."""
+    pg_exec(
+        """INSERT INTO miniapp_model_payout_settings
+               (model_id, payout_percent, updated_by_user_id, updated_at, created_at)
+           VALUES (%s, %s, %s, now(), now())
+           ON CONFLICT (model_id) DO NOTHING""",
+        (model_id, payout_percent, user_id),
+    )
+
+
+def seed_operator_model_payout_defaults_for_model(
+    model_id: str,
+    payout_percent: float = DEFAULT_OPERATOR_MODEL_PAYOUT_PERCENT,
+    user_id: str | None = None,
+):
+    """Fill missing operator-model payout rows for one model across active operators."""
+    pg_exec(
+        """INSERT INTO miniapp_operator_model_payout_settings
+               (operator_id, model_id, payout_percent, updated_by_user_id, updated_at, created_at)
+           SELECT o.id, %s, %s, %s, now(), now()
+           FROM operators o
+           WHERE o.is_active=true
+             AND NOT EXISTS (
+               SELECT 1
+               FROM miniapp_operator_model_payout_settings s
+               WHERE s.operator_id=o.id AND s.model_id=%s
+             )""",
+        (model_id, payout_percent, user_id, model_id),
+    )

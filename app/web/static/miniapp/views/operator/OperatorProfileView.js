@@ -223,12 +223,10 @@ function _renderOpTeamTab(op){
   const rankBadge = renderOperatorTeamRankBadge(rankInfo.rank, rankInfo.total);
 
   const teamCard=ownTeam
-    ? renderTeamGoalCardV3(ownTeam, { canEdit:false, showEdit:false, showClose:false, hideWarn:true, hideMetrics:true, headExtra:rankBadge })
+    ? renderTeamGoalCardV3(ownTeam, { canEdit:false, showEdit:false, showClose:false, hideWarn:true, hideMetrics:true, headExtra:rankBadge, hideRing:true, headTitle:"Моя команда", goalLabel:"Цель команды" })
     : `<div class="goal-card-v3 team" style="--team-color:var(--blue)">
-      <div class="goal-v3-head"><div class="goal-v3-head-main"><div class="goal-v3-head-text"><div class="goal-v3-title">🏆 Цель команды</div></div></div><div class="goal-v3-actions">${rankBadge}<div class="goal-v3-period">${goalInfo.daysLeft} дн. осталось</div></div></div>
-      <div class="goal-v3-body"><div><div class="goal-v3-label">Прогресс</div><div class="goal-v3-target">${fmtA(teamTotal)}</div></div><div class="goal-v3-percent">${teamPct}%</div></div>
-      ${renderGoalProgressBlock(`Внесено ${fmtA(teamTotal)}`, `Цель ${fmtA(teamGoal)}`, Math.min(100,teamPct))}
-      <div class="goal-v3-meta"><span>Осталось ${fmtA(teamRemaining)}</span></div>
+      <div class="goal-v3-head"><div class="goal-v3-head-main"><div class="goal-v3-head-text"><div class="goal-v3-title">Моя команда</div></div></div><div class="goal-v3-actions">${rankBadge}<div class="goal-v3-period">${goalInfo.daysLeft} дн. осталось</div></div></div>
+      ${renderTeamGoalMetricsRow(teamTotal, teamGoal, {hideRing:true, goalLabel:"Цель команды"})}
     </div>`;
 
   const goalCard=renderOperatorPersonalGoalV3(op, {

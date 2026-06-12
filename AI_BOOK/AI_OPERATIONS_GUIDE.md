@@ -70,31 +70,49 @@
 
 ### Mini App asset guard (prod)
 
-Защита от пропадания `static/miniapp/*` на диске:
+**Зачем:** на prod уже были случаи, когда JS/CSS из `app/web/static/miniapp/` **пропадали с диска**, хотя в `templates/miniapp.html` они подключены и в git есть. Симптомы: нули в аналитике, не грузится «Доход», `ReferenceError` в консоли.
+
+**Типичные причины:** правки без commit; запись через `sudo`/patch-скрипты; падение Remote Extension Host; смешанные права root/adminuser.
 
 | Компонент | Назначение |
 |-----------|------------|
-| `scripts/check_miniapp_assets.py` | проверка 47 refs из `miniapp.html` + git-tracked файлов |
-| `scripts/ensure_miniapp_permissions.sh` | `adminuser` + ACL на miniapp (агент пишет без sudo) |
-| `scripts/install_miniapp_guard.sh` | установка systemd hooks (запускать после деплоя) |
+| `scripts/check_miniapp_assets.py` | проверка refs из `miniapp.html` + git-tracked файлов |
+| `scripts/ensure_miniapp_permissions.sh` | `adminuser` + ACL — агент пишет в miniapp **без sudo** |
+| `scripts/install_miniapp_guard.sh` | установка systemd hooks (после деплоя/переезда) |
+| `scripts/miniapp_guard_status.sh` | быстрый статус: OK / drift / timers / snapshot |
 | `of_web_main` `ExecStartPre` | `--fix` перед каждым restart |
 | `of_miniapp_assets.timer` | `--fix` каждые 15 мин |
-| `of_miniapp_snapshot.timer` | `--snapshot` каждый час → `storage/miniapp_snapshots/` |
+| `of_miniapp_snapshot.timer` | `--snapshot` каждый час → `storage/miniapp_snapshots/` (48 снимков) |
 | `of_miniapp_drift.timer` | `--report-drift` ежедневно в 06:00 UTC |
 
-**Restore priority:** snapshot `latest/` → git HEAD (только если файла нет; существующие не перезаписываются).
+**Restore (только если файла нет на диске):** snapshot `storage/miniapp_snapshots/latest/` → git HEAD. **Существующие файлы не перезаписываются.**
+
+**Не делать без явной команды пользователя:**
+
+- `git checkout -- app/web/static/miniapp/` — откатит prod-правки
+- `rm` / `Delete` по miniapp JS
+- восстанавливать «из git» вручную, если файл **есть** на диске — только через `--fix` или snapshot
 
 **Команды:**
 
 ```bash
+/opt/of_bot_main/scripts/miniapp_guard_status.sh
 /opt/of_bot_main/venv/bin/python3 /opt/of_bot_main/scripts/check_miniapp_assets.py
+/opt/of_bot_main/venv/bin/python3 /opt/of_bot_main/scripts/check_miniapp_assets.py --fix
+/opt/of_bot_main/venv/bin/python3 /opt/of_bot_main/scripts/check_miniapp_assets.py --snapshot
 /opt/of_bot_main/venv/bin/python3 /opt/of_bot_main/scripts/check_miniapp_assets.py --report-drift
+sudo /opt/of_bot_main/scripts/ensure_miniapp_permissions.sh
 sudo /opt/of_bot_main/scripts/install_miniapp_guard.sh
 ```
 
 **Лог:** `storage/logs/miniapp_assets.log`
 
-**Правило для агентов:** после правок miniapp — **commit в git** (иначе drift) + bump `MINI_APP_VERSION` + `restart of_web_main`.
+**После правок miniapp (обязательно):**
+
+1. `git add` + **commit** (иначе drift и restore из git даст старую версию)
+2. bump `MINI_APP_VERSION` в `.env`
+3. `sudo systemctl restart of_web_main`
+4. при сомнении — `miniapp_guard_status.sh`
 
 ---
 
@@ -387,3 +405,29 @@ cd /opt/of_bot_main
 Не добавлять routine `income_approved` в banners — оплаты идут через notification flow.
 
 **После правок:** bump `MINI_APP_VERSION` в `.env` + `restart of_web_main`.
+
+### View-as через бота (owner only)
+
+**Зачем:** owner (Telegram `8325953717`) может открыть mini app **с серверной сессией выбранного пользователя** (роль, operator_id, scope, все API). Telegram не подменяет `initData` — «как он видит» = access context на сервере, не UI-эмуляция в профиле.
+
+**В mini app нет impersonation UI/API** — только bot flow:
+
+| Шаг | Где |
+|-----|-----|
+| `/viewas` или reply «Смотреть как…» | `app/bot/handlers/view_as.py` |
+| Inline picker пользователей | callback `va_pick_{user_id}` |
+| Одноразовый token (~15 мин) | `app/services/view_as_service.py` → таблица `miniapp_view_as_tokens` |
+| WebApp «Открыть как …» | `MINI_APP_URL?as=TOKEN&v=…` |
+| Auth с token | `POST /api/miniapp/auth` + `as_token` в body; `init.js` читает `?as=` из URL |
+
+**Обычные кнопки без `?as=` не менялись:** reply «Открыть приложение», MenuButtonWebApp, inline «Открыть OFBOT».
+
+**После правок view-as:** bump `MINI_APP_VERSION`, `restart of_web_main` + `restart of_bot_main`.
+
+**Проверка:**
+
+1. Обычная кнопка «Открыть приложение» → owner-профиль
+2. `/viewas` → список с именами как в app
+3. WebApp «Открыть как X» → UI/данные target user
+4. Закрыть app → обычная кнопка → снова owner
+5. Повтор token / просрочен / чужой tg → 403

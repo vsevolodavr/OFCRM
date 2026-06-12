@@ -13,4 +13,4 @@ app.template_folder = os.path.join(ROOT, "templates")
 if __name__ == "__main__":
     run_migrations()
     port = int(os.getenv("WEB_PORT", "5000"))
-    app.run(host="0.0.0.0", port=port)
+    app.run(host="0.0.0.0", port=port, threaded=True)

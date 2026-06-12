@@ -1,5 +1,8 @@
 import os
 import json
+import base64
+import tempfile
+from uuid import uuid4
 import threading
 import traceback
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -24,11 +27,25 @@ OCR = create_ocr()
 OCR_LOCK = threading.Lock()
 
 
-def run_ocr(image_path: str) -> dict:
-    path = Path(image_path)
-    if not path.exists():
-        return {"ok": False, "error": "image_not_found", "amounts": [], "raw_text": ""}
+def run_ocr(image_path: str = "", image_b64: str = "") -> dict:
+    cleanup_paths = []
+    path = None
+    if image_b64:
+        try:
+            raw = base64.b64decode(str(image_b64), validate=False)
+        except Exception as exc:
+            return {"ok": False, "error": f"invalid_image_b64:{exc}", "amounts": [], "raw_text": ""}
+        if not raw:
+            return {"ok": False, "error": "empty_image_b64", "amounts": [], "raw_text": ""}
+        path = Path(tempfile.gettempdir()) / f"ofbot_ocr_{uuid4().hex}.bin"
+        path.write_bytes(raw)
+        cleanup_paths.append(path)
+    else:
+        path = Path(str(image_path or ""))
+        if not path.exists():
+            return {"ok": False, "error": "image_not_found", "amounts": [], "raw_text": ""}
     ocr_path = crop_money_columns(path)
+    cleanup_paths.append(ocr_path)
     global OCR
     try:
         with OCR_LOCK:
@@ -45,10 +62,11 @@ def run_ocr(image_path: str) -> dict:
                 OCR = create_ocr()
                 result = OCR.predict(str(ocr_path))
     finally:
-        try:
-            ocr_path.unlink(missing_ok=True)
-        except Exception:
-            pass
+        for p in cleanup_paths:
+            try:
+                p.unlink(missing_ok=True)
+            except Exception:
+                pass
     page = result[0] if result else {}
     words = []
     for text, poly, score in zip(page.get("rec_texts") or [], page.get("rec_polys") or [], page.get("rec_scores") or []):
@@ -88,7 +106,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             length = int(self.headers.get("Content-Length") or "0")
             payload = json.loads(self.rfile.read(length).decode("utf-8") or "{}")
-            response = run_ocr(str(payload.get("path") or ""))
+            response = run_ocr(str(payload.get("path") or ""), str(payload.get("image_b64") or ""))
         except Exception as exc:
             traceback.print_exc()
             response = {"ok": False, "error": f"ocr_service_error:{exc}", "amounts": [], "raw_text": ""}

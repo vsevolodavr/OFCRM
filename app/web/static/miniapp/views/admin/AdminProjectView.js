@@ -186,11 +186,27 @@ function renderProject(){
       ${(!pendingSubs.length&&!approvedSubs.length)?`<div class="empty" style="padding:18px 10px">Заявок пока нет</div>`:""}
     </div>`;
 
-    const online=OPS.filter(o=>o.online);
+    const byTg = new Map((OPS||[]).map(o=>[String(parseInt(o.tg || 0) || 0), o]));
+    const byOpId = new Map((OPS||[]).map(o=>[String(o._uuid || ""), o]));
+    const activeSessions = Array.isArray(SHIFT_ACTIVE_SESSIONS) ? SHIFT_ACTIVE_SESSIONS : [];
+    const online = activeSessions.length
+      ? activeSessions.map(s=>{
+          const tg = String(parseInt(s.telegram_id || 0) || 0);
+          const opId = String(s.operator_id || "");
+          return byTg.get(tg) || byOpId.get(opId) || {
+            tg: parseInt(s.telegram_id || 0) || 0,
+            _uuid: opId,
+            name: s.operator_name || "Оператор",
+            username: s.username || "",
+            photo_url: s.photo_url || "",
+            color: s.avatar_color || "#2563eb",
+          };
+        })
+      : OPS.filter(o=>o.online);
     const onlineBlock=online.length?`<div class="card" style="margin-bottom:10px">
       <div class="ct">🟢 Сейчас на смене</div>
       ${online.map(o=>`<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.05)">
-        ${ava(o.name,o.color,24)}
+        ${personAva(o, 24)}
         <div style="flex:1;font-weight:600;font-size:13px">${o.name}</div>
         <span class="online-dot"></span>
         <span style="font-size:11px;color:var(--green)">онлайн</span>
@@ -273,21 +289,23 @@ function renderProject(){
           `Аналитика: ${viewAnalyticsOn ? "включена" : "выключена"}`,
         ].map(line=>`<div style="font-size:11px;color:var(--hint);line-height:1.4">${line}</div>`).join("");
         return `<div style="background:var(--sec);border-radius:14px;padding:10px;margin-bottom:7px">
-          <div style="display:flex;align-items:center;gap:8px;margin-bottom:7px;min-height:36px">
-            ${adminAva(a,34)}
-            <div style="flex:1;min-width:0">
-              <div style="font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${a.name || (isOwner ? "Owner" : "Тимлид")}${isOwner ? `<span style="margin-left:6px;font-size:9px;font-weight:900;color:#4ade80;background:rgba(34,197,94,.14);border:1px solid rgba(34,197,94,.35);padding:2px 6px;border-radius:999px;vertical-align:middle">OWNER</span>` : ""}</div>
-              <div style="font-size:10px;color:var(--blue)">${usernameLine}</div>
-              <div style="font-size:10px;color:var(--hint);margin-top:1px">ID: ${a.tg || "?"}</div>
+          <div class="admin-card-head">
+            <div class="admin-card-id">
+              ${adminAva(a,34)}
+              <div class="admin-card-id-text">
+                <div style="font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${a.name || (isOwner ? "Owner" : "Тимлид")}${isOwner ? `<span style="margin-left:6px;font-size:9px;font-weight:900;color:#4ade80;background:rgba(34,197,94,.14);border:1px solid rgba(34,197,94,.35);padding:2px 6px;border-radius:999px;vertical-align:middle">OWNER</span>` : ""}</div>
+                <div style="font-size:10px;color:var(--blue);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${usernameLine}</div>
+                <div style="font-size:10px;color:var(--hint);margin-top:1px">ID: ${a.tg || "?"}</div>
+              </div>
             </div>
-            ${canEditThisAdmin ? `<button class="pbtn ${notifyOn?"green":"red"}" onclick="toggleAdminSetting('${a._uuid}','notifications_enabled',${notifyOn?0:1})" title="Уведомления">🔔</button>
+            ${canEditThisAdmin ? `<div class="admin-perm-actions"><button class="pbtn ${notifyOn?"green":"red"}" onclick="toggleAdminSetting('${a._uuid}','notifications_enabled',${notifyOn?0:1})" title="Уведомления">🔔</button>
             <button class="pbtn ${approveOn?"green":"red"}" onclick="toggleAdminSetting('${a._uuid}','can_approve',${approveOn?0:1})" title="Апрув оплат">✓</button>
             <button class="pbtn ${manageAdminsOn?"green":"red"}" onclick="toggleAdminSetting('${a._uuid}','can_manage_admins',${manageAdminsOn?0:1})" title="Управление тимлидами">TL</button>
             <button class="pbtn ${managePayrollOn?"green":"red"}" onclick="toggleAdminSetting('${a._uuid}','can_manage_payroll',${managePayrollOn?0:1})" title="Доступ к зарплатам">₽</button>
             <button class="pbtn ${viewOtherTeamsOn?"green":"red"}" onclick="toggleAdminSetting('${a._uuid}','can_view_other_teams',${viewOtherTeamsOn?0:1})" title="Просмотр чужих команд">👁</button>
             <button class="pbtn ${viewAnalyticsOn?"green":"red"}" onclick="toggleAdminSetting('${a._uuid}','can_view_analytics',${viewAnalyticsOn?0:1})" title="Доступ к аналитике">📈</button>
             <button class="pbtn ${deleteIncomeOn?"green":"red"}" onclick="toggleAdminSetting('${a._uuid}','can_delete_income',${deleteIncomeOn?0:1})" title="Удаление доходов">🗑</button>
-            <button class="pbtn red" onclick="showRemoveAdminSheet('${a._uuid}','${(a.name||'Тимлид').replace(/'/g,'&#39;')}')" title="Убрать тимлида">✕</button>` : ""}
+            <button class="pbtn red" onclick="showRemoveAdminSheet('${a._uuid}','${(a.name||'Тимлид').replace(/'/g,'&#39;')}')" title="Убрать тимлида">✕</button></div>` : ""}
           </div>
           <div style="background:rgba(255,255,255,.05);border-radius:9px;padding:9px 10px;margin-bottom:7px">
             <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px">Роль</div>
@@ -372,16 +390,22 @@ async function loadDeletedOperators(){
 }
 
 function openDeletedOperatorJournal(operatorId){
+  const J = window.JournalFilterSheets;
   S.adminJournalOperatorFilter = String(operatorId || "");
   S.adminJournalKind = "all";
-  S.adminJournalMode = "day";
+  S.adminJournalMode = "month";
   S.adminJournalAnchor = __TODAY_ISO;
   S.adminJournalRangeFrom = "";
   S.adminJournalRangeTo = "";
   S.adminJournalModelFilter = "";
   S.adminJournalCalMonth = (new Date()).getMonth();
   S.adminJournalCalYear = (new Date()).getFullYear();
-  renderAdminJournal();
+  if(J){
+    S.adminJournalFilters = J.createJournalFilterState();
+    if(operatorId) S.adminJournalFilters.operators.add(String(operatorId));
+  }
+  if(typeof openAdminJournal === "function") openAdminJournal("all", { preserveRange: true });
+  else renderAdminJournal();
 }
 
 async function showDeletedOperatorsSheet(){
@@ -871,23 +895,11 @@ function jsArg(s){
 }
 
 function opAva(op, size=52){
-  const label = op.name || op.tg_contact || "?";
-  // Цветная аватарка всегда — фото рендерится поверх если есть
-  const base = ava(label, op.color, size);
-  if(!op.photo_url) return base;
-  return `<div style="position:relative;width:${size}px;height:${size}px;flex-shrink:0">
-    ${base.replace('flex-shrink:0','position:absolute;top:0;left:0')}
-    <img src="${op.photo_url}" style="position:absolute;top:0;left:0;width:${size}px;height:${size}px;border-radius:50%;object-fit:cover" onerror="this.remove()">
-  </div>`;
+  return personAva(op, size, op?.color || "#2563eb");
 }
 
 function adminAva(a, size=34){
-  const base = ava(a.name || "A", a.color || "#2563eb", size);
-  if(!a.photo_url) return base;
-  return `<div style="position:relative;width:${size}px;height:${size}px;flex-shrink:0">
-    ${base.replace('flex-shrink:0','position:absolute;top:0;left:0')}
-    <img src="${a.photo_url}" style="position:absolute;top:0;left:0;width:${size}px;height:${size}px;border-radius:50%;object-fit:cover" onerror="this.remove()">
-  </div>`;
+  return personAva(a, size, a?.color || "#2563eb");
 }
 
 function showOpProfileSheet(tg){

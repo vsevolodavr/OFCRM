@@ -16,6 +16,24 @@
     syncSubpageNav();
   }
 
+  function captureSubpageScroll() {
+    const panel = panelEl();
+    if (!panel) return 0;
+    return panel.scrollTop || 0;
+  }
+
+  function restoreSubpageScroll(scrollTop) {
+    const panel = panelEl();
+    if (!panel || scrollTop == null) return;
+    const y = Math.max(0, Number(scrollTop) || 0);
+    const apply = () => { panel.scrollTop = y; };
+    apply();
+    requestAnimationFrame(() => {
+      apply();
+      requestAnimationFrame(apply);
+    });
+  }
+
   function popSubpage() {
     if (!stack.length) return false;
     const item = stack.pop();
@@ -43,6 +61,7 @@
       item._animate = false;
       stack[stack.length - 1] = item;
     } else {
+      if (top) top._scrollTop = captureSubpageScroll();
       stack.push(item);
     }
     syncSubpageNav();
@@ -109,6 +128,9 @@
 
     if (top.afterRender) {
       try { top.afterRender(); } catch (_e) {}
+    }
+    if (top._scrollTop != null) {
+      restoreSubpageScroll(top._scrollTop);
     }
   }
 

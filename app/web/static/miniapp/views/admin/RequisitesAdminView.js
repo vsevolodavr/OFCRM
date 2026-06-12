@@ -47,23 +47,86 @@ function _reqGroupMatchHint(g){
   if(kind==="crypto_network") return String(g.match_value || "");
   return "";
 }
-function _reqAdminSelectGroup(id){
-  REQ_ADMIN_SELECTED_GROUP = String(id||"");
-  renderRequisitesAdmin();
+function _reqGroupDirectReqs(g){
+  return (g && Array.isArray(g.requisites)) ? g.requisites : [];
 }
-function _renderReqTreeNode(g, depth){
-  const pad = depth * 10;
-  const sel = String(REQ_ADMIN_SELECTED_GROUP)===String(g.id);
-  const hint = _reqGroupMatchHint(g);
-  const childCount = (g.children||[]).length;
-  const reqCount = (g.requisites||[]).length;
-  return `<div style="margin-left:${pad}px;margin-top:6px">
-    <button type="button" onclick='_reqAdminSelectGroup(${escapeHtml(jsArg(g.id))})' style="width:100%;text-align:left;background:${sel?"rgba(74,222,128,.14)":"rgba(255,255,255,.03)"};border:1px solid ${sel?"rgba(74,222,128,.32)":"rgba(255,255,255,.08)"};border-radius:10px;padding:8px 9px;cursor:pointer;color:var(--text)">
-      <div style="font-size:12px;font-weight:900;color:${g.is_active?"var(--green)":"var(--red)"}">${escapeHtml(g.name||"—")}${g.is_active?"":" · удалён"}</div>
-      ${hint?`<div style="font-size:10px;color:var(--hint);margin-top:2px">${escapeHtml(hint)}</div>`:""}
-      <div style="font-size:10px;color:var(--hint);margin-top:2px">${reqCount} кош. · ${childCount} подтип.</div>
-    </button>
-    ${(g.children||[]).map(ch=>_renderReqTreeNode(ch, depth+1)).join("")}
+function _reqGroupChildren(g){
+  return (g && Array.isArray(g.children)) ? g.children : [];
+}
+function _reqGroupBranchReqCount(g){
+  return _reqGroupDirectReqs(g).length + _reqGroupChildren(g).reduce((sum, ch)=>sum + _reqGroupBranchReqCount(ch), 0);
+}
+function _reqGroupPath(id){
+  const buckets = PAYMENT_REQUISITES_TREE.buckets || [];
+  function walk(nodes, path){
+    for(const n of nodes||[]){
+      const next = path.concat([n.name || ""]);
+      if(String(n.id)===String(id)) return next;
+      const found = walk(n.children, next);
+      if(found) return found;
+    }
+    return null;
+  }
+  for(const b of buckets){
+    const found = walk(b.groups, []);
+    if(found) return found;
+  }
+  return [];
+}
+function _reqGroupParentId(id){
+  const buckets = PAYMENT_REQUISITES_TREE.buckets || [];
+  function walk(nodes){
+    for(const n of nodes||[]){
+      if(String(n.id)===String(id)) return n.parent_id || "";
+      const found = walk(n.children);
+      if(found !== null) return found;
+    }
+    return null;
+  }
+  for(const b of buckets){
+    const found = walk(b.groups);
+    if(found !== null) return found || "";
+  }
+  return "";
+}
+function _reqGroupMetaLine(g){
+  const reqCount = _reqGroupDirectReqs(g).length;
+  const childCount = _reqGroupChildren(g).length;
+  const branchReqCount = _reqGroupBranchReqCount(g);
+  const parts = [`${reqCount} рекв.`];
+  if(childCount) parts.push(`${childCount} подтип.`);
+  if(branchReqCount !== reqCount) parts.push(`${branchReqCount} всего`);
+  return parts.join(" · ");
+}
+function _renderReqGroupCard(g, opts={}){
+  const inactive = g.is_active === false;
+  const path = opts.showPath ? _reqGroupPath(g.id).join(" → ") : "";
+  return `<button type="button" class="req-admin-type-card ${inactive?"is-inactive":""}" onclick='openReqGroupDetailSubpage(${escapeHtml(jsArg(g.id))}, false)'>
+    <div class="req-admin-type-main">
+      <div class="req-admin-type-title">${escapeHtml(g.name||"—")}${inactive?" · удалён":""}</div>
+      ${path?`<div class="req-admin-type-path">${escapeHtml(path)}</div>`:""}
+      <div class="req-admin-type-meta">${escapeHtml(_reqGroupMetaLine(g))}</div>
+    </div>
+    <span class="req-admin-type-arrow">›</span>
+  </button>`;
+}
+function _renderReqActionButton(label, onClick, tone=""){
+  return `<button type="button" class="req-admin-action ${tone?`req-admin-action--${tone}`:""}" onclick='${onClick}'>${label}</button>`;
+}
+function _renderReqCard(r, idx, groupId){
+  const inactive = r.is_active === false;
+  return `<div class="req-admin-wallet-card ${inactive?"is-inactive":""}">
+    <div class="req-admin-wallet-body">
+      <div class="req-admin-wallet-title">${escapeHtml(reqWalletTitle(r, idx))}${inactive?" · удалён":""}</div>
+      <button type="button" class="req-admin-wallet-value" onclick='copyToClipboard(${escapeHtml(jsArg(r.value))})'>${escapeHtml(r.value)}</button>
+      ${r.note?`<div class="req-admin-wallet-note">${escapeHtml(r.note)}</div>`:""}
+    </div>
+    <div class="req-admin-wallet-actions">
+      <button type="button" class="req-admin-mini-btn req-admin-mini-btn--blue" onclick='showEditPaymentRequisiteSheet(${escapeHtml(jsArg(r.id))},${escapeHtml(jsArg(groupId))})'>Изм.</button>
+      ${inactive
+        ? `<button type="button" class="req-admin-mini-btn req-admin-mini-btn--green" onclick='restorePaymentRequisite(${escapeHtml(jsArg(r.id))})'>Восст.</button>`
+        : `<button type="button" class="req-admin-mini-btn req-admin-mini-btn--red" onclick='deletePaymentRequisite(${escapeHtml(jsArg(r.id))})'>Удалить</button>`}
+    </div>
   </div>`;
 }
 function _renderOnlyfansAdmin(){
@@ -93,47 +156,58 @@ function _renderKpiAdmin(){
 function _renderCryptoAdmin(){
   const bucket = (PAYMENT_REQUISITES_TREE.buckets||[]).find(b=>b.id==="crypto")||{groups:[]};
   const groups = bucket.groups||[];
-  const sel = REQ_ADMIN_SELECTED_GROUP ? _findReqGroupInTree(REQ_ADMIN_SELECTED_GROUP) : null;
-  const treeHtml = groups.length
-    ? groups.map(g=>_renderReqTreeNode(g,0)).join("")
-    : `<div style="font-size:12px;color:var(--hint);padding:12px">Нет типов. Добавьте PayPal, Карту или сеть.</div>`;
-  let panel = `<div style="font-size:12px;color:var(--hint);padding:14px;text-align:center">Выберите тип слева</div>`;
-  if(sel){
-    const reqs = (sel.requisites||[]);
-    const hint = _reqGroupMatchHint(sel);
-    const canWallet = !!String(sel.match_kind||"").trim();
-    panel = `<div style="padding:10px 12px;border-bottom:1px solid rgba(255,255,255,.06)">
-      <div style="font-size:14px;font-weight:950;color:var(--green)">${escapeHtml(sel.name)}</div>
-      ${hint?`<div style="font-size:11px;color:var(--hint);margin-top:4px">${escapeHtml(hint)}</div>`:""}
-      <div style="display:flex;flex-wrap:gap:6px;margin-top:10px">
-        <button type="button" onclick='showEditReqGroupSheet(${escapeHtml(jsArg(sel.id))})' style="background:rgba(37,99,235,.14);border:1px solid rgba(37,99,235,.28);color:var(--blue);border-radius:8px;padding:6px 9px;font-size:10px;font-weight:800;cursor:pointer">Изменить тип</button>
-        ${sel.is_active?`<button type="button" onclick='deleteReqGroup(${escapeHtml(jsArg(sel.id))})' style="background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.28);color:var(--red);border-radius:8px;padding:6px 9px;font-size:10px;font-weight:800;cursor:pointer">Удалить тип</button>`:
-          `<button type="button" onclick='restoreReqGroup(${escapeHtml(jsArg(sel.id))})' style="background:rgba(74,222,128,.12);border:1px solid rgba(74,222,128,.28);color:var(--green);border-radius:8px;padding:6px 9px;font-size:10px;font-weight:800;cursor:pointer">Восстановить</button>`}
-        <button type="button" onclick='showEditReqGroupSheet("",${escapeHtml(jsArg("crypto"))},${escapeHtml(jsArg(sel.id))})' style="background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);color:var(--text);border-radius:8px;padding:6px 9px;font-size:10px;font-weight:800;cursor:pointer">+ Подтип</button>
-        ${canWallet?`<button type="button" onclick='showEditPaymentRequisiteSheet("",${escapeHtml(jsArg(sel.id))})' style="background:rgba(74,222,128,.12);border:1px solid rgba(74,222,128,.28);color:var(--green);border-radius:8px;padding:6px 9px;font-size:10px;font-weight:800;cursor:pointer">+ Кошелёк</button>`:""}
+  const listHtml = groups.length
+    ? groups.map(g=>_renderReqGroupCard(g)).join("")
+    : `<div class="req-admin-empty">Типов пока нет. Добавьте первый тип внутри Crypto.</div>`;
+  return `<div class="req-admin-crypto">
+    <div class="req-admin-type-list">${listHtml}</div>
+    <button class="sheetbtn" style="margin-top:10px" onclick='showEditReqGroupSheet("",${escapeHtml(jsArg("crypto"))})'>+ Тип в Crypto</button>
+  </div>`;
+}
+function _renderReqGroupDetailSubpage(groupId){
+  const g = _findReqGroupInTree(groupId);
+  if(!g){
+    return `<div class="journal-shell"><div class="journal-header"><div style="font-size:15px;font-weight:900">Тип не найден</div></div><div class="journal-list"><div class="req-admin-empty">Обновите список реквизитов.</div></div></div>`;
+  }
+  const path = _reqGroupPath(groupId);
+  const children = _reqGroupChildren(g);
+  const reqs = _reqGroupDirectReqs(g);
+  const childHtml = children.length
+    ? children.map(ch=>_renderReqGroupCard(ch, {showPath:false})).join("")
+    : `<div class="req-admin-empty req-admin-empty--compact">Подтипов пока нет.</div>`;
+  const reqHtml = reqs.length
+    ? reqs.map((r,idx)=>_renderReqCard(r, idx, g.id)).join("")
+    : `<div class="req-admin-empty req-admin-empty--compact">Реквизитов пока нет. Добавьте реквизит в эту ветку.</div>`;
+  const groupIdArg = jsArg(g.id);
+  return `<div class="journal-shell req-admin-detail">
+    <div class="journal-header">
+      <div class="req-admin-detail-kicker">Crypto</div>
+      <div class="req-admin-detail-title">${escapeHtml(g.name||"—")}${g.is_active===false?" · удалён":""}</div>
+      <div class="req-admin-detail-path">${escapeHtml(path.join(" → ") || "Crypto")}</div>
+      <div class="req-admin-actions">
+        ${_renderReqActionButton("Изменить тип", `showEditReqGroupSheet(${groupIdArg})`, "blue")}
+        ${g.is_active===false
+          ? _renderReqActionButton("Восстановить", `restoreReqGroup(${groupIdArg})`, "green")
+          : _renderReqActionButton("Удалить тип", `deleteReqGroup(${groupIdArg})`, "red")}
+        ${_renderReqActionButton("+ Подтип", `showEditReqGroupSheet("",${jsArg("crypto")},${groupIdArg})`)}
+        ${_renderReqActionButton("+ Реквизит", `showEditPaymentRequisiteSheet("",${groupIdArg})`, "green")}
       </div>
     </div>
-    <div style="padding:8px 10px">${reqs.map((r,idx)=>`
-      <div style="background:${r.is_active?"rgba(255,255,255,.04)":"rgba(248,113,113,.06)"};border:1px solid ${r.is_active?"rgba(255,255,255,.08)":"rgba(248,113,113,.18)"};border-radius:10px;padding:8px;margin-bottom:7px">
-        <div style="display:flex;justify-content:space-between;gap:8px">
-          <div style="min-width:0;flex:1">
-            <div style="font-size:12px;font-weight:900">${escapeHtml(reqWalletTitle(r, idx))}${r.is_active?"":" · удалён"}</div>
-            <button type="button" onclick='copyToClipboard(${escapeHtml(jsArg(r.value))})' style="margin-top:5px;width:100%;text-align:left;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:8px;color:var(--text);padding:6px 8px;font-size:11px;overflow-wrap:anywhere;cursor:pointer">${escapeHtml(r.value)}</button>
-          </div>
-          <div style="display:flex;flex-direction:column;gap:4px">
-            <button type="button" onclick='showEditPaymentRequisiteSheet(${escapeHtml(jsArg(r.id))},${escapeHtml(jsArg(sel.id))})' style="background:rgba(37,99,235,.14);border:1px solid rgba(37,99,235,.28);color:var(--blue);border-radius:8px;padding:5px 7px;font-size:10px;font-weight:800;cursor:pointer">Изм.</button>
-            ${r.is_active?`<button type="button" onclick='deletePaymentRequisite(${escapeHtml(jsArg(r.id))})' style="background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.28);color:var(--red);border-radius:8px;padding:5px 7px;font-size:10px;font-weight:800;cursor:pointer">Удалить</button>`:
-              `<button type="button" onclick='restorePaymentRequisite(${escapeHtml(jsArg(r.id))})' style="background:rgba(74,222,128,.12);border:1px solid rgba(74,222,128,.28);color:var(--green);border-radius:8px;padding:5px 7px;font-size:10px;font-weight:800;cursor:pointer">Восст.</button>`}
-          </div>
-        </div>
-      </div>`).join("")||`<div style="font-size:11px;color:var(--hint);padding:8px">${canWallet?"Кошельков пока нет":"Добавьте кошельки только в тип с привязкой PayPal / Карта / Сеть"}</div>`}
-    </div>`;
-  }
-  return `<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:10px;align-items:start">
-    <div style="min-width:0">${treeHtml}</div>
-    <div style="min-width:0;background:rgba(255,255,255,.02);border:1px solid rgba(255,255,255,.08);border-radius:12px;overflow:hidden">${panel}</div>
-  </div>
-  <button class="sheetbtn" style="margin-top:10px" onclick='showEditReqGroupSheet("",${escapeHtml(jsArg("crypto"))})'>+ Тип в Crypto</button>`;
+    <div class="journal-list">
+      <div class="req-admin-section">
+        <div class="req-admin-section-title">Подтипы</div>
+        <div class="req-admin-type-list">${childHtml}</div>
+      </div>
+      <div class="req-admin-section">
+        <div class="req-admin-section-title">Реквизиты</div>
+        <div class="req-admin-wallet-list">${reqHtml}</div>
+      </div>
+    </div>
+  </div>`;
+}
+function openReqGroupDetailSubpage(groupId, replace=true){
+  REQ_ADMIN_SELECTED_GROUP = String(groupId || "");
+  return openJournalSubpage(`payment-req-group-${REQ_ADMIN_SELECTED_GROUP}`, () => _renderReqGroupDetailSubpage(REQ_ADMIN_SELECTED_GROUP), { replace: replace !== false });
 }
 function showPaymentRequisitesSheet(){
   if(!S.isAdmin) return;
@@ -153,7 +227,6 @@ function renderRequisitesAdmin(){
   openJournalSubpage("payment-requisites", ()=>`<div class="journal-shell">
     <div class="journal-header">
       <div style="font-size:15px;font-weight:900">Реквизиты</div>
-      <div style="font-size:11px;color:var(--hint);margin-top:4px">Crypto — кошельки; KPI — подтипы; OnlyFans — справка.</div>
       ${_reqBucketTabHtml()}
     </div>
     <div class="journal-list">${body}</div>
@@ -213,16 +286,20 @@ async function restoreReqGroup(id){
     if(!r.ok || !d.ok){ toast("Ошибка: "+reqAdminErrorText(d.error, d, r.status)); return; }
     await loadPaymentRequisites(REQ_SHOW_INACTIVE);
     toast("Тип восстановлен ✓");
-    renderRequisitesAdmin();
+    if(typeof _refreshReqAdminView === "function") _refreshReqAdminView(id);
+    else renderRequisitesAdmin();
   }catch(e){ toast("Ошибка соединения"); }
 }
 async function restorePaymentRequisite(id){
+  const current = PAYMENT_REQUISITES.find(x=>String(x.id)===String(id)) || {};
+  const groupId = current.group_id || "";
   try{
     const r = await RequisiteApi.restore(id);
     const d = await r.json().catch(()=>({}));
     if(!r.ok || !d.ok){ toast("Ошибка: "+reqAdminErrorText(d.error, d, r.status)); return; }
     await loadPaymentRequisites(REQ_SHOW_INACTIVE);
     toast("Кошелёк восстановлен ✓");
-    renderRequisitesAdmin();
+    if(typeof _refreshReqAdminView === "function") _refreshReqAdminView(groupId);
+    else renderRequisitesAdmin();
   }catch(e){ toast("Ошибка соединения"); }
 }

@@ -1,4 +1,4 @@
-from flask import request
+from flask import g, request
 
 from app.web.miniapp_auth import require_admin, require_auth
 from app.services.model_service import (
@@ -20,7 +20,7 @@ def register_model_routes(bp):
     @bp.route("/models", methods=["POST"])
     @require_admin
     def add_model_route():
-        payload, status = create_model_payload(request.get_json(silent=True) or {})
+        payload, status = create_model_payload(request.get_json(silent=True) or {}, actor_user_id=g.user_id)
         return jsonify_safe(payload, status)
 
     @bp.route("/models/<model_id>", methods=["PUT"])

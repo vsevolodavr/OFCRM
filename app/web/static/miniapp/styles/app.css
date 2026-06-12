@@ -193,16 +193,19 @@ body.subpage-open .page.active{
 .goal-v3-head-text{display:flex;flex-direction:column;gap:4px;min-width:0}
 .goal-v3-title{font-size:12px;font-weight:950;color:#e2e8f0;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .goal-card-v3.team .goal-v3-title{font-size:13px;text-transform:none;letter-spacing:0}
+.goal-v3-title-line{display:flex;align-items:baseline;gap:6px;min-width:0;max-width:100%}
+.goal-v3-title-line .goal-v3-title-prefix{font-size:13px;font-weight:950;color:#e2e8f0;flex-shrink:0;line-height:1.15}
+.goal-v3-title-line .goal-v3-team-name{font-size:13px;font-weight:900;color:#f8fafc;line-height:1.15;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .goal-v3-actions{display:flex;align-items:center;gap:5px;flex-wrap:nowrap;justify-content:flex-end;flex-shrink:0}
 .goal-v3-period{font-size:10px;color:#fff;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);border-radius:999px;padding:4px 8px;font-weight:900;white-space:nowrap;line-height:1.2}
 .goal-card-v3.team .goal-v3-period{color:#bfdbfe;background:rgba(96,165,250,.12);border-color:rgba(96,165,250,.3)}
 .goal-v3-body{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end}
 .goal-v3-label{font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.45px;font-weight:900;margin-bottom:2px}
-.goal-v3-target{font-size:28px;font-weight:950;letter-spacing:-.6px;line-height:1;color:var(--blue)}
+.goal-v3-target{font-size:28px;font-weight:950;letter-spacing:-.6px;line-height:1;color:#fbbf24}
 .goal-v3-percent{font-size:18px;font-weight:950;color:var(--blue);text-align:right;line-height:1}
 .goal-v3-progress-wrap{display:flex;flex-direction:column;gap:6px;margin-top:8px;padding-top:0}
 .goal-v3-progress-labels{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:10px;font-weight:950;line-height:1.2}
-.goal-v3-earned{color:#93c5fd;position:static}
+.goal-v3-earned{color:var(--hint);position:static}
 .goal-v3-left{color:#cbd5e1;text-align:right;position:static}
 .goal-card-v3.agency-goal .goal-v3-earned,.goal-card-v3.agency-goal .goal-v3-left{color:#cbd5e1}
 .goal-v3-progress{height:8px;background:rgba(255,255,255,.09);border-radius:999px;overflow:hidden}
@@ -214,8 +217,8 @@ body.subpage-open .page.active{
 .agency-goal-head{margin-bottom:8px}
 .agency-goal-stats{align-items:center;margin-bottom:0}
 .agency-goal-amounts{gap:10px;flex:1;min-width:0}
-.agency-goal-earned{font-size:20px;font-weight:950;color:var(--blue);line-height:1.05}
-.goal-card-v3.agency-goal--done .agency-goal-earned{color:var(--green)}
+.agency-goal-earned{font-size:20px;font-weight:950;color:var(--green);line-height:1.05}
+.goal-card-v3.agency-goal--done .agency-goal-earned,.goal-card-v3.agency-goal--done .agency-goal-target{color:#fbbf24!important}
 .agency-goal-target{font-size:20px!important;letter-spacing:-.4px;color:#fbbf24}
 .goal-card-v3.agency-goal .goal-v3-target.agency-goal-target{color:#fbbf24!important}
 .agency-goal-divider{width:1px;height:32px;background:rgba(255,255,255,.08);flex:0 0 1px}
@@ -319,6 +322,17 @@ body.operator-req-overlay-open{overflow:hidden}
 .salary-summary-pill{border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.05);color:var(--hint);border-radius:999px;padding:6px 10px;font-size:11px;font-weight:900;cursor:pointer;white-space:nowrap;line-height:1.2}
 .salary-summary-pill.has-owed{background:rgba(245,158,11,.14);border-color:rgba(245,158,11,.34);color:var(--orange)}
 .salary-page .tabs{margin-bottom:8px}
+.salary-tabs-row{display:flex;align-items:stretch;gap:8px;margin-bottom:8px}
+.salary-tabs-row .salary-tabs{flex:1;min-width:0;margin-bottom:0}
+.salary-tabs--with-sort .tab{padding-left:5px;padding-right:5px}
+.amount-sort-toggle{display:inline-flex;align-items:center;justify-content:center;width:36px;min-width:36px;height:100%;min-height:34px;padding:0;border-radius:10px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);color:var(--hint);cursor:pointer;flex-shrink:0;transition:background .12s,border-color .12s,transform .08s}
+.amount-sort-toggle:active{transform:scale(.97)}
+.amount-sort-toggle-arrows{display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:.82;gap:0}
+.amount-sort-arrow{font-size:11px;font-weight:900;opacity:.34}
+.amount-sort-arrow.is-active{color:var(--blue);opacity:1}
+.jf-filter-row{display:flex;align-items:flex-start;gap:8px;margin-top:8px}
+.jf-filter-row-main{flex:1;min-width:0}
+.jf-filter-row .jf-filter-bar{margin-top:0!important}
 .salary-tabs .tab{font-size:11px;padding:8px 6px}
 .salary-expenses-mount{display:block;width:100%;min-width:0}
 .salary-page--expenses .salary-expenses-mount{flex:1 1 auto;min-height:0}
@@ -482,6 +496,12 @@ body.operator-req-overlay-open{overflow:hidden}
 .pbtn.red{color:var(--red);background:rgba(248,113,113,.1)}
 .pbtn.blue{color:var(--blue);background:rgba(96,165,250,.1)}
 .pbtn.green{color:var(--green);background:rgba(74,222,128,.1)}
+.admin-card-head{display:flex;flex-direction:column;gap:8px;margin-bottom:7px}
+.admin-card-id{display:flex;align-items:center;gap:8px;min-width:0}
+.admin-card-id-text{flex:1;min-width:0}
+.admin-perm-actions{display:flex;flex-wrap:wrap;gap:6px}
+.admin-perm-actions .pbtn{flex:0 0 auto;min-width:34px;padding:6px 8px;text-align:center}
+
 .addbtn{width:100%;background:rgba(255,255,255,.04);border:1.5px dashed rgba(255,255,255,.14);color:var(--hint);border-radius:14px;padding:13px;font-size:13px;cursor:pointer;margin-top:6px;transition:all .15s}
 .addbtn:hover{border-color:rgba(255,255,255,.25);color:var(--text)}
 
@@ -561,9 +581,206 @@ option:hover{
 .jf-popover-foot-btn{flex:1;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);color:var(--hint);border-radius:8px;padding:7px 4px;font-size:12px;font-weight:700;cursor:pointer}
 .jf-popover-foot-btn--primary{background:rgba(37,99,235,.22);border-color:rgba(37,99,235,.38);color:var(--blue)}
 
+/* ── Requisites admin ── */
+.req-admin-crypto,
+.req-admin-detail{
+  min-width:0;
+}
+.req-admin-note{
+  border:1px solid rgba(74,222,128,.18);
+  background:rgba(74,222,128,.07);
+  color:var(--hint);
+  border-radius:12px;
+  padding:10px 11px;
+  margin-bottom:10px;
+  font-size:12px;
+  line-height:1.35;
+}
+.req-admin-type-list,
+.req-admin-wallet-list{
+  display:grid;
+  gap:8px;
+  min-width:0;
+}
+.req-admin-type-card{
+  width:100%;
+  min-width:0;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  text-align:left;
+  color:var(--text);
+  background:rgba(255,255,255,.045);
+  border:1px solid rgba(255,255,255,.09);
+  border-radius:14px;
+  padding:11px 12px;
+  cursor:pointer;
+}
+.req-admin-type-card.is-inactive,
+.req-admin-wallet-card.is-inactive{
+  background:rgba(248,113,113,.06);
+  border-color:rgba(248,113,113,.18);
+}
+.req-admin-type-main{
+  min-width:0;
+  flex:1;
+}
+.req-admin-type-title{
+  color:var(--green);
+  font-size:14px;
+  font-weight:950;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+.req-admin-type-card.is-inactive .req-admin-type-title{
+  color:var(--red);
+}
+.req-admin-type-path,
+.req-admin-type-meta,
+.req-admin-detail-path,
+.req-admin-detail-kicker,
+.req-admin-wallet-note{
+  color:var(--hint);
+  font-size:11px;
+  line-height:1.35;
+}
+.req-admin-type-meta{
+  margin-top:3px;
+}
+.req-admin-type-arrow{
+  color:var(--hint);
+  font-size:20px;
+  font-weight:700;
+  flex-shrink:0;
+}
+.req-admin-empty{
+  border:1px dashed rgba(255,255,255,.13);
+  border-radius:14px;
+  color:var(--hint);
+  font-size:12px;
+  padding:14px;
+  text-align:center;
+}
+.req-admin-empty--compact{
+  padding:11px;
+}
+.req-admin-detail-title{
+  color:var(--green);
+  font-size:18px;
+  font-weight:950;
+  line-height:1.15;
+  margin-top:2px;
+  overflow-wrap:anywhere;
+}
+.req-admin-actions{
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:8px;
+  margin-top:10px;
+}
+.req-admin-action,
+.req-admin-mini-btn{
+  min-width:0;
+  border-radius:10px;
+  border:1px solid rgba(255,255,255,.12);
+  background:rgba(255,255,255,.06);
+  color:var(--text);
+  font-size:11px;
+  font-weight:900;
+  padding:9px 8px;
+  cursor:pointer;
+}
+.req-admin-action--blue,
+.req-admin-mini-btn--blue{
+  background:rgba(37,99,235,.14);
+  border-color:rgba(37,99,235,.30);
+  color:var(--blue);
+}
+.req-admin-action--green,
+.req-admin-mini-btn--green{
+  background:rgba(74,222,128,.12);
+  border-color:rgba(74,222,128,.30);
+  color:var(--green);
+}
+.req-admin-action--red,
+.req-admin-mini-btn--red{
+  background:rgba(248,113,113,.12);
+  border-color:rgba(248,113,113,.30);
+  color:var(--red);
+}
+.req-admin-section{
+  margin-bottom:14px;
+}
+.req-admin-section-title{
+  color:var(--hint);
+  font-size:11px;
+  font-weight:950;
+  letter-spacing:.5px;
+  text-transform:uppercase;
+  margin:2px 2px 8px;
+}
+.req-admin-wallet-card{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) auto;
+  gap:9px;
+  align-items:start;
+  background:rgba(255,255,255,.045);
+  border:1px solid rgba(255,255,255,.09);
+  border-radius:14px;
+  padding:10px;
+  min-width:0;
+}
+.req-admin-wallet-body{
+  min-width:0;
+}
+.req-admin-wallet-title{
+  font-size:13px;
+  font-weight:950;
+}
+.req-admin-wallet-value{
+  width:100%;
+  text-align:left;
+  margin-top:6px;
+  background:rgba(255,255,255,.04);
+  border:1px solid rgba(255,255,255,.08);
+  border-radius:10px;
+  color:var(--text);
+  padding:8px 9px;
+  font-size:12px;
+  overflow-wrap:anywhere;
+  cursor:pointer;
+}
+.req-admin-wallet-note{
+  margin-top:5px;
+}
+.req-admin-wallet-actions{
+  display:flex;
+  flex-direction:column;
+  gap:5px;
+}
+.req-admin-mini-btn{
+  padding:7px 8px;
+  font-size:10px;
+}
+
 /* ── Misc ── */
 .empty{text-align:center;color:var(--hint);padding:36px 20px;font-size:13px;display:flex;flex-direction:column;align-items:center;gap:10px}
 .empty-icon{font-size:40px;opacity:.5}
+
+@media (max-width: 360px){
+  .req-admin-actions{
+    grid-template-columns:1fr;
+  }
+  .req-admin-wallet-card{
+    grid-template-columns:1fr;
+  }
+  .req-admin-wallet-actions{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+  }
+}
 
 @media (min-width: 900px){
   body{padding-left:18px;padding-right:18px}
@@ -596,11 +813,80 @@ canvas{max-width:100%;display:block;}
 /* Owner team page mock visual layer */
 .owner-team-mock{--panel:#0d1528;--sec:#111b32;--sec2:#16213a;--text:#f8fafc;--hint:#94a3b8;--blue:#60a5fa;--green:#4ade80;--orange:#f59e0b;--red:#f87171;--purple:#a78bfa;--team-color:#60a5fa;color:var(--text)}
 .owner-team-mock *{box-sizing:border-box}
-.owner-team-mock .topbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}.owner-team-mock .title{font-size:22px;font-weight:900;letter-spacing:-.4px}.owner-team-mock .subtitle{font-size:11px;color:var(--hint);margin-top:2px}.owner-team-mock .pill{border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);border-radius:999px;padding:7px 10px;font-size:11px;color:var(--hint);font-weight:800}.owner-team-mock .card{background:rgba(13,21,40,.88);border:1px solid rgba(255,255,255,.07);box-shadow:0 16px 40px rgba(0,0,0,.25);border-radius:18px;padding:13px;margin-bottom:10px;overflow:hidden}.owner-team-mock .ct{font-size:11px;color:var(--hint);text-transform:uppercase;letter-spacing:.6px;font-weight:900;margin-bottom:9px}.owner-team-mock .row{display:flex;align-items:center;gap:10px}.owner-team-mock .between{display:flex;align-items:center;justify-content:space-between;gap:10px}.owner-team-mock .muted{color:var(--hint)}.owner-team-mock .small{font-size:11px}.owner-team-mock .mini{font-size:10px}.owner-team-mock .metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}.owner-team-mock .metric{background:rgba(255,255,255,.05);border-radius:13px;padding:10px;min-height:63px}.owner-team-mock .metric .label{font-size:9px;color:var(--hint);text-transform:uppercase;font-weight:900;letter-spacing:.4px;margin-bottom:5px}.owner-team-mock .metric .value{font-size:14px;font-weight:900}.owner-team-mock .team-card{position:relative;border-radius:18px;padding:12px;margin-bottom:9px;border:1px solid rgba(255,255,255,.08);overflow:hidden;background:var(--sec);cursor:pointer;transition:transform .12s,border-color .12s}.owner-team-mock .team-card:active{transform:scale(.985);border-color:rgba(96,165,250,.35)}.owner-team-mock .team-card:before{content:"";position:absolute;inset:0;background:linear-gradient(135deg,var(--team-color),transparent 48%);opacity:.18;pointer-events:none}.owner-team-mock .team-card>*{position:relative}.owner-team-mock .avatar{width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--team-color);font-size:20px;font-weight:900;box-shadow:inset 0 0 0 2px rgba(255,255,255,.18);flex-shrink:0}.owner-team-mock .team-name{font-size:15px;font-weight:950}.owner-team-mock .badge{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:4px 7px;font-size:10px;font-weight:900;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06)}.owner-team-mock .badge.green{color:var(--green);border-color:rgba(74,222,128,.28);background:rgba(74,222,128,.1)}.owner-team-mock .badge.orange{color:var(--orange);border-color:rgba(245,158,11,.3);background:rgba(245,158,11,.1)}.owner-team-mock .badge.blue{color:var(--blue);border-color:rgba(96,165,250,.3);background:rgba(96,165,250,.1)}.owner-team-mock .ring{width:56px;height:56px;border-radius:50%;background:conic-gradient(var(--team-color) calc(var(--pct)*1%),rgba(255,255,255,.09) 0);display:flex;align-items:center;justify-content:center;flex-shrink:0}.owner-team-mock .ring span{width:42px;height:42px;border-radius:50%;background:#0d1528;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:950}.owner-team-mock .team-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:10px 0}.owner-team-mock .team-grid div{background:rgba(255,255,255,.045);border-radius:10px;padding:7px}.owner-team-mock .team-grid b{display:block;font-size:12px}.owner-team-mock .team-grid span{font-size:9px;color:var(--hint);text-transform:uppercase;font-weight:800}.owner-team-mock .op-list{display:flex;gap:5px;flex-wrap:wrap}.owner-team-mock .op-chip{border-radius:999px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08);font-size:10px;padding:4px 7px;color:var(--hint);font-weight:800}.owner-team-mock .op-chip:before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--team-color);margin-right:5px}.owner-team-mock .btn{border:0;border-radius:13px;background:rgba(96,165,250,.16);border:1.5px solid rgba(96,165,250,.35);color:var(--blue);font-weight:900;padding:10px 12px;cursor:pointer;width:100%}.owner-team-mock .btn.green{background:rgba(74,222,128,.12);border-color:rgba(74,222,128,.35);color:var(--green)}.owner-team-mock .btn.dark{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.1);color:var(--text)}.owner-team-mock .ui-chip-btn,.owner-team-mock .goal-v3-btn,.owner-team-mock .td2-mini-btn{display:inline-flex;align-items:center;justify-content:center;height:32px;padding:0 11px;border-radius:10px;font-size:11px;font-weight:800;line-height:1;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.06);color:var(--text);cursor:pointer;width:auto;white-space:nowrap;transition:background .12s,border-color .12s,transform .08s}.owner-team-mock .ui-chip-btn:active,.owner-team-mock .goal-v3-btn:active,.owner-team-mock .td2-mini-btn:active{transform:scale(.97)}.owner-team-mock .ui-chip-btn:disabled,.owner-team-mock .goal-v3-btn:disabled{opacity:.45;cursor:not-allowed;transform:none}.owner-team-mock .ui-chip-btn--blue{background:rgba(96,165,250,.14);border-color:rgba(96,165,250,.32);color:var(--blue)}.owner-team-mock .ui-chip-btn--rose{background:rgba(248,113,113,.12);border-color:rgba(248,113,113,.32);color:#fda4af}.owner-team-mock .ui-chip-btn--green{background:rgba(74,222,128,.12);border-color:rgba(74,222,128,.32);color:var(--green)}.owner-team-mock .ui-chip-btn--wide{width:100%;height:38px;margin-top:10px;font-size:12px;border-radius:12px}.owner-team-mock .split{display:grid;grid-template-columns:1fr 1fr;gap:8px}.owner-team-mock .field{margin-bottom:10px}.owner-team-mock .field label{display:block;font-size:10px;color:var(--hint);font-weight:900;text-transform:uppercase;letter-spacing:.5px;margin-bottom:5px}.owner-team-mock .input{width:100%;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);border-radius:11px;color:white;padding:10px 11px;outline:0;font-weight:700}.owner-team-mock .input:focus{border-color:rgba(96,165,250,.5)}.owner-team-mock .swatches{display:flex;gap:7px;flex-wrap:wrap}.owner-team-mock .swatch{width:28px;height:28px;border-radius:50%;border:2px solid transparent;cursor:pointer}.owner-team-mock .swatch.active{border-color:white}.owner-team-mock .icons{display:flex;gap:7px;flex-wrap:wrap}.owner-team-mock .iconpick{width:34px;height:34px;border-radius:12px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.06);font-size:18px;cursor:pointer}.owner-team-mock .iconpick.active{border-color:var(--blue);background:rgba(96,165,250,.18)}.owner-team-mock .operator-row{display:flex;align-items:center;gap:9px;padding:8px;border-radius:12px;background:rgba(255,255,255,.045);margin-bottom:6px;border-left:3px solid transparent}.owner-team-mock .operator-row.selected{border-left-color:var(--draft-color);background:rgba(96,165,250,.08)}.owner-team-mock .check{width:20px;height:20px;border-radius:7px;border:1.5px solid rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;font-size:12px}.owner-team-mock .selected .check{background:var(--draft-color);border-color:var(--draft-color);color:white}.owner-team-mock .dot{width:10px;height:10px;border-radius:50%;background:var(--draft-color)}.owner-team-mock .lead-permission{display:flex;align-items:center;gap:8px;padding:9px 10px;border-radius:13px;background:rgba(96,165,250,.10);border:1px solid rgba(96,165,250,.30);cursor:pointer;margin-bottom:8px}.owner-team-mock .lead-permission.on{background:rgba(96,165,250,.15);border-color:rgba(96,165,250,.52)}.owner-team-mock .lead-permission-title{font-size:13px;font-weight:900;line-height:1.15}.owner-team-mock .lead-permission-note{font-size:9px;color:#b9d7ff;margin-top:2px;line-height:1.25}.owner-team-mock .lead-permission-check{margin-left:auto;width:19px;height:19px;border-radius:6px;border:1.5px solid rgba(147,197,253,.75);display:flex;align-items:center;justify-content:center;color:white;font-size:13px;font-weight:950;background:rgba(59,130,246,.35);box-shadow:0 0 12px rgba(96,165,250,.28)}.owner-team-mock .lead-permission.on .lead-permission-check{background:#3b82f6;border-color:#93c5fd;box-shadow:0 0 16px rgba(96,165,250,.55)}.owner-team-mock .goal-amount{font-size:22px;font-weight:950;letter-spacing:-.45px;margin-top:3px}.owner-team-mock .error{display:none;background:rgba(248,113,113,.11);border:1px solid rgba(248,113,113,.3);color:var(--red);border-radius:12px;padding:9px;font-size:12px;font-weight:800;margin-bottom:10px}.owner-team-mock .error.show{display:block}.owner-team-mock .back-btn{width:auto;padding:8px 10px;font-size:11px;margin-bottom:8px}.owner-team-mock .td2-metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-bottom:10px}.owner-team-mock .td2-chip{background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.07);border-radius:14px;padding:9px 6px;text-align:center;min-height:64px}.owner-team-mock .td2-chip-label{font-size:8px;color:#aebde0;text-transform:uppercase;letter-spacing:.35px;font-weight:950;white-space:nowrap}.owner-team-mock .td2-chip-val{font-size:15px;font-weight:950;margin-top:7px;color:var(--blue);line-height:1.1}.owner-team-mock .td2-chip-val.green{color:var(--green)}.owner-team-mock .td2-chip-val.red{color:var(--red)}.owner-team-mock .td2-chip-note{font-size:9px;color:var(--hint);margin-top:3px}.owner-team-mock .td2-section-head{display:flex;align-items:center;justify-content:space-between;margin:12px 2px 8px}.owner-team-mock .td2-section-title{font-size:11px;color:var(--hint);text-transform:uppercase;letter-spacing:.55px;font-weight:950}.owner-team-mock .td2-mini-btn{width:auto!important;padding:0 11px!important;font-size:11px!important;border-radius:10px!important;height:32px!important}.owner-team-mock .td2-chart{padding:12px;background:rgba(13,21,40,.72)}.owner-team-mock .td2-bars{height:108px;display:flex;align-items:flex-end;gap:7px;padding:6px 0 0;position:relative}.owner-team-mock .td2-bars:after{content:"";position:absolute;left:0;right:0;top:25px;border-top:1.5px dashed rgba(96,165,250,.28)}.owner-team-mock .td2-bar-col{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0}.owner-team-mock .td2-bar{width:100%;border-radius:8px 8px 3px 3px;background:linear-gradient(180deg,var(--blue),rgba(167,139,250,.55));border:1px solid rgba(147,197,253,.35);box-shadow:0 10px 18px rgba(96,165,250,.08)}.owner-team-mock .td2-bar-day{font-size:9px;color:rgba(255,255,255,.45)}.owner-team-mock .td2-members{display:flex;flex-direction:column;gap:8px}.owner-team-mock .td2-member{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;background:rgba(13,21,40,.76);border:1px solid rgba(255,255,255,.075);border-radius:14px;padding:8px 9px;position:relative;overflow:hidden;cursor:pointer}.owner-team-mock .td2-member:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--team-color)}.owner-team-mock .td2-ava{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--team-color);font-weight:950;font-size:12px;box-shadow:inset 0 0 0 2px rgba(255,255,255,.17)}.owner-team-mock .td2-member-name{font-size:13px;font-weight:950}.owner-team-mock .td2-member-sub{font-size:10px;color:#aebde0;margin-top:2px}.owner-team-mock .td2-member-money{text-align:right;color:var(--blue);font-weight:950;font-size:17px}.owner-team-mock .td2-member-pct{font-size:10px;color:#aebde0;margin-top:2px}.owner-team-mock .td2-member-progress{grid-column:1 / -1;height:6px;background:rgba(255,255,255,.08);border-radius:999px;overflow:hidden}.owner-team-mock .td2-member-progress div{height:100%;background:linear-gradient(90deg,var(--blue),var(--purple));border-radius:999px}.owner-team-mock .td2-online{display:inline-flex;align-items:center;gap:4px;color:var(--green);font-size:10px;font-weight:850}.owner-team-mock .td2-online:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--green)}.owner-team-mock .goal-card-v3{position:relative;border-radius:18px;padding:12px 13px;border:1px solid rgba(255,255,255,.08);background:var(--sec);overflow:hidden;margin-bottom:9px}.owner-team-mock .goal-card-v3:before{content:"";position:absolute;inset:0;background:linear-gradient(135deg,rgba(96,165,250,.32),transparent 52%);opacity:.16;pointer-events:none}.owner-team-mock .goal-card-v3>*{position:relative}.owner-team-mock .goal-card-v3.agency-goal--done:before{background:linear-gradient(135deg,rgba(74,222,128,.35),transparent 52%);opacity:.18}.owner-team-mock .goal-card-v3.agency-goal--done{border-color:rgba(74,222,128,.22)}.owner-team-mock .goal-card-v3.team:before{background:linear-gradient(135deg,var(--team-color),transparent 52%);opacity:.18}.owner-team-mock .agency-goal-avatar{background:linear-gradient(135deg,#1d4ed8,#60a5fa)!important;font-size:18px}.owner-team-mock .agency-goal-head{margin-bottom:10px}.owner-team-mock .agency-goal-stats{align-items:center;margin-bottom:2px}.owner-team-mock .agency-goal-amounts{gap:12px;flex:1;min-width:0}.owner-team-mock .agency-goal-earned{font-size:22px;font-weight:950;color:var(--blue);line-height:1.05}.owner-team-mock .goal-card-v3.agency-goal--done .agency-goal-earned{color:var(--green)}.owner-team-mock .agency-goal-target{font-size:22px!important;letter-spacing:-.45px}.owner-team-mock .agency-goal-divider{width:1px;height:36px;background:rgba(255,255,255,.08);flex:0 0 1px}.owner-team-mock .agency-goal-grid{margin-bottom:0}.owner-team-mock .goal-v3-head{position:relative;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}.owner-team-mock .goal-v3-title{font-size:11px;text-transform:uppercase;letter-spacing:.55px;font-weight:950;color:#d6e4ff}.owner-team-mock .goal-card-v3.agency-goal .goal-v3-label{color:var(--hint)}.owner-team-mock .goal-card-v3.agency-goal .goal-v3-earned{color:#cbd5e1}.owner-team-mock .goal-card-v3.agency-goal .goal-v3-left{color:#cbd5e1}.owner-team-mock .goal-v3-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}.owner-team-mock .goal-v3-btn{width:auto!important;padding:0 11px!important;font-size:11px!important;border-radius:10px!important;height:32px!important}.owner-team-mock .goal-v3-period{font-size:10px;color:#fff;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.20);border-radius:999px;padding:5px 8px;font-weight:900;white-space:nowrap}.owner-team-mock .goal-card-v3.team .goal-v3-period{color:#bfdbfe;background:rgba(96,165,250,.12);border-color:rgba(96,165,250,.30)}.owner-team-mock .goal-v3-body{position:relative;display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end}.owner-team-mock .goal-v3-label{font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.45px;font-weight:900;margin-bottom:4px}.owner-team-mock .goal-v3-target{font-size:31px;font-weight:950;letter-spacing:-.8px;line-height:1;color:var(--blue)}.owner-team-mock .goal-card-v3.team .goal-v3-target{color:var(--blue)}.owner-team-mock .goal-v3-percent{font-size:20px;font-weight:950;color:var(--blue);text-align:right}.owner-team-mock .goal-card-v3.team .goal-v3-percent{color:var(--blue)}.owner-team-mock .goal-v3-meta{position:relative;display:flex;justify-content:space-between;gap:8px;font-size:11px;color:#cbd5e1;margin-top:8px}.owner-team-mock .goal-v3-progress-wrap{position:relative;margin-top:10px;padding-top:15px}.owner-team-mock .goal-v3-earned{position:absolute;left:0;top:0;font-size:10px;font-weight:950;color:#93c5fd}.owner-team-mock .goal-v3-left{position:absolute;right:0;top:0;font-size:10px;font-weight:950;color:#cbd5e1;text-align:right}.owner-team-mock .goal-card-v3.agency-goal .goal-v3-earned{color:#cbd5e1}.owner-team-mock .goal-v3-progress{height:9px;background:rgba(255,255,255,.09);border-radius:999px;overflow:hidden}.owner-team-mock .goal-v3-progress div{height:100%;border-radius:999px;background:linear-gradient(90deg,var(--blue),var(--purple))}.owner-team-mock .goal-card-v3.agency-goal--done .goal-v3-progress div{background:linear-gradient(90deg,#22c55e,#86efac)}.owner-team-mock .goal-card-v3.team .goal-v3-progress div{background:linear-gradient(90deg,var(--blue),var(--purple))}.owner-team-mock .goal-v3-warn{position:relative;margin-top:10px;background:rgba(245,158,11,.10);border:1px solid rgba(245,158,11,.23);color:#fbbf24;border-radius:12px;padding:8px 10px;font-size:11px;font-weight:900}.owner-team-mock .goal-card-v3 .metrics{position:relative;margin-top:11px}
+.owner-team-mock .topbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}.owner-team-mock .title{font-size:22px;font-weight:900;letter-spacing:-.4px}.owner-team-mock .subtitle{font-size:11px;color:var(--hint);margin-top:2px}.owner-team-mock .pill{border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);border-radius:999px;padding:7px 10px;font-size:11px;color:var(--hint);font-weight:800}.owner-team-mock .card{background:rgba(13,21,40,.88);border:1px solid rgba(255,255,255,.07);box-shadow:0 16px 40px rgba(0,0,0,.25);border-radius:18px;padding:13px;margin-bottom:10px;overflow:hidden}.owner-team-mock .ct{font-size:11px;color:var(--hint);text-transform:uppercase;letter-spacing:.6px;font-weight:900;margin-bottom:9px}.owner-team-mock .row{display:flex;align-items:center;gap:10px}.owner-team-mock .between{display:flex;align-items:center;justify-content:space-between;gap:10px}.owner-team-mock .muted{color:var(--hint)}.owner-team-mock .small{font-size:11px}.owner-team-mock .mini{font-size:10px}.owner-team-mock .metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}.owner-team-mock .metric{background:rgba(255,255,255,.05);border-radius:13px;padding:10px;min-height:63px}.owner-team-mock .metric .label{font-size:9px;color:var(--hint);text-transform:uppercase;font-weight:900;letter-spacing:.4px;margin-bottom:5px}.owner-team-mock .metric .value{font-size:14px;font-weight:900}.owner-team-mock .team-card{position:relative;border-radius:18px;padding:12px;margin-bottom:9px;border:1px solid rgba(255,255,255,.08);overflow:hidden;background:var(--sec);cursor:pointer;transition:transform .12s,border-color .12s}.owner-team-mock .team-card:active{transform:scale(.985);border-color:rgba(96,165,250,.35)}.owner-team-mock .team-card:before{content:"";position:absolute;inset:0;background:linear-gradient(135deg,var(--team-color),transparent 48%);opacity:.18;pointer-events:none}.owner-team-mock .team-card>*{position:relative}.owner-team-mock .avatar{width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--team-color);font-size:20px;font-weight:900;box-shadow:inset 0 0 0 2px rgba(255,255,255,.18);flex-shrink:0}.owner-team-mock .team-name{font-size:15px;font-weight:950}.owner-team-mock .badge{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:4px 7px;font-size:10px;font-weight:900;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06)}.owner-team-mock .badge.green{color:var(--green);border-color:rgba(74,222,128,.28);background:rgba(74,222,128,.1)}.owner-team-mock .badge.orange{color:var(--orange);border-color:rgba(245,158,11,.3);background:rgba(245,158,11,.1)}.owner-team-mock .badge.blue{color:var(--blue);border-color:rgba(96,165,250,.3);background:rgba(96,165,250,.1)}.owner-team-mock .ring{width:56px;height:56px;border-radius:50%;background:conic-gradient(var(--team-color) calc(var(--pct)*1%),rgba(255,255,255,.09) 0);display:flex;align-items:center;justify-content:center;flex-shrink:0}.owner-team-mock .ring span{width:42px;height:42px;border-radius:50%;background:#0d1528;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:950}.owner-team-mock .team-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin:10px 0}.owner-team-mock .team-grid div{background:rgba(255,255,255,.045);border-radius:10px;padding:7px}.owner-team-mock .team-grid b{display:block;font-size:12px}.owner-team-mock .team-grid span{font-size:9px;color:var(--hint);text-transform:uppercase;font-weight:800}.owner-team-mock .op-list{display:flex;gap:5px;flex-wrap:wrap}.owner-team-mock .op-chip{border-radius:999px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08);font-size:10px;padding:4px 7px;color:var(--hint);font-weight:800}.owner-team-mock .op-chip:before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--team-color);margin-right:5px}.owner-team-mock .btn{border:0;border-radius:13px;background:rgba(96,165,250,.16);border:1.5px solid rgba(96,165,250,.35);color:var(--blue);font-weight:900;padding:10px 12px;cursor:pointer;width:100%}.owner-team-mock .btn.green{background:rgba(74,222,128,.12);border-color:rgba(74,222,128,.35);color:var(--green)}.owner-team-mock .btn.dark{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.1);color:var(--text)}.owner-team-mock .ui-chip-btn,.owner-team-mock .goal-v3-btn,.owner-team-mock .td2-mini-btn{display:inline-flex;align-items:center;justify-content:center;height:32px;padding:0 11px;border-radius:10px;font-size:11px;font-weight:800;line-height:1;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.06);color:var(--text);cursor:pointer;width:auto;white-space:nowrap;transition:background .12s,border-color .12s,transform .08s}.owner-team-mock .ui-chip-btn:active,.owner-team-mock .goal-v3-btn:active,.owner-team-mock .td2-mini-btn:active{transform:scale(.97)}.owner-team-mock .ui-chip-btn:disabled,.owner-team-mock .goal-v3-btn:disabled{opacity:.45;cursor:not-allowed;transform:none}.owner-team-mock .ui-chip-btn--blue{background:rgba(96,165,250,.14);border-color:rgba(96,165,250,.32);color:var(--blue)}.owner-team-mock .ui-chip-btn--rose{background:rgba(248,113,113,.12);border-color:rgba(248,113,113,.32);color:#fda4af}.owner-team-mock .ui-chip-btn--green{background:rgba(74,222,128,.12);border-color:rgba(74,222,128,.32);color:var(--green)}.owner-team-mock .ui-chip-btn--wide{width:100%;height:38px;margin-top:10px;font-size:12px;border-radius:12px}.owner-team-mock .split{display:grid;grid-template-columns:1fr 1fr;gap:8px}.owner-team-mock .field{margin-bottom:10px}.owner-team-mock .field label{display:block;font-size:10px;color:var(--hint);font-weight:900;text-transform:uppercase;letter-spacing:.5px;margin-bottom:5px}.owner-team-mock .input{width:100%;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);border-radius:11px;color:white;padding:10px 11px;outline:0;font-weight:700}.owner-team-mock .input:focus{border-color:rgba(96,165,250,.5)}.owner-team-mock .swatches{display:flex;gap:7px;flex-wrap:wrap}.owner-team-mock .swatch{width:28px;height:28px;border-radius:50%;border:2px solid transparent;cursor:pointer}.owner-team-mock .swatch.active{border-color:white}.owner-team-mock .icons{display:flex;gap:7px;flex-wrap:wrap}.owner-team-mock .iconpick{width:34px;height:34px;border-radius:12px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.06);font-size:18px;cursor:pointer}.owner-team-mock .iconpick.active{border-color:var(--blue);background:rgba(96,165,250,.18)}.owner-team-mock .operator-row{display:flex;align-items:center;gap:9px;padding:8px;border-radius:12px;background:rgba(255,255,255,.045);margin-bottom:6px;border-left:3px solid transparent}.owner-team-mock .operator-row.selected{border-left-color:var(--draft-color);background:rgba(96,165,250,.08)}.owner-team-mock .check{width:20px;height:20px;border-radius:7px;border:1.5px solid rgba(255,255,255,.2);display:flex;align-items:center;justify-content:center;font-size:12px}.owner-team-mock .selected .check{background:var(--draft-color);border-color:var(--draft-color);color:white}.owner-team-mock .dot{width:10px;height:10px;border-radius:50%;background:var(--draft-color)}.owner-team-mock .lead-permission{display:flex;align-items:center;gap:8px;padding:9px 10px;border-radius:13px;background:rgba(96,165,250,.10);border:1px solid rgba(96,165,250,.30);cursor:pointer;margin-bottom:8px}.owner-team-mock .lead-permission.on{background:rgba(96,165,250,.15);border-color:rgba(96,165,250,.52)}.owner-team-mock .lead-permission-title{font-size:13px;font-weight:900;line-height:1.15}.owner-team-mock .lead-permission-note{font-size:9px;color:#b9d7ff;margin-top:2px;line-height:1.25}.owner-team-mock .lead-permission-check{margin-left:auto;width:19px;height:19px;border-radius:6px;border:1.5px solid rgba(147,197,253,.75);display:flex;align-items:center;justify-content:center;color:white;font-size:13px;font-weight:950;background:rgba(59,130,246,.35);box-shadow:0 0 12px rgba(96,165,250,.28)}.owner-team-mock .lead-permission.on .lead-permission-check{background:#3b82f6;border-color:#93c5fd;box-shadow:0 0 16px rgba(96,165,250,.55)}.owner-team-mock .goal-amount{font-size:22px;font-weight:950;letter-spacing:-.45px;margin-top:3px}.owner-team-mock .error{display:none;background:rgba(248,113,113,.11);border:1px solid rgba(248,113,113,.3);color:var(--red);border-radius:12px;padding:9px;font-size:12px;font-weight:800;margin-bottom:10px}.owner-team-mock .error.show{display:block}.owner-team-mock .back-btn{width:auto;padding:8px 10px;font-size:11px;margin-bottom:8px}.owner-team-mock .td2-metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin-bottom:10px}.owner-team-mock .td2-chip{background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.07);border-radius:14px;padding:9px 6px;text-align:center;min-height:64px}.owner-team-mock .td2-chip-label{font-size:8px;color:#aebde0;text-transform:uppercase;letter-spacing:.35px;font-weight:950;white-space:nowrap}.owner-team-mock .td2-chip-val{font-size:15px;font-weight:950;margin-top:7px;color:var(--blue);line-height:1.1}.owner-team-mock .td2-chip-val.green{color:var(--green)}.owner-team-mock .td2-chip-val.red{color:var(--red)}.owner-team-mock .td2-chip-note{font-size:9px;color:var(--hint);margin-top:3px}.owner-team-mock .td2-section-head{display:flex;align-items:center;justify-content:space-between;margin:12px 2px 8px}.owner-team-mock .td2-section-title{font-size:11px;color:var(--hint);text-transform:uppercase;letter-spacing:.55px;font-weight:950}.owner-team-mock .td2-mini-btn{width:auto!important;padding:0 11px!important;font-size:11px!important;border-radius:10px!important;height:32px!important}.owner-team-mock .td2-chart{padding:12px;background:rgba(13,21,40,.72)}.owner-team-mock .td2-bars{height:108px;display:flex;align-items:flex-end;gap:7px;padding:6px 0 0;position:relative}.owner-team-mock .td2-bars:after{content:"";position:absolute;left:0;right:0;top:25px;border-top:1.5px dashed rgba(96,165,250,.28)}.owner-team-mock .td2-bar-col{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0}.owner-team-mock .td2-bar{width:100%;border-radius:8px 8px 3px 3px;background:linear-gradient(180deg,var(--blue),rgba(167,139,250,.55));border:1px solid rgba(147,197,253,.35);box-shadow:0 10px 18px rgba(96,165,250,.08)}.owner-team-mock .td2-bar-day{font-size:9px;color:rgba(255,255,255,.45)}.owner-team-mock .td2-members{display:flex;flex-direction:column;gap:8px}.owner-team-mock .td2-member{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;background:rgba(13,21,40,.76);border:1px solid rgba(255,255,255,.075);border-radius:14px;padding:8px 9px;position:relative;overflow:hidden;cursor:pointer}.owner-team-mock .td2-member:before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--team-color)}.owner-team-mock .td2-ava{width:34px;height:34px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--team-color);font-weight:950;font-size:12px;box-shadow:inset 0 0 0 2px rgba(255,255,255,.17)}.owner-team-mock .td2-member-name{font-size:13px;font-weight:950}.owner-team-mock .td2-member-sub{font-size:10px;color:#aebde0;margin-top:2px}.owner-team-mock .td2-member-money{text-align:right;font-weight:950;font-size:17px}.owner-team-mock .td2-member-pct{font-size:10px;color:#aebde0;margin-top:2px}.owner-team-mock .td2-member-progress{grid-column:1 / -1;height:6px;background:rgba(255,255,255,.08);border-radius:999px;overflow:hidden}.owner-team-mock .td2-member-progress div{height:100%;background:linear-gradient(90deg,var(--blue),var(--purple));border-radius:999px}.owner-team-mock .td2-online{display:inline-flex;align-items:center;gap:4px;color:var(--green);font-size:10px;font-weight:850}.owner-team-mock .td2-online:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--green)}.owner-team-mock .goal-card-v3{position:relative;border-radius:18px;padding:12px 13px;border:1px solid rgba(255,255,255,.08);background:var(--sec);overflow:hidden;margin-bottom:9px}.owner-team-mock .goal-card-v3:before{content:"";position:absolute;inset:0;background:linear-gradient(135deg,rgba(96,165,250,.32),transparent 52%);opacity:.16;pointer-events:none}.owner-team-mock .goal-card-v3>*{position:relative}.owner-team-mock .goal-card-v3.agency-goal--done:before{background:linear-gradient(135deg,rgba(74,222,128,.35),transparent 52%);opacity:.18}.owner-team-mock .goal-card-v3.agency-goal--done{border-color:rgba(74,222,128,.22)}.owner-team-mock .goal-card-v3.team:before{background:linear-gradient(135deg,var(--team-color),transparent 52%);opacity:.18}.owner-team-mock .agency-goal-avatar{background:linear-gradient(135deg,#1d4ed8,#60a5fa)!important;font-size:18px}.owner-team-mock .agency-goal-head{margin-bottom:10px}.owner-team-mock .agency-goal-stats{align-items:center;margin-bottom:2px}.owner-team-mock .agency-goal-amounts{gap:12px;flex:1;min-width:0}.owner-team-mock .agency-goal-earned{font-size:22px;font-weight:950;color:var(--blue);line-height:1.05}.owner-team-mock .goal-card-v3.agency-goal--done .agency-goal-earned,.goal-card-v3.agency-goal--done .agency-goal-target{color:#fbbf24!important}.owner-team-mock .agency-goal-target{font-size:22px!important;letter-spacing:-.45px}.owner-team-mock .agency-goal-divider{width:1px;height:36px;background:rgba(255,255,255,.08);flex:0 0 1px}.owner-team-mock .agency-goal-grid{margin-bottom:0}.owner-team-mock .goal-v3-head{position:relative;display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}.owner-team-mock .goal-v3-title{font-size:11px;text-transform:uppercase;letter-spacing:.55px;font-weight:950;color:#d6e4ff}.owner-team-mock .goal-card-v3.agency-goal .goal-v3-label{color:var(--hint)}.owner-team-mock .goal-card-v3.agency-goal .goal-v3-earned{color:#cbd5e1}.owner-team-mock .goal-card-v3.agency-goal .goal-v3-left{color:#cbd5e1}.owner-team-mock .goal-v3-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}.owner-team-mock .goal-v3-btn{width:auto!important;padding:0 11px!important;font-size:11px!important;border-radius:10px!important;height:32px!important}.owner-team-mock .goal-v3-period{font-size:10px;color:#fff;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.20);border-radius:999px;padding:5px 8px;font-weight:900;white-space:nowrap}.owner-team-mock .goal-card-v3.team .goal-v3-period{color:#bfdbfe;background:rgba(96,165,250,.12);border-color:rgba(96,165,250,.30)}.owner-team-mock .goal-v3-body{position:relative;display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end}.owner-team-mock .goal-v3-label{font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.45px;font-weight:900;margin-bottom:4px}.owner-team-mock .goal-v3-target{font-size:31px;font-weight:950;letter-spacing:-.8px;line-height:1;color:var(--blue)}.owner-team-mock .goal-card-v3.team .goal-v3-target{color:var(--blue)}.owner-team-mock .goal-v3-percent{font-size:20px;font-weight:950;color:var(--blue);text-align:right}.owner-team-mock .goal-card-v3.team .goal-v3-percent{color:var(--blue)}.owner-team-mock .goal-v3-meta{position:relative;display:flex;justify-content:space-between;gap:8px;font-size:11px;color:#cbd5e1;margin-top:8px}.owner-team-mock .goal-v3-progress-wrap{position:relative;margin-top:10px;padding-top:15px}.owner-team-mock .goal-v3-earned{position:absolute;left:0;top:0;font-size:10px;font-weight:950;color:#93c5fd}.owner-team-mock .goal-v3-left{position:absolute;right:0;top:0;font-size:10px;font-weight:950;color:#cbd5e1;text-align:right}.owner-team-mock .goal-card-v3.agency-goal .goal-v3-earned{color:#cbd5e1}.owner-team-mock .goal-v3-progress{height:9px;background:rgba(255,255,255,.09);border-radius:999px;overflow:hidden}.owner-team-mock .goal-v3-progress div{height:100%;border-radius:999px;background:linear-gradient(90deg,var(--blue),var(--purple))}.owner-team-mock .goal-card-v3.agency-goal--done .goal-v3-progress div{background:linear-gradient(90deg,#22c55e,#86efac)}.owner-team-mock .goal-card-v3.team .goal-v3-progress div{background:linear-gradient(90deg,var(--blue),var(--purple))}.owner-team-mock .goal-v3-warn{position:relative;margin-top:10px;background:rgba(245,158,11,.10);border:1px solid rgba(245,158,11,.23);color:#fbbf24;border-radius:12px;padding:8px 10px;font-size:11px;font-weight:900}.owner-team-mock .goal-card-v3 .metrics{position:relative;margin-top:11px}
 .owner-team-mock .team-ops-count-badge{display:inline-flex;align-items:center;padding:6px 12px;border-radius:10px;border:1px solid rgba(96,165,250,.35);background:rgba(96,165,250,.12);font-size:12px;font-weight:900;color:#dbeafe;letter-spacing:.2px}
 @media (max-width:370px){.owner-team-mock .td2-metrics{grid-template-columns:repeat(2,1fr)}.owner-team-mock .metrics{grid-template-columns:1fr}.owner-team-mock .goal-v3-head{align-items:flex-start;flex-direction:column}.owner-team-mock .goal-v3-actions{width:100%;justify-content:space-between}}
 .owner-team-mock .td2-members{gap:6px}
-.owner-team-mock .td2-member{padding:8px 9px;gap:8px;border-radius:14px}
+.owner-team-mock .td2-member{padding:8px 9px;gap:8px 10px;border-radius:14px}
+.owner-team-mock .td2-member:before{display:none}
+.owner-team-mock .td2-member{
+  grid-template-columns:auto minmax(0,1fr) auto;
+  grid-template-areas:
+    "ava main money"
+    "break break break"
+    "prog prog prog";
+  align-items:center;
+}
+.owner-team-mock .td2-member-ava{grid-area:ava;flex-shrink:0;line-height:0}
+.owner-team-mock .td2-member-main{grid-area:main;min-width:0}
+.owner-team-mock .td2-member-money{grid-area:money;text-align:right;align-self:start;white-space:nowrap}
+.owner-team-mock .td2-member-breakdown{
+  grid-area:break;
+  display:flex;
+  flex-direction:row;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:center;
+  gap:8px 12px;
+  width:100%;
+  min-width:0;
+  background:rgba(16,185,129,.075);
+  border-radius:9px;
+  padding:6px 8px;
+  color:#4ade80;
+  font-size:9px;
+  font-weight:800;
+  line-height:1.12;
+}
+.owner-team-mock .td2-member-breakdown span{display:inline-flex;align-items:center;gap:5px;min-width:0;white-space:nowrap}
+.owner-team-mock .td2-member-breakdown b{font-size:8px;text-transform:uppercase;color:rgba(187,247,208,.72);letter-spacing:.25px}
+.owner-team-mock .td2-member-progress{
+  grid-area:prog;
+  grid-column:1 / -1;
+  justify-self:stretch;
+  align-self:stretch;
+  width:100%;
+  min-width:0;
+  height:6px;
+  background:rgba(255,255,255,.08);
+  border-radius:999px;
+  overflow:hidden;
+}
+.owner-team-mock .td2-member-progress-fill{
+  display:block;
+  height:100%;
+  width:calc(var(--member-pct, 0) * 1%);
+  max-width:100%;
+  min-width:0;
+  border-radius:999px;
+  background:linear-gradient(90deg,var(--blue),var(--purple));
+  transition:width .35s ease;
+}
+@media (min-width:640px){
+  .owner-team-mock .td2-member{
+    grid-template-columns:auto minmax(0,1fr) auto auto;
+    grid-template-areas:
+      "ava main break money"
+      "prog prog prog prog";
+  }
+  .owner-team-mock .td2-member-breakdown{
+    justify-content:center;
+    flex-wrap:nowrap;
+    width:auto;
+    max-width:100%;
+  }
+  .owner-team-mock .td2-member-money{align-self:center}
+}
 .owner-team-mock .td2-section-head{margin:8px 2px 6px}
 .owner-team-mock .goal-card-v3{padding:11px 12px}
 .owner-team-mock .goal-v3-head{margin-bottom:6px;align-items:flex-start}
@@ -642,6 +928,8 @@ canvas{max-width:100%;display:block;}
 .agency-goal-amounts{display:grid!important;grid-template-columns:minmax(0,1fr) 1px minmax(0,1fr);align-items:center;gap:clamp(7px,2.4vw,12px);min-width:0}
 .agency-goal-amounts > div{min-width:0}
 .agency-goal-divider{height:clamp(28px,8vw,36px)}
+.goal-card-v3.agency-goal .ring{width:calc(var(--app-ring) + 6px);height:calc(var(--app-ring) + 6px);transform:translateX(-5px)}
+.goal-card-v3.agency-goal .ring span{width:calc(var(--app-ring-inner) + 6px);height:calc(var(--app-ring-inner) + 6px)}
 .agency-goal-earned,.agency-goal-target,.owner-team-mock .agency-goal-earned,.owner-team-mock .agency-goal-target{font-size:var(--app-money)!important;letter-spacing:-.35px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .goal-v3-target,.owner-team-mock .goal-v3-target{font-size:var(--app-goal-money)}
 .goal-card-v3 .ring,.owner-team-mock .ring{width:var(--app-ring);height:var(--app-ring)}
@@ -653,9 +941,10 @@ canvas{max-width:100%;display:block;}
 .td2-metrics,.td2-metrics--compact,.owner-team-mock .td2-metrics{grid-template-columns:repeat(auto-fit,minmax(92px,1fr))}
 .td2-chip,.owner-team-mock .td2-chip{min-height:0;padding:clamp(6px,2vw,9px) clamp(4px,1.6vw,6px)}
 .td2-chip-val,.owner-team-mock .td2-chip-val{font-size:clamp(13px,3.6vw,15px)}
-.teams-toolbar{display:grid!important;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px!important}
-.teams-toolbar .ct{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.teams-toolbar-actions{display:flex;flex-wrap:wrap;gap:6px!important;justify-content:flex-end}
+.teams-toolbar{display:flex!important;align-items:center;gap:8px!important;flex-wrap:nowrap}
+.teams-toolbar-title{flex:0 0 auto;font-size:16px;font-weight:900;color:var(--text);letter-spacing:-.3px;white-space:nowrap;margin:0;padding-right:4px}
+.teams-toolbar-actions{display:flex;flex:1 1 auto;min-width:0;flex-wrap:wrap;gap:5px!important;justify-content:flex-end}
+.teams-toolbar .ui-chip-btn{height:28px;padding:0 9px;border-radius:9px;font-size:10px;font-weight:800}
 .salary-page-title{font-size:clamp(15px,4.8vw,17px)}
 .salary-summary-pill{font-size:clamp(10px,3vw,11px);padding:clamp(5px,1.8vw,6px) clamp(8px,2.5vw,10px)}
 .salary-page .tabs{border-radius:clamp(12px,3.8vw,14px)}
@@ -672,9 +961,9 @@ canvas{max-width:100%;display:block;}
   .goal-v3-head,.owner-team-mock .goal-v3-head{flex-wrap:wrap}
   .goal-v3-head-main{flex:1 1 170px}
   .goal-card-v3 .small.muted{font-size:10px}
-  .teams-toolbar{grid-template-columns:1fr}
-  .teams-toolbar .ct{white-space:normal;line-height:1.15}
-  .teams-toolbar-actions{justify-content:flex-start}
+  .teams-toolbar .ui-chip-btn{height:26px;padding:0 8px;font-size:10px}
+  .teams-toolbar-title{font-size:15px}
+  .teams-toolbar-actions{justify-content:flex-end}
   .salary-list{grid-template-columns:1fr}
 }
 
@@ -771,20 +1060,21 @@ canvas{max-width:100%;display:block;}
 .team-card-head-avatar{grid-area:avatar;display:flex;align-items:flex-start}
 .team-card-head-title{grid-area:title;min-width:0}
 .team-card-head-sub{grid-area:sub;min-width:0;line-height:1.25}
-.team-card-title-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;width:100%;flex-wrap:nowrap}
-.team-card-title-row .team-name{min-width:0;flex:0 1 auto;font-size:15px;font-weight:900;line-height:1.15}
-.team-card-title-meta{display:flex;align-items:baseline;justify-content:flex-end;gap:8px;flex-shrink:0;margin-left:auto}
+.team-card-title-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px;width:100%;flex-wrap:wrap}
+.team-card-title-row .team-name{min-width:0;flex:1 1 auto;font-size:15px;font-weight:900;line-height:1.15;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.team-card-title-meta{display:flex;align-items:baseline;justify-content:flex-end;gap:8px;flex:0 1 auto;flex-shrink:0;margin-left:auto}
 .team-card-today{font-size:10px;color:var(--hint);font-weight:800;white-space:nowrap;flex-shrink:0;line-height:1.2}
 .team-card-srok{font-size:10px;font-weight:900;color:#bfdbfe;white-space:nowrap;line-height:1.2;text-align:right}
 .team-card-srok.is-overdue{color:#fb923c}
 .team-card-days-inline{font-size:10px;font-weight:900;color:#bfdbfe;white-space:nowrap;flex-shrink:0;line-height:1.2}
 .team-card-days-inline.is-overdue{color:#fb923c}
 .team-card--static{cursor:default;pointer-events:none}
-.team-card--static .team-card-online,.team-card--static .team-card-detail-actions,.team-card--static .team-card-metric--clickable,.team-card--static .ui-chip-btn,.team-card--static button,.team-card--static .team-operators-sheet-trigger{pointer-events:auto;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.team-card--static .team-card-online,.team-card--static .team-card-detail-bottom-actions,.team-card--static .team-card-metric--clickable,.team-card--static .ui-chip-btn,.team-card--static button,.team-card--static .team-operators-sheet-trigger{pointer-events:auto;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .owner-team-mock .team-card.team-card--static{cursor:default;pointer-events:none}
 .owner-team-mock .team-card.team-card--static:active{transform:none;border-color:rgba(255,255,255,.08)}
 .team-card--detail{margin-bottom:12px}
-.team-card-detail-actions{display:flex;align-items:center;gap:4px;flex-shrink:0;margin-right:6px}
+.team-card-detail-bottom-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap;width:100%;margin-left:auto}
+.team-card-bottom--detail{margin-top:8px}
 .team-card .ui-chip-btn--xs{height:24px;padding:0 7px;border-radius:8px;font-size:9px;font-weight:800}
 .team-card-goal-remaining-row{display:flex;align-items:baseline;justify-content:flex-end;gap:6px;flex-wrap:nowrap;text-align:right;min-width:0;max-width:min(46vw,170px)}
 .team-card-goal-days-inline,.team-card-goal-remaining-text{font-size:clamp(11px,3.1vw,13px);font-weight:950;line-height:1.1;white-space:nowrap}
@@ -799,16 +1089,31 @@ canvas{max-width:100%;display:block;}
 .team-card-online-val{display:block;font-size:clamp(13px,3.6vw,15px);font-weight:950;line-height:1.05;margin-top:2px}
 .team-card-online-count{color:var(--green)!important}
 .team-card-online-total{color:var(--hint);font-weight:800;font-size:clamp(11px,3.1vw,12px)}
-.team-card-goal-row{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin:6px 0 8px}
+.team-card-goal-row{display:flex;flex-direction:column;gap:1px;margin:6px 0 2px}
+.team-card-goal-stats{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:var(--app-gap)}
+.team-card-goal-stats--no-ring{grid-template-columns:minmax(0,1fr)}
+.goal-card-v3.team .team-card-goal-row{margin:4px 0 0}
+.team-card-goal-amounts{display:grid;grid-template-columns:minmax(0,1fr) 1px minmax(0,1fr);align-items:end;gap:clamp(7px,2.4vw,12px);min-width:0}
+.team-card-goal-amounts>div{min-width:0}
+.team-card-goal-divider{width:1px;height:clamp(28px,8vw,36px);background:rgba(255,255,255,.08);align-self:end}
+.team-card-goal-amounts .goal-v3-label{margin-bottom:3px;line-height:1}
+.team-card-goal-block{min-width:0}
+.team-card-goal-block--target{flex:1}
+.team-card-goal-right{display:flex;align-items:center;gap:7px;flex-shrink:0}
+.team-card-goal-block--earned{text-align:right;min-width:0}
+.team-card-goal-block .goal-v3-label{margin-bottom:3px;line-height:1}
+.team-card-goal-ring{flex:0 0 auto}
 .team-card-goal-main{min-width:0;flex:1}
-.team-card-goal-target{font-size:clamp(22px,6vw,28px);font-weight:950;letter-spacing:-.6px;line-height:1;color:var(--blue)}
-.team-card-goal-earned{margin-top:6px;font-size:10px;font-weight:950;color:#93c5fd;line-height:1.2}
+.team-card-goal-target{font-size:var(--app-money)!important;font-weight:950;letter-spacing:-.35px;line-height:1;color:#fbbf24;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.team-card-goal-earned{margin-top:6px;font-size:10px;font-weight:950;line-height:1.2}
+.team-card-goal-earned-amount{font-size:var(--app-money)!important;font-weight:950;letter-spacing:-.35px;line-height:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .team-card-goal-side{display:flex;align-items:center;gap:8px;flex-shrink:0}
+.team-card-goal-row>.team-card-goal-remaining-text{font-size:10px;font-weight:700;color:var(--hint);line-height:1.15;margin-top:-1px}
 .team-card-goal-side .team-card-goal-remaining-text{font-size:clamp(11px,3.1vw,13px);font-weight:950;color:#cbd5e1;line-height:1.1;white-space:nowrap;text-align:right}
 
 .team-card .ring{width:var(--app-ring);height:var(--app-ring);border-radius:50%;background:conic-gradient(from -90deg,var(--blue) 0deg,var(--purple) calc(var(--pct)*3.6deg),rgba(255,255,255,.09) calc(var(--pct)*3.6deg));display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .team-card .ring span{width:var(--app-ring-inner);height:var(--app-ring-inner);border-radius:50%;background:#0d1528;display:flex;align-items:center;justify-content:center;font-size:clamp(10px,3vw,11px);font-weight:950;color:var(--blue)}
-.team-card-metrics-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(52px,auto));gap:6px;width:100%;margin:8px 0 10px}
+.team-card-metrics-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(52px,auto));gap:6px;width:100%;margin:4px 0 10px}
 .team-card-metrics-grid .team-card-metric{background:rgba(255,255,255,.045);border-radius:10px;padding:clamp(6px,1.9vw,8px);min-height:52px;display:flex;flex-direction:column;justify-content:center;min-width:0;text-align:left}
 .team-card-metrics-grid span{display:block;font-size:clamp(8px,2.3vw,9px);color:var(--hint);text-transform:uppercase;font-weight:800;letter-spacing:.2px}
 .team-card-metrics-grid b{display:block;font-size:clamp(11px,3.1vw,12px);font-weight:950;line-height:1.15;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -830,11 +1135,22 @@ canvas{max-width:100%;display:block;}
   .team-metrics-grid .team-metric-cell:nth-child(-n+3){grid-column:span 12}
   .team-metrics-grid .team-metric-cell:nth-child(n+4){grid-column:span 6}
   .team-card-metrics-grid{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(48px,auto))}
+  .team-card-title-row{align-items:flex-start}
+  .team-card-title-row .team-name{flex:1 1 100%;white-space:normal;overflow:visible;text-overflow:clip}
+  .team-card-title-meta{flex:1 1 100%;justify-content:flex-start;margin-left:0;margin-top:2px}
+  .team-card-head-meta{align-items:flex-end}
+  .team-card-detail-bottom-actions{justify-content:space-between}
 }
 .owner-team-mock .team-card-bottom{margin-top:8px;gap:8px;align-items:center}
+.team-card-bottom-actions{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:8px;width:100%}
+.team-card-bottom-actions .team-card-bottom-btn,.team-card-bottom-actions .ui-chip-btn{flex:1 1 0;min-width:0;max-width:calc(50% - 4px);height:32px;display:inline-flex;align-items:center;justify-content:center;border-radius:10px;font-size:11px;font-weight:800}
+.team-card-bottom-actions .team-operators-sheet-trigger{justify-content:center;text-align:center}
+.team-card-bottom-actions--solo .team-card-bottom-btn{flex:0 0 auto;max-width:none}
 .owner-team-mock .team-card-bottom .row{flex-shrink:0;flex-wrap:wrap;justify-content:flex-end}
 .owner-team-mock .team-operators-sheet-trigger{display:inline-flex;align-items:center;justify-content:flex-start;gap:6px;flex:0 0 auto;width:auto;min-height:30px;border:1px solid rgba(255,255,255,.10);background:rgba(255,255,255,.04);color:#dbe6ff;border-radius:11px;padding:6px 10px;font-size:11px;font-weight:800;cursor:pointer;box-shadow:none}
 .owner-team-mock .team-operators-sheet-trigger-meta{display:inline;color:#9fb4d8;font-size:11px;font-weight:850;min-width:0;height:auto;padding:0;background:transparent;border:0}
+.owner-team-mock .team-card-bottom-actions .team-operators-sheet-trigger,.owner-team-mock .team-card-bottom-actions .ui-chip-btn{flex:1 1 0!important;max-width:calc(50% - 4px);height:32px;min-height:32px;justify-content:center;padding:0 10px}
+.owner-team-mock .team-card-bottom-actions--solo .team-operators-sheet-trigger{flex:0 0 auto!important;max-width:none}
 .owner-team-mock .team-operators-sheet-list{display:flex;flex-direction:column;gap:8px}
 .owner-team-mock .team-operators-sheet-row{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:10px 11px;border-radius:14px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.08)}
 .owner-team-mock .team-operators-sheet-ava{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-size:12px;font-weight:950;box-shadow:inset 0 0 0 2px rgba(255,255,255,.18)}
@@ -842,7 +1158,7 @@ canvas{max-width:100%;display:block;}
 .owner-team-mock .team-operators-sheet-name{font-size:13px;font-weight:900;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .owner-team-mock .team-operators-sheet-sub{font-size:10px;color:#aebde0;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .owner-team-mock .team-operators-sheet-side{text-align:right}
-.owner-team-mock .team-operators-sheet-money{font-size:14px;font-weight:950;color:var(--blue);line-height:1.1}
+.owner-team-mock .team-operators-sheet-money{font-size:14px;font-weight:950;line-height:1.1}
 .owner-team-mock .team-operators-sheet-pct{font-size:10px;color:#aebde0;margin-top:3px}
 
 
@@ -864,8 +1180,10 @@ canvas{max-width:100%;display:block;}
 }
 @media (max-width:430px){
   .owner-team-mock .team-card{min-height:0}
-  .owner-team-mock .team-card-bottom{flex-direction:column;align-items:stretch}
-  .owner-team-mock .team-card-bottom .row{justify-content:space-between}
+  .owner-team-mock .team-card-bottom-actions{flex-direction:row;align-items:center}
+  .owner-team-mock .team-card-bottom-actions .team-card-bottom-btn,.owner-team-mock .team-card-bottom-actions .ui-chip-btn{height:30px;font-size:10px}
+  .owner-team-mock .team-card-bottom--detail{flex-direction:row;align-items:center}
+  .owner-team-mock .team-card-bottom--detail .team-card-detail-bottom-actions{justify-content:space-between}
   .owner-team-mock .team-operators-sheet-row{grid-template-columns:auto 1fr}
   .owner-team-mock .team-operators-sheet-side{grid-column:2;text-align:left}
   .salary-page-title{margin-bottom:6px}

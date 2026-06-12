@@ -18,6 +18,10 @@
 
     const headers = new Headers(next.headers || (typeof input !== "string" && input.headers) || {});
     if (!headers.has("X-Telegram-Init-Data")) headers.set("X-Telegram-Init-Data", initData);
+    const viewAsToken = String(global.MiniAppViewAsToken || "").trim();
+    if (viewAsToken && !headers.has("X-MiniApp-View-As-Token")) {
+      headers.set("X-MiniApp-View-As-Token", viewAsToken);
+    }
     return Object.assign({}, next, { headers: headers });
   }
 

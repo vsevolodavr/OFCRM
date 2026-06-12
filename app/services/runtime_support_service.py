@@ -134,7 +134,7 @@ def _miniapp_url() -> str:
     return f"{MINI_APP_URL}?v={version}" if version else MINI_APP_URL
 
 
-def _telegram_send_message(chat_id: int | str | None, text: str, button_text: str = "Открыть приложение 👑") -> bool:
+def _telegram_send_message(chat_id: int | str | None, text: str, button_text: str = "Открыть приложение") -> bool:
     if not BOT_TOKEN or not chat_id:
         return False
     payload = {
@@ -149,6 +149,7 @@ def _telegram_send_message(chat_id: int | str | None, text: str, button_text: st
                         {
                             "text": button_text,
                             "web_app": {"url": _miniapp_url()},
+                            "style": "primary",
                         }
                     ]
                 ]
@@ -239,27 +240,12 @@ def _income_note_details_text(note: str) -> str:
     return ("\n" + "\n".join(lines)) if lines else ""
 
 
-def notify_admins_bot(title: str, body: str, payload: dict | None = None):
+def notify_admins_bot(title: str, body: str, payload: dict | None = None, operator_id: str | None = None):
+    from app.services.admin_bot_message_service import format_admin_bot_message
+
     p = payload or {}
-    amount = p.get("amount")
-    money = f"\nСумма: ${float(amount):.2f}" if amount not in (None, "", 0, "0") else ""
-    details = _income_note_details_text(p.get("note") or "")
-    req = p.get("requisite") or {}
-    if req:
-        req_details = "\n".join(
-            [
-                f"Реквизит: {req.get('title') or req.get('network') or req.get('payment_type') or ''}",
-                f"Значение: {req.get('value') or ''}",
-            ]
-        )
-        details = f"{details}{req_details}\n" if details else f"{req_details}\n"
-    text = (
-        f"<b>{title}</b>\n"
-        f"{body or 'Требуется действие в приложении.'}"
-        f"{money}"
-        f"{details}\n\n"
-        "Действие выполняется в Mini App."
-    )
+    op_id = operator_id or p.get("operator_id")
+    text = format_admin_bot_message(p, operator_id=op_id, title=title, body=body)
     for tg_id in _admin_telegram_ids():
         _telegram_send_message(tg_id, text)
 

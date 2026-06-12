@@ -68,10 +68,10 @@ def late_income_bounds_payload() -> tuple[dict, int]:
     bounds = late_income_month_bounds()
     return {
         "ok": True,
-        "min_date": bounds["min_date"],
+        "min_date": "",
         "max_date": bounds["max_date"],
         "max_time": bounds["max_time"],
-        "month_label": bounds["month_label"],
+        "month_label": "",
         "timezone": bounds["timezone"],
         "now": bounds["now"],
     }, 200
@@ -90,21 +90,8 @@ def validate_late_income_occurred_at(raw_late_dt: str, now: datetime | None = No
             "now": current_now.isoformat(),
         }
 
-    month = late_income_month_bounds(current_now)
-    if parsed_utc < month["from"] or parsed_utc > month["to"]:
-        return None, "late_income_out_of_current_month", {
-            "month_label": month.get("month_label") or "",
-            "month_from": month["from"].isoformat(),
-            "month_to": month["to"].isoformat(),
-            "period_label": month.get("month_label") or "",
-            "period_from": month["from"].isoformat(),
-            "period_to": month["to"].isoformat(),
-        }
-
     return parsed_utc, None, {
-        "month_label": month.get("month_label") or "",
-        "month_from": month["from"].isoformat(),
-        "month_to": month["to"].isoformat(),
+        "timezone": PAYROLL_TIMEZONE,
         "now": current_now.isoformat(),
     }
 
@@ -123,6 +110,35 @@ def reconcile_operator_payroll_after_income(operator_id: str | None) -> None:
 
 def ensure_payroll_schema():
     return
+
+
+DEFAULT_OPERATOR_MODEL_PAYOUT_PERCENT = payroll_repo.DEFAULT_OPERATOR_MODEL_PAYOUT_PERCENT
+DEFAULT_MODEL_PAYOUT_PERCENT = payroll_repo.DEFAULT_MODEL_PAYOUT_PERCENT
+
+
+def seed_operator_payroll_defaults(operator_id: str, user_id: str | None = None):
+    """Assign default operator payout percents for all active models."""
+    if not (operator_id or "").strip():
+        return
+    ensure_payroll_schema()
+    payroll_repo.seed_operator_model_payout_defaults(
+        str(operator_id),
+        DEFAULT_OPERATOR_MODEL_PAYOUT_PERCENT,
+        user_id,
+    )
+
+
+def seed_model_payroll_defaults(model_id: str, user_id: str | None = None):
+    """Assign default model payout percent and operator percents for a new model."""
+    if not (model_id or "").strip():
+        return
+    ensure_payroll_schema()
+    payroll_repo.seed_model_payout_default(model_id, DEFAULT_MODEL_PAYOUT_PERCENT, user_id)
+    payroll_repo.seed_operator_model_payout_defaults_for_model(
+        model_id,
+        DEFAULT_OPERATOR_MODEL_PAYOUT_PERCENT,
+        user_id,
+    )
 
 
 def _month_last_day(year: int, month: int) -> int:
@@ -166,6 +182,60 @@ def previous_payroll_periods(now: datetime | None = None, count: int = 6) -> lis
     return list(reversed(out))
 
 
+def _dedupe_payroll_periods(periods: list[dict]) -> list[dict]:
+    out = []
+    seen = set()
+    for period in periods:
+        if not period:
+            continue
+        key = (period.get("from"), period.get("to"))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(period)
+    return sorted(out, key=lambda p: p.get("from") or datetime.min.replace(tzinfo=timezone.utc))
+
+
+def operator_income_payroll_periods(operator_id: str, *, fallback_count: int = 6) -> list[dict]:
+    periods = previous_payroll_periods(count=fallback_count) + [payroll_period_for()]
+    op_id = str(operator_id or "").strip()
+    if not op_id:
+        return _dedupe_payroll_periods(periods)
+    rows = pg_fetch(
+        """SELECT DISTINCT occurred_at
+           FROM income_entries
+           WHERE operator_id=%s
+             AND status='approved'
+             AND entry_type IN ('standard','alt')""",
+        (op_id,),
+    )
+    for row in rows:
+        occurred = row.get("occurred_at")
+        if occurred:
+            periods.append(payroll_period_for(occurred))
+    return _dedupe_payroll_periods(periods)
+
+
+def model_income_payroll_periods(model_id: str, *, fallback_count: int = 6) -> list[dict]:
+    periods = previous_payroll_periods(count=fallback_count) + [payroll_period_for()]
+    mid = str(model_id or "").strip()
+    if not mid:
+        return _dedupe_payroll_periods(periods)
+    rows = pg_fetch(
+        """SELECT DISTINCT occurred_at
+           FROM income_entries
+           WHERE model_id=%s
+             AND status='approved'
+             AND entry_type IN ('standard','alt')""",
+        (mid,),
+    )
+    for row in rows:
+        occurred = row.get("occurred_at")
+        if occurred:
+            periods.append(payroll_period_for(occurred))
+    return _dedupe_payroll_periods(periods)
+
+
 def _payload_dict(raw) -> dict:
     if raw is None:
         return {}
@@ -202,6 +272,39 @@ def _payroll_period_payload(period: dict, status: str = "pending", extra: dict |
     return payload
 
 
+
+def _calc_income_snapshot(calc: dict) -> dict:
+    return {
+        "period_standard_earned": float(calc.get("period_standard_earned") or 0),
+        "period_alt_earned": float(calc.get("period_alt_earned") or 0),
+    }
+
+
+def _payout_income_metrics(row: dict, kind: str) -> dict:
+    payload = _payload_dict(row.get("payload_json"))
+    if payload.get("period_standard_earned") is not None or payload.get("period_alt_earned") is not None:
+        return {
+            "period_standard_earned": float(payload.get("period_standard_earned") or 0),
+            "period_alt_earned": float(payload.get("period_alt_earned") or 0),
+        }
+    period = {
+        "from": row.get("period_from"),
+        "to": row.get("period_to"),
+        "label": payload.get("period_label") or "",
+        "period_no": payload.get("period_no") or 0,
+    }
+    if kind == "models":
+        calc = model_period_calc(str(row.get("model_id") or ""), period)
+    else:
+        calc = operator_period_calc(str(row.get("operator_id") or ""), period)
+    return _calc_income_snapshot(calc)
+
+
+def _merge_income_snapshot(payload: dict, calc: dict) -> dict:
+    out = dict(payload or {})
+    out.update(_calc_income_snapshot(calc))
+    return out
+
 def _money_round(value) -> float:
     return float(Decimal(str(value or 0)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
 
@@ -222,20 +325,79 @@ def _payout_base_amount(row: dict) -> float:
     return 0.0
 
 
+
+def _operator_payout_salary_base(row: dict, op: dict | None = None) -> float:
+    """Operator payroll base (model % accrual), not gross deposited revenue."""
+    operator_id = str(row.get("operator_id") or "").strip()
+    if not operator_id:
+        return _payout_base_amount(row)
+    payload = _payload_dict(row.get("payload_json"))
+    period = {
+        "from": row.get("period_from"),
+        "to": row.get("period_to"),
+        "label": payload.get("period_label") or "",
+        "period_no": payload.get("period_no") or 0,
+    }
+    calc = operator_period_calc(operator_id, period, op)
+    live_base = _money_round(float(calc.get("base_amount") or 0))
+    if live_base > 0:
+        return live_base
+    return _payout_base_amount(row)
+
+
+def _operator_payout_revenue_amount(row: dict, op: dict | None = None) -> float:
+    """Approved deposited revenue for the payout period."""
+    operator_id = str(row.get("operator_id") or "").strip()
+    if not operator_id:
+        return _money_round(float(row.get("revenue_amount") or 0))
+    payload = _payload_dict(row.get("payload_json"))
+    period = {
+        "from": row.get("period_from"),
+        "to": row.get("period_to"),
+        "label": payload.get("period_label") or "",
+        "period_no": payload.get("period_no") or 0,
+    }
+    calc = operator_period_calc(operator_id, period, op)
+    live_revenue = _money_round(float(calc.get("revenue_amount") or 0))
+    if live_revenue > 0:
+        return live_revenue
+    return _money_round(float(row.get("revenue_amount") or 0))
+
+
+def _operator_payout_bonus_amount(revenue_amount: float, row: dict, payload: dict) -> float:
+    bonus = _money_round(row.get("bonus_amount") or 0)
+    mode = (payload.get("bonus_mode") or "").strip().lower()
+    if mode != "percent":
+        return bonus
+    try:
+        bonus_value = float(payload.get("bonus_value") or 0)
+    except Exception:
+        return bonus
+    if bonus_value <= 0 or revenue_amount <= 0:
+        return bonus
+    return _money_round(revenue_amount * bonus_value)
+
 def _decorate_payout_row(row: dict, *, for_operator: bool = False) -> dict:
     if not row:
         return row
-    base = _payout_base_amount(row)
-    bonus = _money_round(row.get("bonus_amount") or 0)
-    total = _money_round(row.get("total_amount") or 0)
-    row = dict(row)
     payload = _payload_dict(row.get("payload_json"))
+    if row.get("operator_id"):
+        base = _operator_payout_salary_base(row)
+        revenue = _operator_payout_revenue_amount(row)
+    else:
+        base = _payout_base_amount(row)
+        revenue = _money_round(row.get("revenue_amount") or 0)
+    bonus = _operator_payout_bonus_amount(revenue, row, payload)
+    row = dict(row)
     period_kind = (payload.get("period_kind") or "semimonthly").strip()
     row["is_early"] = period_kind == "semimonthly" and bool(payload.get("early_payout"))
     row["early_batch_id"] = str(payload.get("early_batch_id") or "").strip() or None
     row["base_amount"] = base
+    row["revenue_amount"] = revenue
+    row["bonus_amount"] = bonus
+    row["total_amount"] = _money_round(base + bonus)
     row["operator_visible_amount"] = base
-    row["display_amount"] = base if for_operator else total
+    row["display_amount"] = base if for_operator else row["total_amount"]
     row["has_bonus"] = bonus > 0
     if for_operator:
         row.pop("bonus_amount", None)
@@ -403,7 +565,7 @@ def model_period_calc(model_id: str, period: dict, model: dict | None = None) ->
 
 
 def materialize_operator_payroll_periods(operator_id: str | None = None):
-    periods = previous_payroll_periods()
+    periods = operator_income_payroll_periods(operator_id) if operator_id else previous_payroll_periods()
     params = []
     where_sql = "WHERE o.is_active=true"
     if operator_id:
@@ -451,13 +613,13 @@ def materialize_operator_payroll_periods(operator_id: str | None = None):
                     0,
                     calc.get("total_amount") or 0,
                     calc.get("goal_amount") or 0,
-                    json.dumps(_payroll_period_payload(period, "pending", {"payroll_logic": "operator_model_percent"})),
+                    json.dumps(_payroll_period_payload(period, "pending", {"payroll_logic": "operator_model_percent", **_calc_income_snapshot(calc)})),
                 ),
             )
 
 
 def materialize_model_payroll_periods(model_id: str | None = None):
-    periods = previous_payroll_periods()
+    periods = model_income_payroll_periods(model_id) if model_id else previous_payroll_periods()
     params = []
     model_filter = ""
     if model_id:
@@ -497,7 +659,7 @@ def materialize_model_payroll_periods(model_id: str | None = None):
                     calc.get("revenue_amount") or 0,
                     calc.get("payout_percent") or 0,
                     calc.get("total_amount") or 0,
-                    json.dumps(_payroll_period_payload(period, "pending")),
+                    json.dumps(_payroll_period_payload(period, "pending", _calc_income_snapshot(calc))),
                 ),
             )
 
@@ -547,27 +709,15 @@ def list_operator_payroll_payload(
     previous_period = previous_payroll_periods(count=1)[-1]
     for op in ops:
         op_id = to_str_fn(op["id"])
+        try:
+            sync_operator_period_adjustments(op_id, op)
+        except Exception:
+            logger.exception("operator payroll sync failed for %s", op_id)
         calc = operator_period_calc_fn(op_id, current_period, op)
         previous_calc = operator_period_calc_fn(op_id, previous_period, op)
-        pending_current = payroll_repo.get_operator_pending_payout_for_period(
-            op_id,
-            current_period["from"],
-            current_period["to"],
-            "semimonthly",
-        )
         live_base = float(calc.get("base_amount") or calc.get("total_amount") or 0)
-        if pending_current:
-            pending_base = float(
-                pending_current.get("base_amount") or pending_current.get("total_amount") or 0
-            )
-            # Уже ушло в очередь выплат за этот период; показываем только новое начисление сверх pending.
-            calc["accrued_base_amount"] = (
-                max(0.0, _money_round(live_base - pending_base))
-                if live_base > pending_base + 0.009
-                else 0.0
-            )
-        else:
-            calc["accrued_base_amount"] = live_base
+        # Список зарплат показывает live-базу за текущий период (как total_amount у моделей).
+        calc["accrued_base_amount"] = live_base
         last = payroll_repo.get_last_operator_payout(op_id)
         pending = payroll_repo.get_operator_pending_summary(op_id)
         previous = payroll_repo.get_operator_period_payout_summary(
@@ -594,12 +744,12 @@ def operator_payout_history_payload(operator_id: str, ensure_payroll_schema_fn, 
     materialize_operator_periods_fn(operator_id)
     rows = payroll_repo.list_operator_payout_rows(operator_id, limit=100)
     for_operator_view = False  # admin history includes bonus breakdown
-    for r in rows:
+    for idx, r in enumerate(rows):
         payload = _payload_dict(r.get("payload_json"))
         r["status"] = payload.get("status") or ("paid" if r.get("created_by_user_id") else "pending")
         r["period_label"] = payload.get("period_label") or ""
         r["paid_at"] = payload.get("paid_at")
-        _decorate_payout_row(r, for_operator=for_operator_view)
+        rows[idx] = _decorate_payout_row(r, for_operator=for_operator_view)
     return {"ok": True, "payouts": rows}, 200
 
 
@@ -629,20 +779,44 @@ def assign_operator_payout_bonus_payload(
         row = payroll_repo.lock_operator_payout_by_id(payout_id, operator_id, conn=conn)
         if not row:
             return {"ok": False, "error": "payout_not_found"}, 404
-        payload = row.get("payload_json") or {}
+        payload = _payload_dict(row.get("payload_json"))
         status = payload.get("status") or ("paid" if row.get("created_by_user_id") else "pending")
         if status == "paid":
             return {"ok": False, "error": "already_paid"}, 409
-        base_amount = _payout_base_amount(row)
+        op = pg_one(
+            """SELECT o.*, COALESCE(o.display_name, u.display_name, 'Оператор') AS operator_name
+               FROM operators o
+               LEFT JOIN app_users u ON u.id=o.user_id
+               WHERE o.id=%s""",
+            (operator_id,),
+            conn=conn,
+        )
+        period = {
+            "from": row.get("period_from"),
+            "to": row.get("period_to"),
+            "label": payload.get("period_label") or "",
+            "period_no": payload.get("period_no") or 0,
+        }
+        calc = operator_period_calc(operator_id, period, op)
+        base_amount = _operator_payout_salary_base(row, op)
+        revenue_amount = _operator_payout_revenue_amount(row, op)
         if base_amount <= 0:
             return {"ok": False, "error": "empty_base_amount"}, 400
-        bonus_amount = _money_round(base_amount * bonus_value) if mode == "percent" else _money_round(bonus_value)
+        if mode == "percent":
+            if revenue_amount <= 0:
+                return {"ok": False, "error": "empty_revenue_amount"}, 400
+            bonus_amount = _money_round(revenue_amount * bonus_value)
+        else:
+            bonus_amount = _money_round(bonus_value)
         total_amount = _money_round(base_amount + bonus_amount)
+        payload = _merge_income_snapshot(payload, calc)
         payload["bonus_mode"] = mode
         payload["bonus_value"] = bonus_value
         payload["bonus_assigned_at"] = datetime.now(timezone.utc).isoformat()
         payload["bonus_assigned_by"] = to_str_fn(user_id)
         payload["operator_visible_amount"] = base_amount
+        payload["salary_base_amount"] = base_amount
+        payload["bonus_revenue_amount"] = revenue_amount
         updated = payroll_repo.update_operator_payout_amounts(
             payout_id=payout_id,
             base_amount=base_amount,
@@ -733,6 +907,10 @@ def list_model_payroll_payload(
     result = []
     for model in models:
         model_id = to_str_fn(model["id"])
+        try:
+            sync_model_period_adjustments(model_id, model)
+        except Exception:
+            logger.exception("model payroll sync failed for %s", model_id)
         calc = model_period_calc_fn(model_id, current_period, model)
         previous_calc = model_period_calc_fn(model_id, previous_period, model)
         last = payroll_repo.get_last_model_payout(model_id)
@@ -742,11 +920,12 @@ def list_model_payroll_payload(
             previous_period["from"],
             previous_period["to"],
         )
+        previous_live_total = float((previous_calc or {}).get("total_amount") or 0)
         calc["last_payout"] = last
         calc["pending_payouts_count"] = int((pending or {}).get("c") or 0)
         calc["pending_payouts_total"] = float((pending or {}).get("total") or 0)
         calc["previous_period_label"] = previous_period.get("label") or ""
-        calc["previous_period_total"] = float((previous or {}).get("total") or 0)
+        calc["previous_period_total"] = previous_live_total
         calc["previous_period_revenue"] = float((previous_calc or {}).get("revenue_amount") or 0)
         calc["previous_period_payouts_count"] = int((previous or {}).get("c") or 0)
         calc["previous_period_pending_count"] = int((previous or {}).get("pending_c") or 0)
@@ -863,6 +1042,7 @@ def _serialize_bulk_payout_row(row: dict, kind: str, *, for_operator: bool = Fal
     is_early = period_kind == "semimonthly" and bool(payload.get("early_payout"))
     early_batch_id = str(payload.get("early_batch_id") or "").strip() or None
     status = _payout_row_status(row)
+    income_metrics = _payout_income_metrics(row, kind)
     return {
         "payout_id": str(row.get("id") or ""),
         "entity_id": entity_id,
@@ -880,6 +1060,8 @@ def _serialize_bulk_payout_row(row: dict, kind: str, *, for_operator: bool = Fal
         "is_adjustment": period_kind == "semimonthly_adjustment",
         "status": status,
         "revenue_amount": float(row.get("revenue_amount") or 0),
+        "period_standard_earned": income_metrics.get("period_standard_earned") or 0,
+        "period_alt_earned": income_metrics.get("period_alt_earned") or 0,
         "base_amount": float(decorated.get("base_amount") or 0),
         "bonus_amount": float(decorated.get("bonus_amount") or 0),
         "total_amount": float(decorated.get("total_amount") or 0),
@@ -942,13 +1124,15 @@ def _refresh_pending_operator_payout_row(row: dict, op: dict) -> None:
         "period_no": payload.get("period_no") or 0,
     }
     calc = operator_period_calc(str(row["operator_id"]), period, op)
-    new_base = float(calc.get("base_amount") or 0)
-    bonus = float(row.get("bonus_amount") or 0)
+    new_base = _money_round(float(calc.get("base_amount") or 0))
+    new_revenue = _money_round(float(calc.get("revenue_amount") or 0))
     if payload.get("period_kind") == "semimonthly_adjustment":
         return
+    bonus = _operator_payout_bonus_amount(new_revenue, row, payload)
     total = _money_round(new_base + bonus)
     if total <= 0:
         return
+    payload = _merge_income_snapshot(payload, calc)
     pg_exec(
         """UPDATE miniapp_operator_payouts
            SET base_amount=%s, bonus_amount=%s, total_amount=%s, revenue_amount=%s, payload_json=%s::jsonb
@@ -957,7 +1141,7 @@ def _refresh_pending_operator_payout_row(row: dict, op: dict) -> None:
             new_base,
             bonus,
             total,
-            calc.get("revenue_amount") or 0,
+            new_revenue,
             json.dumps(payload),
             str(row["id"]),
         ),
@@ -976,7 +1160,7 @@ def sync_operator_period_adjustments(operator_id: str, op: dict | None = None):
         )
     if not op:
         return
-    periods = previous_payroll_periods(count=6) + [payroll_period_for()]
+    periods = operator_income_payroll_periods(str(operator_id))
     for period in periods:
         calc = operator_period_calc(str(operator_id), period, op)
         target = float(calc.get("total_amount") or 0)
@@ -988,6 +1172,7 @@ def sync_operator_period_adjustments(operator_id: str, op: dict | None = None):
         paid_total = 0.0
         pending_non_adj = 0.0
         has_pending_adj = False
+        pending_adjustment_rows = []
         for r in rows:
             payload = _payload_dict(r.get("payload_json"))
             kind = (payload.get("period_kind") or "semimonthly").strip()
@@ -998,6 +1183,8 @@ def sync_operator_period_adjustments(operator_id: str, op: dict | None = None):
             elif kind == "semimonthly_adjustment":
                 has_pending_adj = True
                 pending_non_adj += amt
+                if st == "pending":
+                    pending_adjustment_rows.append(r)
             elif kind in ("semimonthly", ""):
                 pending_non_adj += amt
                 if st == "pending":
@@ -1006,9 +1193,30 @@ def sync_operator_period_adjustments(operator_id: str, op: dict | None = None):
                     except Exception:
                         pass
         owed = _money_round(target - paid_total - pending_non_adj)
-        if owed <= 0 or has_pending_adj:
+        if owed <= 0:
             continue
         if paid_total <= 0:
+            continue
+        if pending_adjustment_rows:
+            adj = pending_adjustment_rows[0]
+            payload = _merge_income_snapshot(_payload_dict(adj.get("payload_json")), calc)
+            new_base = _money_round(_payout_base_amount(adj) + owed)
+            bonus = float(adj.get("bonus_amount") or 0)
+            pg_exec(
+                """UPDATE miniapp_operator_payouts
+                   SET base_amount=%s, bonus_amount=%s, total_amount=%s, revenue_amount=%s, payload_json=%s::jsonb
+                   WHERE id=%s""",
+                (
+                    new_base,
+                    bonus,
+                    _money_round(new_base + bonus),
+                    calc.get("revenue_amount") or 0,
+                    json.dumps(payload),
+                    str(adj["id"]),
+                ),
+            )
+            continue
+        if has_pending_adj:
             continue
         pg_exec(
             """INSERT INTO miniapp_operator_payouts
@@ -1033,7 +1241,7 @@ def sync_operator_period_adjustments(operator_id: str, op: dict | None = None):
                     _payroll_period_payload(
                         period,
                         "pending",
-                        {"payroll_logic": "operator_model_percent", "period_kind": "semimonthly_adjustment"},
+                        {"payroll_logic": "operator_model_percent", "period_kind": "semimonthly_adjustment", **_calc_income_snapshot(calc)},
                     )
                 ),
             ),
@@ -1057,6 +1265,7 @@ def _refresh_pending_model_payout_row(row: dict, model: dict) -> None:
     if total <= 0:
         return
     payload["status"] = "pending"
+    payload = _merge_income_snapshot(payload, calc)
     pg_exec(
         """UPDATE miniapp_model_payouts
            SET revenue_amount=%s, payout_percent=%s, total_amount=%s, payload_json=%s::jsonb
@@ -1076,7 +1285,7 @@ def sync_model_period_adjustments(model_id: str, model: dict | None = None):
         model = pg_one("SELECT * FROM models WHERE id=%s AND is_active=true", (model_id,))
     if not model:
         return
-    periods = previous_payroll_periods(count=6) + [payroll_period_for()]
+    periods = model_income_payroll_periods(str(model_id))
     for period in periods:
         calc = model_period_calc(str(model_id), period, model)
         target = float(calc.get("total_amount") or 0)
@@ -1086,6 +1295,7 @@ def sync_model_period_adjustments(model_id: str, model: dict | None = None):
         paid_total = 0.0
         pending_non_adj = 0.0
         has_pending_adj = False
+        pending_adjustment_rows = []
         for r in rows:
             payload = _payload_dict(r.get("payload_json"))
             kind = (payload.get("period_kind") or "semimonthly").strip()
@@ -1096,6 +1306,8 @@ def sync_model_period_adjustments(model_id: str, model: dict | None = None):
             elif kind == "semimonthly_adjustment":
                 has_pending_adj = True
                 pending_non_adj += amt
+                if st == "pending":
+                    pending_adjustment_rows.append(r)
             elif kind in ("semimonthly", ""):
                 pending_non_adj += amt
                 if st == "pending":
@@ -1104,7 +1316,26 @@ def sync_model_period_adjustments(model_id: str, model: dict | None = None):
                     except Exception:
                         pass
         owed = _money_round(target - paid_total - pending_non_adj)
-        if owed <= 0 or has_pending_adj or paid_total <= 0:
+        if owed <= 0 or paid_total <= 0:
+            continue
+        if pending_adjustment_rows:
+            adj = pending_adjustment_rows[0]
+            payload = _merge_income_snapshot(_payload_dict(adj.get("payload_json")), calc)
+            new_total = _money_round(float(adj.get("total_amount") or 0) + owed)
+            pg_exec(
+                """UPDATE miniapp_model_payouts
+                   SET revenue_amount=%s, payout_percent=%s, total_amount=%s, payload_json=%s::jsonb
+                   WHERE id=%s""",
+                (
+                    calc.get("revenue_amount") or 0,
+                    calc.get("payout_percent") or 0,
+                    new_total,
+                    json.dumps(payload),
+                    str(adj["id"]),
+                ),
+            )
+            continue
+        if has_pending_adj:
             continue
         pg_exec(
             """INSERT INTO miniapp_model_payouts
@@ -1124,7 +1355,7 @@ def sync_model_period_adjustments(model_id: str, model: dict | None = None):
                     _payroll_period_payload(
                         period,
                         "pending",
-                        {"period_kind": "semimonthly_adjustment"},
+                        {"period_kind": "semimonthly_adjustment", **_calc_income_snapshot(calc)},
                     )
                 ),
             ),
@@ -1163,13 +1394,21 @@ def _notify_operator_paid(paid: dict, to_str_fn):
         pass
 
 
-def list_bulk_payroll_payload(kind: str, ensure_payroll_schema_fn, materialize_operator_periods_fn, materialize_model_periods_fn):
+def list_bulk_payroll_payload(
+    kind: str,
+    ensure_payroll_schema_fn,
+    materialize_operator_periods_fn,
+    materialize_model_periods_fn,
+    *,
+    lite: bool = False,
+):
     try:
         return _list_bulk_payroll_payload_impl(
             kind,
             ensure_payroll_schema_fn,
             materialize_operator_periods_fn,
             materialize_model_periods_fn,
+            lite=lite,
         )
     except Exception:
         import logging
@@ -1183,6 +1422,8 @@ def _list_bulk_payroll_payload_impl(
     ensure_payroll_schema_fn,
     materialize_operator_periods_fn,
     materialize_model_periods_fn,
+    *,
+    lite: bool = False,
 ):
     kind = (kind or "operators").strip().lower()
     if kind not in ("operators", "models"):
@@ -1192,18 +1433,20 @@ def _list_bulk_payroll_payload_impl(
     current_key = _period_group_key(current_period["from"], current_period["to"])
 
     if kind == "operators":
-        materialize_operator_periods_fn()
+        if not lite:
+            materialize_operator_periods_fn()
         ops = pg_fetch(
             """SELECT o.*, COALESCE(o.display_name, u.display_name, 'Оператор') AS operator_name
                FROM operators o
                LEFT JOIN app_users u ON u.id=o.user_id
                WHERE o.is_active=true"""
         )
-        for op in ops:
-            try:
-                sync_operator_period_adjustments(str(op["id"]), op)
-            except Exception:
-                continue
+        if not lite:
+            for op in ops:
+                try:
+                    sync_operator_period_adjustments(str(op["id"]), op)
+                except Exception:
+                    continue
         rows = payroll_repo.list_all_pending_operator_payouts()
         items = []
         for r in rows:
@@ -1231,6 +1474,8 @@ def _list_bulk_payroll_payload_impl(
                     "period_from": current_period["from"],
                     "period_to": current_period["to"],
                     "revenue_amount": float(calc.get("revenue_amount") or 0),
+                    "period_standard_earned": float(calc.get("period_standard_earned") or 0),
+                    "period_alt_earned": float(calc.get("period_alt_earned") or 0),
                     "base_amount": float(calc.get("base_amount") or 0),
                     "bonus_amount": 0,
                     "total_amount": live_total,
@@ -1239,13 +1484,15 @@ def _list_bulk_payroll_payload_impl(
                 }
             )
     else:
-        materialize_model_periods_fn()
+        if not lite:
+            materialize_model_periods_fn()
         models = payroll_repo.list_active_models()
-        for model in models:
-            try:
-                sync_model_period_adjustments(str(model["id"]), model)
-            except Exception:
-                continue
+        if not lite:
+            for model in models:
+                try:
+                    sync_model_period_adjustments(str(model["id"]), model)
+                except Exception:
+                    continue
         rows = payroll_repo.list_all_pending_model_payouts()
         items = []
         for r in rows:
@@ -1273,6 +1520,8 @@ def _list_bulk_payroll_payload_impl(
                     "period_from": current_period["from"],
                     "period_to": current_period["to"],
                     "revenue_amount": float(calc.get("revenue_amount") or 0),
+                    "period_standard_earned": float(calc.get("period_standard_earned") or 0),
+                    "period_alt_earned": float(calc.get("period_alt_earned") or 0),
                     "payout_percent": float(calc.get("payout_percent") or 0),
                     "base_amount": live_total,
                     "bonus_amount": 0,
@@ -1451,7 +1700,7 @@ def materialize_current_period_payout_payload(
                     _payroll_period_payload(
                         period,
                         "pending",
-                        {"payroll_logic": "operator_model_percent", **mark_early},
+                        {"payroll_logic": "operator_model_percent", **_calc_income_snapshot(calc), **mark_early},
                     )
                 ),
             ),
@@ -1498,7 +1747,7 @@ def materialize_current_period_payout_payload(
             calc.get("revenue_amount") or 0,
             calc.get("payout_percent") or 0,
             total,
-            json.dumps(_payroll_period_payload(period, "pending", mark_early)),
+            json.dumps(_payroll_period_payload(period, "pending", {**_calc_income_snapshot(calc), **mark_early})),
         ),
     )
     if not inserted:
@@ -1564,7 +1813,7 @@ def _materialize_early_operator(
                 _payroll_period_payload(
                     period,
                     "pending",
-                    {"payroll_logic": "operator_model_percent", **mark_early},
+                    {"payroll_logic": "operator_model_percent", **_calc_income_snapshot(calc), **mark_early},
                 )
             ),
         ),
@@ -1607,7 +1856,7 @@ def _materialize_early_model(
             calc.get("revenue_amount") or 0,
             calc.get("payout_percent") or 0,
             total,
-            json.dumps(_payroll_period_payload(period, "pending", mark_early)),
+            json.dumps(_payroll_period_payload(period, "pending", {**_calc_income_snapshot(calc), **mark_early})),
         ),
     )
     if not inserted:

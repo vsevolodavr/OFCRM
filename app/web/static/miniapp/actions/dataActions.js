@@ -2,6 +2,41 @@
 // UTILS
 // ═══════════════════════════════════════════════════════════════
 function fmtA(n){ return "$"+Math.round(n).toLocaleString("ru"); }
+const MONEY_COLOR_GOAL = "#fbbf24";
+const MONEY_COLOR_EARNED = "var(--green)";
+function goalAmountReached(earned, goal){
+  return Number(goal || 0) > 0 && Number(earned || 0) >= Number(goal || 0);
+}
+function moneyColorGoal(earned, goal){
+  return MONEY_COLOR_GOAL;
+}
+function moneyColorEarned(earned, goal){
+  return goalAmountReached(earned, goal) ? MONEY_COLOR_GOAL : MONEY_COLOR_EARNED;
+}
+function fmtMoneyByRole(amount, role, earned, goal){
+  const color = role === "goal" ? moneyColorGoal(earned, goal) : moneyColorEarned(earned, goal);
+  if(role === "neutral") return fmtA(amount);
+  return `<span style="color:${color}">${fmtA(amount)}</span>`;
+}
+function goalMoneyLabel(prefix, amount, earned, goal){
+  return `${prefix} ${fmtMoneyByRole(amount, "goal", earned, goal)}`;
+}
+function earnedMoneyLabel(prefix, amount, earned, goal){
+  return `${prefix} ${fmtMoneyByRole(amount, "earned", earned, goal)}`;
+}
+function teamGoalRemainingLabel(done, goal){
+  const earned = Number(done || 0);
+  const target = Number(goal || 0);
+  const left = Math.max(0, target - earned);
+  if(target <= 0) return `Осталось ${fmtA(0)}`;
+  if(earned >= target){
+    const over = Math.max(0, earned - target);
+    return over > 0
+      ? `<span style="color:${MONEY_COLOR_GOAL}">+${fmtA(over)}</span>`
+      : `<span style="color:${MONEY_COLOR_GOAL}">Выполнено</span>`;
+  }
+  return `Осталось ${fmtA(left)}`;
+}
 function fmtPay(n){
   const num = Number(n || 0);
   const cents = Math.abs(Math.round(num * 100)) % 100;
@@ -49,6 +84,37 @@ function ava(name,color,size=28){
   const l=(name||"?").replace("@","")[0].toUpperCase();
   return `<span class="ava" style="width:${size}px;height:${size}px;background:${c};font-size:${Math.round(size*0.38)}px">${l}</span>`;
 }
+function lookupOpsPerson(ref){
+  if(!ref || typeof OPS === "undefined" || !Array.isArray(OPS)) return null;
+  const opId = String(ref._uuid || ref.operator_id || "");
+  if(opId){
+    const byId = OPS.find((o)=>String(o._uuid || "") === opId);
+    if(byId) return byId;
+  }
+  const tg = String(parseInt(ref.tg || ref.telegram_id || 0) || 0);
+  if(tg !== "0"){
+    const byTg = OPS.find((o)=>String(o.tg) === tg);
+    if(byTg) return byTg;
+  }
+  return null;
+}
+function mergePerson(ref, fallbackColor="#2563eb"){
+  const linked = lookupOpsPerson(ref);
+  return {
+    name: ref?.name || ref?.display_name || linked?.name || "?",
+    color: ref?.color || ref?.avatar_color || ref?.current_team_color || linked?.color || fallbackColor,
+    photo_url: String(ref?.photo_url || linked?.photo_url || "").trim(),
+  };
+}
+function personAva(person, size=28, fallbackColor="#2563eb"){
+  const merged = mergePerson(person || {}, fallbackColor);
+  const base = ava(merged.name, merged.color, size);
+  if(!merged.photo_url) return base;
+  return `<div style="position:relative;width:${size}px;height:${size}px;flex-shrink:0">
+    ${base.replace("flex-shrink:0", "position:absolute;top:0;left:0")}
+    <img src="${merged.photo_url}" style="position:absolute;top:0;left:0;width:${size}px;height:${size}px;border-radius:50%;object-fit:cover" onerror="this.remove()">
+  </div>`;
+}
 function workDuration(joinedStr){
   // joinedStr = "DD.MM.YY" or "DD.MM.YYYY"
   if(!joinedStr) return "—";
@@ -81,6 +147,103 @@ function getCurrentOperator(){
   return OPS[0] || null;
 }
 
+const JOURNAL_SORT_SCOPES = new Set(["adminJournal", "operatorJournal"]);
+
+function isJournalSortScope(scope){
+  return JOURNAL_SORT_SCOPES.has(String(scope || ""));
+}
+
+function getAmountSortDir(scope){
+  if(isJournalSortScope(scope)){
+    return (S.amountSortDirs && S.amountSortDirs[scope]) || "date";
+  }
+  return (S.amountSortDirs && S.amountSortDirs[scope]) || "desc";
+}
+
+function resetAmountSortDir(scope){
+  if(!S.amountSortDirs) S.amountSortDirs = {};
+  S.amountSortDirs[scope] = isJournalSortScope(scope) ? "date" : "desc";
+  syncAmountSortToggleUi(scope);
+}
+
+function journalSortTitle(scope){
+  const dir = getAmountSortDir(scope);
+  if(dir === "date") return "По дате поступления (новые сверху)";
+  if(dir === "desc") return "По сумме: от большего к меньшему";
+  return "По сумме: от меньшего к большему";
+}
+
+function syncAmountSortToggleUi(scope){
+  const dir = getAmountSortDir(scope);
+  const title = isJournalSortScope(scope) ? journalSortTitle(scope) : (dir === "desc" ? "Сначала больше" : "Сначала меньше");
+  document.querySelectorAll(`.amount-sort-toggle[data-sort-scope="${scope}"]`).forEach((btn) => {
+    btn.title = title;
+    btn.setAttribute("aria-label", title);
+    const arrows = btn.querySelectorAll(".amount-sort-arrow");
+    if(arrows[0]) arrows[0].classList.toggle("is-active", dir === "desc");
+    if(arrows[1]) arrows[1].classList.toggle("is-active", dir === "asc");
+    btn.classList.toggle("is-date-sort", dir === "date");
+  });
+}
+
+function toggleAmountSortDir(scope, rerenderFn){
+  if(!S.amountSortDirs) S.amountSortDirs = {};
+  const cur = getAmountSortDir(scope);
+  let next;
+  if(isJournalSortScope(scope)){
+    next = cur === "date" ? "desc" : cur === "desc" ? "asc" : "date";
+  }else{
+    next = cur === "desc" ? "asc" : "desc";
+  }
+  S.amountSortDirs[scope] = next;
+  syncAmountSortToggleUi(scope);
+  if(typeof rerenderFn === "function") rerenderFn();
+}
+
+function amountSortToggleBtn(scope, rerenderFnName){
+  const dir = getAmountSortDir(scope);
+  const title = isJournalSortScope(scope) ? journalSortTitle(scope) : (dir === "desc" ? "Сначала больше" : "Сначала меньше");
+  return `<button type="button" class="amount-sort-toggle${dir==="date"?" is-date-sort":""}" data-sort-scope="${scope}" title="${title}" aria-label="${title}" onclick="toggleAmountSortDir('${scope}', ${rerenderFnName})"><span class="amount-sort-toggle-arrows" aria-hidden="true"><span class="amount-sort-arrow ${dir==="desc"?"is-active":""}">↓</span><span class="amount-sort-arrow ${dir==="asc"?"is-active":""}">↑</span></span></button>`;
+}
+
+function journalRowSortTs(row){
+  const raw = row.lateIncomeOccurredAt || row.occurredAt || row.createdAt || "";
+  const t = new Date(raw).getTime();
+  return Number.isFinite(t) ? t : 0;
+}
+
+function sortJournalRows(items, getAmount, scope){
+  const list = Array.isArray(items) ? items.slice() : [];
+  const dir = getAmountSortDir(scope);
+  if(dir === "date"){
+    return list.sort((a, b) => {
+      const av = journalRowSortTs(a);
+      const bv = journalRowSortTs(b);
+      if(av === bv) return 0;
+      return bv - av;
+    });
+  }
+  const mult = dir === "asc" ? 1 : -1;
+  return list.sort((a, b) => {
+    const av = Number(getAmount(a) || 0);
+    const bv = Number(getAmount(b) || 0);
+    if(av === bv) return journalRowSortTs(b) - journalRowSortTs(a);
+    return (av - bv) * mult;
+  });
+}
+
+function sortByAmountDir(items, getAmount, scope){
+  if(isJournalSortScope(scope)) return sortJournalRows(items, getAmount, scope);
+  const list = Array.isArray(items) ? items.slice() : [];
+  const mult = getAmountSortDir(scope) === "asc" ? 1 : -1;
+  return list.sort((a, b) => {
+    const av = Number(getAmount(a) || 0);
+    const bv = Number(getAmount(b) || 0);
+    if(av === bv) return 0;
+    return (av - bv) * mult;
+  });
+}
+
 function getAdminPermissions(){
   return S.adminPermissions || {};
 }
@@ -96,6 +259,22 @@ function canManageAdmins(){
 
 function isCurrentOwner(){
   return S.scopeRole === "owner" || !!(S.scope && S.scope.is_owner);
+}
+
+function applyAuthPayload(data){
+  if(!data || data.ok !== true) return false;
+  S.isAdmin = (data.role === "admin");
+  S.scopeRole = data.scope_role || (data.scope && data.scope.role) || (S.isAdmin ? "teamlead" : "operator");
+  S.scope = data.scope || null;
+  S.meUserId = data.user_id || null;
+  S.meTg = data.tg_id ? parseInt(data.tg_id, 10) : null;
+  S.operatorId = data.operator_id || null;
+  S.adminPermissions = data.admin_permissions || {};
+  S.adminCanApprove = data.can_approve !== false;
+  S.adminCanDeleteIncome = data.can_delete_income === true;
+  if(data.display_name) S.me = data.display_name;
+  window.MiniAppSessionStore?.bind(S);
+  return true;
 }
 
 function canManagePayroll(){
@@ -577,22 +756,48 @@ function applyLoadedState(data){
 
 async function loadStateFromBackend(){
   await loadRealData();
-  await loadAgencyGoal();
-  await loadTeamGoal();
-  await loadTeamGoalProgress();
-  await loadTeamDashboard(true);
-  await loadKpiGoals();
-  await loadShifts();
-  await loadShiftSession();
-  await loadPaymentRequisites(S.isAdmin);
-  if(typeof loadKpiSubtypes === "function") await loadKpiSubtypes(S.isAdmin);
-  await loadIncomeHistory();
+  await Promise.all([
+    Promise.resolve(loadAgencyGoal()).catch(()=>null),
+    Promise.resolve(loadTeamGoal()).catch(()=>null),
+  ]);
+
+  const initialLoads = [
+    Promise.resolve(loadTeamGoalProgress()).catch(()=>null),
+    Promise.resolve(loadTeamDashboard(true)).catch(()=>null),
+    Promise.resolve(loadKpiGoals()).catch(()=>null),
+    Promise.resolve(loadPaymentRequisites(S.isAdmin)).catch(()=>null),
+    Promise.resolve(loadIncomeHistory()).catch(()=>null),
+  ];
+  if(typeof loadKpiSubtypes === "function"){
+    initialLoads.push(Promise.resolve(loadKpiSubtypes(S.isAdmin)).catch(()=>null));
+  }
+  await Promise.all(initialLoads);
+
+  await Promise.all([
+    Promise.resolve(loadShifts()).catch(()=>null),
+    Promise.resolve(loadShiftSession()).catch(()=>null),
+  ]);
   recalcTeamStats();
-  if(S.isAdmin) await loadExpenses();
-  if(S.isAdmin && canManagePayroll()) await loadPayroll();
-  else await loadMyPayroll();
-  if(S.isAdmin) await loadAdminNotifications();
-  else await loadOperatorNotifications();
+
+  const secondaryLoads = [];
+  if(S.isAdmin) secondaryLoads.push(Promise.resolve(loadExpenses()).catch(()=>null));
+  if(!S.isAdmin) secondaryLoads.push(Promise.resolve(loadMyPayroll()).catch(()=>null));
+  if(S.isAdmin) secondaryLoads.push(Promise.resolve(loadAdminNotifications()).catch(()=>null));
+  else secondaryLoads.push(Promise.resolve(loadOperatorNotifications()).catch(()=>null));
+  S.__initialSecondaryLoads = Promise.all(secondaryLoads).then(()=>{
+    if(typeof __BOOTSTRAP_DONE !== "undefined" && __BOOTSTRAP_DONE && typeof buildNav === "function"){
+      buildNav();
+    }
+  }).catch(()=>null);
+  if(S.isAdmin && canManagePayroll()){
+    setTimeout(()=>{
+      if(typeof loadPayroll === "function"){
+        loadPayroll().then(()=>{
+          if(S.page==="salary" && typeof renderSalary === "function") renderSalary();
+        }).catch(()=>null);
+      }
+    }, 2500);
+  }
 }
 
 function toIncomeTypeLabel(t){
@@ -882,9 +1087,20 @@ function buildModelBreakdown(entries, totalFallback=0){
   const map = new Map();
   (entries || []).forEach(e=>{
     const name = (e.model || "—").trim() || "—";
-    const prev = map.get(name) || { name, color:modelColorByName(name), amount:0, count:0, byType:new Map() };
+    const prev = map.get(name) || {
+      name,
+      color:modelColorByName(name),
+      amount:0,
+      standardAmount:0,
+      altAmount:0,
+      count:0,
+      byType:new Map()
+    };
     const amt = Math.max(0, Number(e.amt || 0));
+    const incomeType = (e.rawTypeId || e.typeId || "").trim();
     prev.amount += amt;
+    if(incomeType === "alt") prev.altAmount += amt;
+    else if(incomeType !== "kpi") prev.standardAmount += amt;
     prev.count += 1;
     const typeLabel = (e.subtype ? `${e.type} · ${e.subtype}` : (e.type || "—"));
     prev.byType.set(typeLabel, (prev.byType.get(typeLabel) || 0) + amt);
@@ -911,24 +1127,27 @@ function buildModelBreakdown(entries, totalFallback=0){
 
 function rebuildAdminRealtimeFromIncome(){
   if(!S.isAdmin) return;
+  const liveTs = (h)=>{
+    const dt = new Date(h.approvedAt || h.updatedAt || h.createdAt || h.occurredAt || "");
+    const ts = dt.getTime();
+    return Number.isFinite(ts) ? ts : 0;
+  };
   const stream = (INCOME_HISTORY || [])
     .filter(h=>{
       const t = (h.typeId || "").trim();
       const st = (h.status || "").trim();
       if(st !== "approved") return false;
-      if(t === "standard" || t === "kpi" || t === "alt" || t === "split") return true;
+      if(t === "standard" || t === "alt" || t === "split") return true;
       return false;
     })
     .slice()
     .sort((a,b)=>{
-      const da = _entryDate(a);
-      const db = _entryDate(b);
-      return (db ? db.getTime() : 0) - (da ? da.getTime() : 0);
+      return liveTs(b) - liveTs(a);
     })
     .slice(0,10)
     .map(h=>({
       id: String(h._uuid || ""),
-      time: h.occurredAt || h.createdAt || "",
+      time: h.approvedAt || h.updatedAt || h.createdAt || h.occurredAt || "",
       operator: h.operatorName || "Оператор",
       subtype: h.subtype || h.type || "Событие",
       amount: Number(h.amt || 0),
@@ -945,6 +1164,8 @@ async function loadIncomeHistory(){
       h.status || "",
       Number(h.amt || 0),
       h.createdAt || "",
+      h.updatedAt || "",
+      h.approvedAt || "",
       h.operatorId || "",
     ]));
     const ts = Date.now();
@@ -976,6 +1197,7 @@ async function loadIncomeHistory(){
         model: e.model_name || "—",
         type: toIncomeTypeLabel(entryTypeId),
         typeId: entryTypeId,
+        rawTypeId: e.entry_type || "",
         splitWithName: splitMeta?.with_operator_name || "",
         splitTotalAmount: splitMeta?.total_amount != null ? Number(splitMeta.total_amount) : null,
         subtype: e.entry_subtype || "",
@@ -988,6 +1210,8 @@ async function loadIncomeHistory(){
         screenToken: proof.screen_token || "",
         time,
         createdAt: e.created_at || "",
+        updatedAt: e.updated_at || "",
+        approvedAt: e.approved_at || "",
         occurredAt: e.occurred_at || e.created_at || "",
         dayIndex: created && !isNaN(created.getTime()) ? created.getDate()-1 : (DAY_OF_MONTH-1),
         tg: op?.tg || S.meTg || 0,
@@ -1004,6 +1228,8 @@ async function loadIncomeHistory(){
       h.status || "",
       Number(h.amt || 0),
       h.createdAt || "",
+      h.updatedAt || "",
+      h.approvedAt || "",
       h.operatorId || "",
     ]));
     return beforeSig !== afterSig;
@@ -1264,6 +1490,28 @@ async function loadExpenses(){
   EXPENSES = await fetchExpenses("");
 }
 
+function journalModelFilterKey(row){
+  const id = String(row?.modelId || "").trim();
+  if(id) return id;
+  return String(row?.model || "").trim();
+}
+
+function buildJournalModelOptions(rows){
+  const map = new Map();
+  (rows || []).forEach(row=>{
+    const id = String(row.modelId || "").trim();
+    const name = String(row.model || "—").trim() || "—";
+    if(id){
+      map.set(id, name);
+      return;
+    }
+    if(name && name !== "—") map.set(name, name);
+  });
+  return [...map.entries()]
+    .map(([id, name])=>({ id, name }))
+    .sort((a,b)=>a.name.localeCompare(b.name, "ru"));
+}
+
 function mapAdminNotificationRow(n){
   const p = n.payload_json || {};
   const isShift = p.kind === "shift_request" || n.related_entity_type === "shift_submission";
@@ -1285,6 +1533,7 @@ function mapAdminNotificationRow(n){
     operator: p.operator_display_name || n.operator_name || n.title || "Оператор",
     color: "#2563eb",
     model: p.model || "—",
+    modelId: p.model_id || "",
     type: toIncomeTypeLabel(p.type || "standard"),
     typeId: p.type || "",
     subtype: p.subtype || "",
@@ -1305,6 +1554,7 @@ function mapAdminNotificationRow(n){
     requisite: p.requisite || null,
     isLateIncome,
     lateIncomeOccurredAt: p.late_income_occurred_at || "",
+    occurredAt: n.entry_occurred_at || n.occurred_at || p.late_income_occurred_at || "",
     status: n.status || "new",
     target: p.target || "admin",
     shiftDates: Array.isArray(p.dates) ? p.dates : [],

@@ -1,4 +1,10 @@
 from flask import g, request
+import logging
+import os
+import threading
+import time
+import json
+from pathlib import Path
 
 from app.repositories.operators_repo import list_active_operators
 from app.services.payroll_service import (
@@ -30,9 +36,127 @@ from app.web.common.responses import jsonify_safe
 from app.web.miniapp_auth import require_admin_permission, require_auth
 
 
+logger = logging.getLogger(__name__)
+_PAYROLL_CACHE_TTL_SECONDS = int(os.getenv("PAYROLL_CACHE_TTL_SECONDS", "900") or 900)
+_OPERATOR_PAYROLL_CACHE = {"payload": None, "status": None, "ts": 0.0, "loading": False}
+_MODEL_PAYROLL_CACHE = {"payload": None, "status": None, "ts": 0.0, "loading": False}
+_PAYROLL_CACHE_DIR = Path("/tmp/ofbot_payroll_cache")
+_OPERATOR_PAYROLL_CACHE_FILE = _PAYROLL_CACHE_DIR / "operators.json"
+_MODEL_PAYROLL_CACHE_FILE = _PAYROLL_CACHE_DIR / "models.json"
+
+
+def _str(v):
+    return str(v) if v is not None else None
+
+
+def _cache_file_get(path):
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if time.monotonic() - float(raw.get("ts") or 0) > _PAYROLL_CACHE_TTL_SECONDS:
+            return None
+        return raw.get("payload"), int(raw.get("status") or 200)
+    except Exception:
+        return None
+
+
+def _cache_file_set(path, payload, status):
+    try:
+        _PAYROLL_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"payload": payload, "status": status, "ts": time.monotonic()}, ensure_ascii=False, default=str), encoding="utf-8")
+    except Exception:
+        logger.exception("payroll file cache write failed: %s", path)
+
+
+def _cache_get(cache):
+    if cache.get("payload") is None:
+        return None
+    if time.monotonic() - float(cache.get("ts") or 0) > _PAYROLL_CACHE_TTL_SECONDS:
+        return None
+    return cache.get("payload"), int(cache.get("status") or 200)
+
+
+def _cache_set(cache, payload, status):
+    cache["payload"] = payload
+    cache["status"] = status
+    cache["ts"] = time.monotonic()
+
+
+def _build_operator_payroll_payload():
+    return list_operator_payroll_payload(
+        ensure_payroll_schema_fn=ensure_payroll_schema,
+        materialize_operator_periods_fn=materialize_operator_payroll_periods,
+        list_active_operators_fn=list_active_operators,
+        to_str_fn=_str,
+        payroll_period_for_fn=payroll_period_for,
+        operator_period_calc_fn=operator_period_calc,
+    )
+
+
+def _build_model_payroll_payload():
+    return list_model_payroll_payload(
+        ensure_payroll_schema_fn=ensure_payroll_schema,
+        materialize_model_periods_fn=materialize_model_payroll_periods,
+        to_str_fn=_str,
+        payroll_period_for_fn=payroll_period_for,
+        model_period_calc_fn=model_period_calc,
+    )
+
+
+def _cached_operator_payroll_payload(refresh=False):
+    if not refresh:
+        cached = _cache_get(_OPERATOR_PAYROLL_CACHE)
+        if cached is not None:
+            return cached
+        cached = _cache_file_get(_OPERATOR_PAYROLL_CACHE_FILE)
+        if cached is not None:
+            _cache_set(_OPERATOR_PAYROLL_CACHE, cached[0], cached[1])
+            return cached
+    _OPERATOR_PAYROLL_CACHE["loading"] = True
+    try:
+        payload, status = _build_operator_payroll_payload()
+        _cache_set(_OPERATOR_PAYROLL_CACHE, payload, status)
+        _cache_file_set(_OPERATOR_PAYROLL_CACHE_FILE, payload, status)
+        return payload, status
+    finally:
+        _OPERATOR_PAYROLL_CACHE["loading"] = False
+
+
+def _cached_model_payroll_payload(refresh=False):
+    if not refresh:
+        cached = _cache_get(_MODEL_PAYROLL_CACHE)
+        if cached is not None:
+            return cached
+        cached = _cache_file_get(_MODEL_PAYROLL_CACHE_FILE)
+        if cached is not None:
+            _cache_set(_MODEL_PAYROLL_CACHE, cached[0], cached[1])
+            return cached
+    _MODEL_PAYROLL_CACHE["loading"] = True
+    try:
+        payload, status = _build_model_payroll_payload()
+        _cache_set(_MODEL_PAYROLL_CACHE, payload, status)
+        _cache_file_set(_MODEL_PAYROLL_CACHE_FILE, payload, status)
+        return payload, status
+    finally:
+        _MODEL_PAYROLL_CACHE["loading"] = False
+
+
+def warm_payroll_cache_background(delay=4.0):
+    if _OPERATOR_PAYROLL_CACHE.get("loading") or _MODEL_PAYROLL_CACHE.get("loading"):
+        return
+
+    def _worker():
+        try:
+            if delay:
+                time.sleep(float(delay))
+            _cached_model_payroll_payload(refresh=True)
+            _cached_operator_payroll_payload(refresh=True)
+        except Exception:
+            logger.exception("payroll cache warm failed")
+
+    threading.Thread(target=_worker, name="payroll-cache-warm", daemon=True).start()
+
+
 def register_payroll_routes(bp):
-    def _str(v):
-        return str(v) if v is not None else None
 
     @bp.route("/payroll/me", methods=["GET"])
     @require_auth
@@ -48,14 +172,8 @@ def register_payroll_routes(bp):
     @bp.route("/payroll/operators", methods=["GET"])
     @require_admin_permission("can_manage_payroll")
     def list_operator_payroll_route():
-        payload, status = list_operator_payroll_payload(
-            ensure_payroll_schema_fn=ensure_payroll_schema,
-            materialize_operator_periods_fn=materialize_operator_payroll_periods,
-            list_active_operators_fn=list_active_operators,
-            to_str_fn=_str,
-            payroll_period_for_fn=payroll_period_for,
-            operator_period_calc_fn=operator_period_calc,
-        )
+        refresh = (request.args.get("refresh") or "").strip() in ("1", "true", "yes")
+        payload, status = _cached_operator_payroll_payload(refresh=refresh)
         return jsonify_safe(payload, status)
 
     @bp.route("/payroll/operators/<operator_id>/history", methods=["GET"])
@@ -118,13 +236,8 @@ def register_payroll_routes(bp):
     @bp.route("/payroll/models", methods=["GET"])
     @require_admin_permission("can_manage_payroll")
     def list_model_payroll_route():
-        payload, status = list_model_payroll_payload(
-            ensure_payroll_schema_fn=ensure_payroll_schema,
-            materialize_model_periods_fn=materialize_model_payroll_periods,
-            to_str_fn=_str,
-            payroll_period_for_fn=payroll_period_for,
-            model_period_calc_fn=model_period_calc,
-        )
+        refresh = (request.args.get("refresh") or "").strip() in ("1", "true", "yes")
+        payload, status = _cached_model_payroll_payload(refresh=refresh)
         return jsonify_safe(payload, status)
 
     @bp.route("/payroll/models/<model_id>", methods=["PUT"])
@@ -167,11 +280,14 @@ def register_payroll_routes(bp):
     @require_admin_permission("can_manage_payroll")
     def list_bulk_payroll_route():
         kind = (request.args.get("kind") or "operators").strip().lower()
+        lite_raw = (request.args.get("lite") or "").strip().lower()
+        lite = lite_raw in ("1", "true", "yes")
         payload, status = list_bulk_payroll_payload(
             kind=kind,
             ensure_payroll_schema_fn=ensure_payroll_schema,
             materialize_operator_periods_fn=materialize_operator_payroll_periods,
             materialize_model_periods_fn=materialize_model_payroll_periods,
+            lite=lite,
         )
         return jsonify_safe(payload, status)
 

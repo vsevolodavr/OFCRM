@@ -48,14 +48,37 @@
     return selected.has(String(value || ""));
   }
 
+  function journalEntryBaseType(row) {
+    if (row.kind === "split") return "split";
+    if (row.kind === "cancel") return "cancel";
+    if (row.kind === "kpi_info" || row.typeId === "kpi") return "kpi";
+    if (row.typeId === "alt") return "alt";
+    if (row.typeId === "standard") return "standard";
+    return row.typeId || "standard";
+  }
+
+  function rowMatchesJournalTypeFilter(row, selectedTypes) {
+    if (!selectedTypes || !selectedTypes.size) return true;
+    const baseType = journalEntryBaseType(row);
+    const isLate = !!row.isLateIncome;
+    for (const id of selectedTypes) {
+      const t = String(id);
+      if (t === "late") {
+        if (isLate) return true;
+        continue;
+      }
+      if (t === baseType) return true;
+    }
+    return false;
+  }
+
   function applyJournalFilters(rows, state, getters) {
     const g = getters || {};
-    const typeOf = g.typeOf || ((row) => row.typeId || row.type || "");
     const modelOf = g.modelOf || ((row) => row.model || "");
     const operatorOf = g.operatorOf || ((row) => row.operatorId || "");
     return (rows || []).filter((row) => {
       return (
-        matchesSet(typeOf(row), state.types)
+        rowMatchesJournalTypeFilter(row, state.types)
         && matchesSet(modelOf(row), state.models)
         && matchesSet(operatorOf(row), state.operators)
       );
@@ -258,13 +281,7 @@
   }
 
   function adminJournalTypeOf(row) {
-    if (row.kind === "split") return "split";
-    if (row.kind === "cancel") return "cancel";
-    if (row.isLateIncome) return "late";
-    if (row.kind === "kpi_info" || row.typeId === "kpi") return "kpi";
-    if (row.typeId === "alt") return "alt";
-    if (row.typeId === "standard") return "standard";
-    return row.typeId || "standard";
+    return journalEntryBaseType(row);
   }
 
   if (typeof global.escapeHtml !== "function") {
@@ -280,6 +297,8 @@
     showJournalFilterSheet,
     closeJournalFilterPopover,
     hasAnySelection,
+    rowMatchesJournalTypeFilter,
+    journalEntryBaseType,
     adminJournalTypeOf,
     chipLabel,
     _togglePopoverItem,

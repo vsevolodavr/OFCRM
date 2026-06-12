@@ -1,9 +1,9 @@
-﻿"""Notification service payloads."""
+"""Notification service payloads."""
 
 from datetime import datetime, timezone
 import json
 
-from app.db.pg import pg_conn
+from app.db.pg import pg_conn, pg_fetch
 from app.repositories import activity_repo
 from app.repositories import notifications_repo
 from app.repositories import teams_repo
@@ -18,6 +18,293 @@ from app.services.income_delete_service import (
 )
 from app.services.notification_rules_service import dispatch_event
 from app.services.payroll_service import reconcile_operator_payroll_after_income
+
+
+def _parse_json_obj(value):
+    if isinstance(value, dict):
+        return dict(value)
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return {}
+        try:
+            parsed = json.loads(text)
+            return parsed if isinstance(parsed, dict) else {}
+        except Exception:
+            return {}
+    return {}
+
+
+def _notification_entry_ids(row, to_str_fn):
+    payload = _parse_json_obj(row.get("payload_json"))
+    ids = []
+    if row.get("related_entity_type") == "income_entry":
+        related_id = to_str_fn(row.get("related_entity_id") or "")
+        if related_id:
+            ids.append(related_id)
+    primary = to_str_fn(payload.get("entry_id") or "")
+    if primary:
+        ids.append(primary)
+    for entry_id in payload.get("entry_ids") or []:
+        sid = to_str_fn(entry_id or "")
+        if sid:
+            ids.append(sid)
+    return ids, payload
+
+
+def enrich_notification_history_model_refs(rows, to_str_fn):
+    """Resolve model_id and current model name for journal/history rows."""
+    if not rows:
+        return rows
+    entry_ids = []
+    for row in rows:
+        ids, _ = _notification_entry_ids(row, to_str_fn)
+        entry_ids.extend(ids)
+    unique_ids = list(dict.fromkeys(entry_ids))
+    if not unique_ids:
+        return rows
+    placeholders = ",".join(["%s"] * len(unique_ids))
+    lookup_rows = pg_fetch(
+        f"""SELECT ie.id, ie.model_id, m.name AS model_name
+            FROM income_entries ie
+            JOIN models m ON m.id = ie.model_id
+            WHERE ie.id IN ({placeholders})""",
+        tuple(unique_ids),
+    )
+    lookup = {
+        to_str_fn(item.get("id")): {
+            "model_id": to_str_fn(item.get("model_id")),
+            "model_name": (item.get("model_name") or "").strip() or "—",
+        }
+        for item in lookup_rows
+    }
+    for row in rows:
+        ids, payload = _notification_entry_ids(row, to_str_fn)
+        info = None
+        for entry_id in ids:
+            info = lookup.get(entry_id)
+            if info:
+                break
+        if not info:
+            continue
+        payload["model_id"] = info["model_id"]
+        payload["model"] = info["model_name"]
+        row["payload_json"] = payload
+    return rows
+
+
+HISTORY_ROW_LIMIT = 3000
+
+
+def _history_kind_sql(kind: str) -> str:
+    if kind == "standard":
+        return (
+            "AND COALESCE(n.payload_json->>'type','')='standard' "
+            "AND COALESCE(n.payload_json->>'cancel','false') <> 'true' "
+            "AND COALESCE(n.payload_json->>'kind','') NOT IN "
+            "('split_income_review','split_history','split_income_record')"
+        )
+    if kind == "alt":
+        return (
+            "AND COALESCE(n.payload_json->>'type','')='alt' "
+            "AND COALESCE(n.payload_json->>'cancel','false') <> 'true' "
+            "AND COALESCE(n.payload_json->>'kind','') NOT IN "
+            "('split_income_review','split_history','split_income_record')"
+        )
+    if kind == "kpi":
+        return (
+            "AND (COALESCE(n.payload_json->>'kind','') IN ('kpi_info','kpi_review') "
+            "OR COALESCE(n.payload_json->>'type','')='kpi')"
+        )
+    if kind == "late":
+        return "AND COALESCE(n.payload_json->>'late_income','false')='true'"
+    if kind == "cancel":
+        return "AND COALESCE(n.payload_json->>'kind','')='cancel_history'"
+    if kind == "split":
+        return (
+            "AND COALESCE(n.payload_json->>'kind','') IN "
+            "('split_income_review','split_history')"
+        )
+    return ""
+
+
+def _history_income_kind_sql(kind: str) -> str:
+    if kind == "standard":
+        return (
+            "AND ie.entry_type='standard' "
+            "AND COALESCE(ie.meta_json->'split'->>'group_id', '') = ''"
+        )
+    if kind == "alt":
+        return (
+            "AND ie.entry_type='alt' "
+            "AND COALESCE(ie.meta_json->'split'->>'group_id', '') = ''"
+        )
+    if kind == "kpi":
+        return "AND ie.entry_type='kpi'"
+    if kind == "late":
+        return "AND COALESCE(ie.meta_json->>'late_income','false')='true'"
+    if kind == "cancel":
+        return "AND false"
+    if kind == "split":
+        return "AND COALESCE(ie.meta_json->'split'->>'group_id', '') <> ''"
+    return ""
+
+
+def _history_sort_ts(row):
+    occurred = row.get("entry_occurred_at") or row.get("occurred_at")
+    created = row.get("created_at")
+    ts = occurred or created
+    if ts is None:
+        return datetime.min.replace(tzinfo=timezone.utc)
+    return ts
+
+
+def _collect_notif_income_ids(notif_rows, to_str_fn):
+    notif_income_ids = set()
+    for row in notif_rows:
+        ids, _payload_row = _notification_entry_ids(row, to_str_fn)
+        for entry_id in ids:
+            if entry_id:
+                notif_income_ids.add(entry_id)
+    return notif_income_ids
+
+
+def _build_synthetic_history_rows(income_rows, notif_income_ids, to_str_fn, *, include_split_meta=True):
+    synthetic = []
+    for row in income_rows:
+        entry_id = to_str_fn(row.get("id"))
+        if entry_id in notif_income_ids:
+            continue
+        meta = _parse_json_obj(row.get("meta_json"))
+        proof = meta.get("proof") or {}
+        split_meta = meta.get("split") or {}
+        payload = {
+            "entry_id": entry_id,
+            "amount": float(row.get("amount") or 0),
+            "model": row.get("model_name") or "—",
+            "model_id": to_str_fn(row.get("model_id") or ""),
+            "type": row.get("entry_type") or "standard",
+            "subtype": row.get("entry_subtype") or "",
+            "operator_tg_id": row.get("operator_tg_id"),
+            "operator_username": row.get("operator_username"),
+            "target": "admin",
+            "require_action": False,
+            "kind": "split_income_record" if include_split_meta and split_meta else "income_record",
+        }
+        if include_split_meta and split_meta:
+            payload["split_with_name"] = split_meta.get("with_operator_name") or ""
+            payload["split_with_operator_id"] = split_meta.get("with_operator_id") or ""
+            payload["split_total_amount"] = float(split_meta.get("total_amount") or 0)
+            payload["half_amount"] = float(row.get("amount") or 0)
+        if meta.get("note"):
+            payload["note"] = meta.get("note")
+        if meta.get("requisite"):
+            payload["requisite"] = meta.get("requisite")
+        if meta.get("late_income"):
+            payload["late_income"] = True
+            payload["late_income_occurred_at"] = meta.get("late_income_occurred_at")
+        if proof.get("screen_token"):
+            payload["screen_token"] = proof.get("screen_token")
+        synthetic.append(
+            {
+                "id": f"income:{entry_id}",
+                "type": "payment_confirmation",
+                "related_entity_type": "income_entry",
+                "related_entity_id": entry_id,
+                "operator_id": row.get("operator_id"),
+                "status": row.get("status") or "approved",
+                "title": "Доход",
+                "body": "Запись дохода",
+                "payload_json": payload,
+                "created_at": row.get("created_at"),
+                "resolved_at": row.get("updated_at"),
+                "occurred_at": row.get("occurred_at"),
+                "operator_name": row.get("operator_name"),
+            }
+        )
+    return synthetic
+
+
+def fetch_notification_history_rows(
+    date_from: str,
+    date_to: str,
+    kind: str = "all",
+    *,
+    operator_id: str | None = None,
+    limit: int = HISTORY_ROW_LIMIT,
+    to_str_fn=str,
+    include_split_meta: bool = True,
+):
+    operator_filter_sql = ""
+    notif_params = [date_from, date_to]
+    income_params = [date_from, date_to]
+    if operator_id:
+        operator_filter_sql = "AND n.operator_id = %s::uuid"
+        notif_params.append(operator_id)
+        income_operator_sql = "AND ie.operator_id = %s::uuid"
+        income_params.append(operator_id)
+    else:
+        income_operator_sql = ""
+
+    notif_rows = pg_fetch(
+        f"""SELECT n.*, o.display_name AS operator_name, ie.occurred_at AS entry_occurred_at
+            FROM admin_notifications n
+            LEFT JOIN operators o ON o.id = n.operator_id
+            LEFT JOIN income_entries ie ON ie.id = COALESCE(
+                NULLIF(n.payload_json->>'entry_id','')::uuid,
+                CASE WHEN n.related_entity_type = 'income_entry' THEN n.related_entity_id ELSE NULL END
+            )
+            WHERE n.type = 'payment_confirmation'
+              AND COALESCE(n.payload_json->>'target','admin') = 'admin'
+              AND n.related_entity_type <> 'shift_submission'
+              AND COALESCE(n.payload_json->>'kind','') <> 'shift_request'
+              AND (
+                COALESCE(n.payload_json->>'cancel','false') <> 'true'
+                OR COALESCE(n.payload_json->>'kind','')='cancel_history'
+              )
+              AND COALESCE(ie.occurred_at, n.created_at)::date BETWEEN %s::date AND %s::date
+              {operator_filter_sql}
+              {_history_kind_sql(kind)}
+            ORDER BY COALESCE(ie.occurred_at, n.created_at) DESC
+            LIMIT %s""",
+        tuple([*notif_params, limit]),
+    )
+    income_rows = pg_fetch(
+        f"""SELECT ie.id,
+                   ie.operator_id,
+                   ie.model_id,
+                   ie.status,
+                   ie.created_at,
+                   ie.updated_at,
+                   ie.occurred_at,
+                   ie.entry_type,
+                   ie.entry_subtype,
+                   ie.amount,
+                   ie.meta_json,
+                   COALESCE(o.display_name, u.display_name, 'Оператор') AS operator_name,
+                   u.telegram_id AS operator_tg_id,
+                   u.username AS operator_username,
+                   m.name AS model_name
+            FROM income_entries ie
+            JOIN operators o ON o.id=ie.operator_id
+            JOIN app_users u ON u.id=o.user_id
+            JOIN models m ON m.id=ie.model_id
+            WHERE COALESCE(ie.occurred_at, ie.created_at)::date BETWEEN %s::date AND %s::date
+              {income_operator_sql}
+              {_history_income_kind_sql(kind)}
+            ORDER BY COALESCE(ie.occurred_at, ie.created_at) DESC
+            LIMIT %s""",
+        tuple([*income_params, limit]),
+    )
+    notif_income_ids = _collect_notif_income_ids(notif_rows, to_str_fn)
+    synthetic = _build_synthetic_history_rows(
+        income_rows,
+        notif_income_ids,
+        to_str_fn,
+        include_split_meta=include_split_meta,
+    )
+    rows = sorted([*notif_rows, *synthetic], key=_history_sort_ts, reverse=True)[:limit]
+    return enrich_notification_history_model_refs(rows, to_str_fn)
 
 
 def _resolved_by_patch(user_id: str, decided_at: str) -> dict:
@@ -314,15 +601,15 @@ def approve_notification_payload(
                         dedupe_key=f"notif:{notif_id}:big_sale_500",
                         conn=conn,
                     )
-                if amount >= 600:
+                if amount >= 700:
                     _record_activity_event(
-                        "big_sale_600_plus",
+                        "big_sale_700_plus",
                         team_id=team_id,
                         operator_id=operator_id,
                         income_entry_id=eid,
                         amount=amount,
                         payload={"notification_id": notif_id},
-                        dedupe_key=f"notif:{notif_id}:big_sale_600",
+                        dedupe_key=f"notif:{notif_id}:big_sale_700",
                         conn=conn,
                     )
                 if amount >= 1000:
@@ -334,6 +621,28 @@ def approve_notification_payload(
                         amount=amount,
                         payload={"notification_id": notif_id},
                         dedupe_key=f"notif:{notif_id}:big_sale_1000",
+                        conn=conn,
+                    )
+                if amount >= 1500:
+                    _record_activity_event(
+                        "big_sale_1500_plus",
+                        team_id=team_id,
+                        operator_id=operator_id,
+                        income_entry_id=eid,
+                        amount=amount,
+                        payload={"notification_id": notif_id},
+                        dedupe_key=f"notif:{notif_id}:big_sale_1500",
+                        conn=conn,
+                    )
+                if amount >= 2000:
+                    _record_activity_event(
+                        "big_sale_2000_plus",
+                        team_id=team_id,
+                        operator_id=operator_id,
+                        income_entry_id=eid,
+                        amount=amount,
+                        payload={"notification_id": notif_id},
+                        dedupe_key=f"notif:{notif_id}:big_sale_2000",
                         conn=conn,
                     )
                 insert_operator_notification_fn(
@@ -530,5 +839,4 @@ def reject_notification_payload(
     for event_id in pending_activity_event_ids:
         dispatch_event(event_id)
     return {"ok": True}, 200
-
 

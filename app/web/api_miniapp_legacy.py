@@ -1,7 +1,8 @@
-﻿"""
+"""
 api_miniapp.py — REST API Blueprint для нового miniapp (PostgreSQL).
 Все маршруты под префиксом /api/miniapp/
 """
+import base64
 import hashlib, hmac, json, os
 import random
 import re
@@ -10,8 +11,7 @@ from html import escape
 from pathlib import Path
 from datetime import date, datetime, timezone, timedelta
 from decimal import Decimal, ROUND_HALF_UP
-from urllib.parse import parse_qsl
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode, urlsplit
 from urllib.request import Request, urlopen
 from uuid import UUID
 from uuid import uuid4
@@ -179,8 +179,14 @@ def _restore_session_from_init_data(init_data: str) -> tuple[bool, str, int]:
 
 
 def _ensure_runtime_dirs():
-    _screen_tmp_dir.mkdir(parents=True, exist_ok=True)
-    _screen_final_dir.mkdir(parents=True, exist_ok=True)
+    for folder in (_screen_tmp_dir, _screen_final_dir):
+        folder.mkdir(parents=True, exist_ok=True)
+    probe = _screen_tmp_dir / ".write_probe"
+    try:
+        probe.write_bytes(b"")
+        probe.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 # DDL migrations are run explicitly from app.db.miniapp_migrations on service
@@ -632,11 +638,23 @@ def _format_amount(value) -> str:
         return "0.00"
 
 
+def _ocr_url_is_remote(url: str) -> bool:
+    host = (urlsplit(url).hostname or "").strip().lower()
+    return bool(host) and host not in {"127.0.0.1", "localhost", "::1"}
+
+
 def _run_shift_ocr_paddle(screen_file) -> dict:
     import subprocess, sys as _sys
     if _ocr_paddle_url:
         try:
-            body = json.dumps({"path": str(screen_file)}).encode("utf-8")
+            screen_path = Path(screen_file)
+            if not screen_path.exists():
+                return {"provider": "paddle", "ok": False, "error": "screen_file_not_found", "amounts": [], "raw_text": ""}
+            image_b64 = base64.b64encode(screen_path.read_bytes()).decode("ascii")
+            payload = {"image_b64": image_b64}
+            if not _ocr_url_is_remote(_ocr_paddle_url):
+                payload["path"] = str(screen_path)
+            body = json.dumps(payload).encode("utf-8")
             req = Request(
                 _ocr_paddle_url,
                 data=body,
@@ -823,25 +841,12 @@ def _require_admin_can_approve():
     return None
 
 
-def _notify_admins_bot(title: str, body: str, payload: dict | None = None):
+def _notify_admins_bot(title: str, body: str, payload: dict | None = None, operator_id: str | None = None):
+    from app.services.admin_bot_message_service import format_admin_bot_message
+
     p = payload or {}
-    amount = p.get("amount")
-    money = f"\nСумма: ${float(amount):.2f}" if amount not in (None, "", 0, "0") else ""
-    details = _income_note_details_text(p.get("note") or "")
-    req = p.get("requisite") or {}
-    if req:
-        req_details = "\n".join([
-            f"Реквизит: {req.get('title') or req.get('network') or req.get('payment_type') or ''}",
-            f"Значение: {req.get('value') or ''}",
-        ])
-        details = f"{details}{req_details}\n" if details else f"{req_details}\n"
-    text = (
-        f"<b>{title}</b>\n"
-        f"{body or 'Требуется действие в приложении.'}"
-        f"{money}"
-        f"{details}\n\n"
-        "Действие выполняется в Mini App."
-    )
+    op_id = operator_id or p.get("operator_id")
+    text = format_admin_bot_message(p, operator_id=op_id, title=title, body=body)
     for tg_id in _admin_telegram_ids():
         _telegram_send_message(tg_id, text)
 
@@ -1119,6 +1124,7 @@ def add_operator():
         fetch_telegram_user_profile_fn=_fetch_telegram_user_profile,
         clean_name_fn=_clean_name,
         clean_username_fn=_clean_username,
+        actor_user_id=g.user_id,
     )
     return _jsonify(payload, status)
 
@@ -1151,7 +1157,7 @@ def list_models():
 @api_miniapp.route("/models", methods=["POST"])
 @require_admin
 def add_model():
-    payload, status = create_model_payload(request.get_json(silent=True) or {})
+    payload, status = create_model_payload(request.get_json(silent=True) or {}, actor_user_id=g.user_id)
     return _jsonify(payload, status)
 
 
@@ -1265,7 +1271,10 @@ def upload_income_screen():
     token = uuid4().hex
     _ensure_runtime_dirs()
     bin_path = _screen_tmp_dir / f"{token}{ext}"
-    bin_path.write_bytes(raw)
+    try:
+        bin_path.write_bytes(raw)
+    except OSError as exc:
+        return _jsonify({"ok": False, "error": "storage_write_failed", "details": str(exc)}, 500)
     uploaded_at = datetime.now(timezone.utc).isoformat()
     meta = {
         "screen_token": token,
@@ -1279,7 +1288,14 @@ def upload_income_screen():
         "storage_rel_path": str(bin_path.relative_to(_storage_root)).replace("\\", "/"),
         "status": "tmp",
     }
-    _write_screen_meta(token, meta, final=False)
+    try:
+        _write_screen_meta(token, meta, final=False)
+    except OSError as exc:
+        try:
+            bin_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return _jsonify({"ok": False, "error": "storage_write_failed", "details": str(exc)}, 500)
     return _jsonify({
         "ok": True,
         "screen_token": token,
@@ -2292,6 +2308,7 @@ def create_income():
                 title = f"{title_prefix}{op_name} -> {model_name} · {entry_subtype or entry_type} · ${amount:.2f}"
                 payload = {
                     "entry_id": dup_id,
+                    "operator_id": _str(operator_id),
                     "amount": amount,
                     "model": model_name,
                     "type": entry_type,
@@ -2412,6 +2429,7 @@ def create_income():
             title = f"{title_prefix}{op_name} -> {model_name} · {entry_subtype or entry_type} · ${amount:.2f}"
         payload = {
             "entry_id": entry_id,
+            "operator_id": _str(operator_id),
             "amount": amount,
             "model": model_name,
             "type": entry_type,
@@ -2450,6 +2468,7 @@ def create_income():
         op_name = op_data.get("display_name") or "Operator"
         payload = {
             "entry_id": entry_id,
+            "operator_id": _str(operator_id),
             "amount": amount,
             "model": model_name,
             "type": entry_type,
@@ -2504,6 +2523,7 @@ def cancel_income(entry_id):
     entry_note = (entry_meta.get("note") or "").strip()
     payload = {
         "entry_id": _str(entry["id"]),
+        "operator_id": _str(entry["operator_id"]),
         "amount": float(entry.get("amount") or 0),
         "model": (model or {}).get("name") or "—",
         "type": entry.get("entry_type") or "",

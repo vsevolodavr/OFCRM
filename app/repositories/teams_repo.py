@@ -342,8 +342,9 @@ def ensure_goal_targets_for_members(team_id: str, operator_ids: list[str], user_
         )
 
 
-def get_operator_active_goal_state(operator_id: str) -> dict:
+def get_operator_active_goal_state(operator_id: str, exclude_entry_id: str | None = None) -> dict:
     """Per-team goal progress for milestone/payroll helpers (replaces legacy goal_id=1)."""
+    exclude = (exclude_entry_id or "").strip() or None
     row = pg_one(
         """SELECT g.id AS goal_id,
                   g.date_from,
@@ -362,13 +363,14 @@ def get_operator_active_goal_state(operator_id: str) -> dict:
             AND ie.status = 'approved'
             AND ie.entry_type IN ('standard', 'alt')
             AND ie.occurred_at::date BETWEEN g.date_from AND g.date_to
+            AND (%s IS NULL OR ie.id::text <> %s)
            WHERE tm.operator_id = %s
              AND tm.is_active = true
              AND tm.is_primary = true
              AND tm.left_at IS NULL
            GROUP BY g.id, g.date_from, g.date_to, t.target_amount
            LIMIT 1""",
-        (operator_id,),
+        (exclude, exclude, operator_id),
     ) or {}
     return {
         "target_amount": float(row.get("target_amount") or 0),

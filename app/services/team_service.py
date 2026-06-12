@@ -203,6 +203,49 @@ def _normalize_kpi_rows(raw_kpi_targets, fallback_targets) -> list[dict]:
     return rows
 
 
+def _goal_period_bounds(goal, default_from: str, default_to: str) -> tuple[str, str]:
+    if goal and goal.get("date_from") and goal.get("date_to"):
+        return str(goal.get("date_from")), str(goal.get("date_to"))
+    return default_from, default_to
+
+
+def _load_period_metrics_by_team(teams, goal_by_team, members, default_from: str, default_to: str):
+    team_to_period: dict[str, tuple[str, str]] = {}
+    period_to_team_ids: dict[tuple[str, str], list[str]] = {}
+    for team in teams:
+        team_id = _str(team.get("id"))
+        period = _goal_period_bounds(goal_by_team.get(team_id), default_from, default_to)
+        team_to_period[team_id] = period
+        period_to_team_ids.setdefault(period, []).append(team_id)
+
+    metrics: dict[str, dict] = {}
+    for (date_from, date_to), batch_team_ids in period_to_team_ids.items():
+        for row in teams_repo.list_team_period_metrics(batch_team_ids, date_from, date_to):
+            metrics[_str(row.get("team_id"))] = row
+
+    period_to_operator_ids: dict[tuple[str, str], set[str]] = {}
+    for member in members:
+        team_id = _str(member.get("team_id"))
+        operator_id = _str(member.get("operator_id"))
+        if not operator_id:
+            continue
+        period = team_to_period.get(team_id, (default_from, default_to))
+        period_to_operator_ids.setdefault(period, set()).add(operator_id)
+
+    operator_metrics: dict[str, dict] = {}
+    kpi_done_map: dict[str, dict] = {}
+    for (date_from, date_to), operator_ids in period_to_operator_ids.items():
+        op_list = sorted(operator_ids)
+        if not op_list:
+            continue
+        for row in teams_repo.list_operator_period_metrics(op_list, date_from, date_to):
+            operator_metrics[_str(row.get("operator_id"))] = row
+        kpi_done_rows = teams_repo.list_operator_kpi_fact(op_list, date_from, date_to)
+        kpi_done_map.update(_build_kpi_done_map(kpi_done_rows))
+
+    return metrics, operator_metrics, kpi_done_map
+
+
 def _team_payload(team, members, goal, targets, kpi_targets_map, metrics, operator_metrics, kpi_done_map, teamlead_users_by_id):
     team_id = _str(team.get("id"))
     team_members = [m for m in members if _str(m.get("team_id")) == team_id]
@@ -297,21 +340,18 @@ def teams_overview_payload(scope):
     team_ids = [_str(t.get("id")) for t in teams if t.get("id")]
     goals = teams_repo.list_active_goals(team_ids)
     goal_by_team = {_str(g.get("team_id")): g for g in goals}
-    date_from, date_to = teams_repo.current_month_bounds()
-    if goals:
-        date_from = str(min(g.get("date_from") for g in goals if g.get("date_from")))
-        date_to = str(max(g.get("date_to") for g in goals if g.get("date_to")))
+    default_from, default_to = teams_repo.current_month_bounds()
     members = teams_repo.list_team_members(team_ids)
     targets = teams_repo.list_goal_targets([_str(g.get("id")) for g in goals if g.get("id")])
     kpi_targets_rows = teams_repo.list_goal_kpi_targets([_str(g.get("id")) for g in goals if g.get("id")])
     kpi_targets_map = _build_kpi_target_map(kpi_targets_rows)
-    metric_rows = teams_repo.list_team_period_metrics(team_ids, date_from, date_to)
-    metrics = {_str(r.get("team_id")): r for r in metric_rows}
-    operator_ids = [_str(m.get("operator_id")) for m in members if m.get("operator_id")]
-    op_metric_rows = teams_repo.list_operator_period_metrics(operator_ids, date_from, date_to)
-    operator_metrics = {_str(r.get("operator_id")): r for r in op_metric_rows}
-    kpi_done_rows = teams_repo.list_operator_kpi_fact(operator_ids, date_from, date_to)
-    kpi_done_map = _build_kpi_done_map(kpi_done_rows)
+    metrics, operator_metrics, kpi_done_map = _load_period_metrics_by_team(
+        teams,
+        goal_by_team,
+        members,
+        default_from,
+        default_to,
+    )
     teamlead_users = (
         teams_repo.list_active_teamlead_users()
         if (_is_owner(scope) or getattr(scope, "is_admin", False) or getattr(scope, "can_view_all_teams", False))
@@ -383,12 +423,13 @@ def teams_overview_payload(scope):
                 "telegram_id": o.get("telegram_id"),
                 "name": o.get("display_name") or o.get("telegram_username") or "Operator",
                 "username": o.get("telegram_username") or "",
+                "photo_url": o.get("photo_url") or "",
             }
             for o in free_operators_raw
         ]
         if show_free_operators
         else [],
-        "period": {"date_from": date_from, "date_to": date_to},
+        "period": {"date_from": default_from, "date_to": default_to},
         "teams": team_payloads,
         "operators": [
             {

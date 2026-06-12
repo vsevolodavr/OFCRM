@@ -230,6 +230,86 @@ class TeamServiceTests(unittest.TestCase):
         self.assertEqual(payload["error"], "operator_not_available_for_team")
         mock_replace_team_members.assert_not_called()
 
+    @patch("app.services.team_service.teams_repo.list_operator_kpi_fact", return_value=[])
+    @patch("app.services.team_service.teams_repo.list_operator_period_metrics")
+    @patch("app.services.team_service.teams_repo.list_team_period_metrics")
+    @patch("app.services.team_service.teams_repo.list_goal_kpi_targets", return_value=[])
+    @patch("app.services.team_service.teams_repo.list_goal_targets", return_value=[])
+    @patch("app.services.team_service.teams_repo.list_team_members")
+    @patch("app.services.team_service.teams_repo.list_active_teamlead_users", return_value=[])
+    @patch("app.services.team_service.teams_repo.list_active_goals")
+    @patch("app.services.team_service.teams_repo.current_month_bounds", return_value=("2026-06-01", "2026-06-30"))
+    @patch("app.services.team_service.miniapp_meta_repo.get_meta_value", return_value="OFBOT")
+    @patch("app.services.team_service.teams_repo.list_active_operators_for_team_builder", return_value=[])
+    @patch("app.services.team_service.teams_repo.list_active_teams")
+    def test_teams_overview_metrics_use_each_team_goal_period(
+        self,
+        mock_list_active_teams,
+        _mock_list_active_operators,
+        _mock_meta,
+        _mock_month_bounds,
+        mock_list_active_goals,
+        _mock_teamleads,
+        mock_list_team_members,
+        _mock_goal_targets,
+        _mock_kpi_targets,
+        mock_list_team_period_metrics,
+        mock_list_operator_period_metrics,
+        _mock_kpi_fact,
+    ):
+        mock_list_active_teams.return_value = [
+            {"id": "team-1", "name": "June", "color": "#2563eb", "avatar": "", "sort_order": 1, "payload_json": {}},
+            {"id": "team-2", "name": "May", "color": "#ef4444", "avatar": "", "sort_order": 2, "payload_json": {}},
+        ]
+        mock_list_active_goals.return_value = [
+            {"id": "goal-1", "team_id": "team-1", "date_from": "2026-06-01", "date_to": "2026-06-15", "goal_amount": 1000},
+            {"id": "goal-2", "team_id": "team-2", "date_from": "2026-05-16", "date_to": "2026-05-31", "goal_amount": 500},
+        ]
+        mock_list_team_members.return_value = [
+            {"team_id": "team-1", "operator_id": "op-1", "display_name": "June Op", "is_active": True},
+            {"team_id": "team-2", "operator_id": "op-2", "display_name": "May Op", "is_active": True},
+        ]
+
+        def team_metrics(team_ids, date_from, date_to):
+            amount = 100 if date_from == "2026-06-01" else 900
+            return [
+                {"team_id": team_id, "standard_amount": amount, "alt_amount": 0, "kpi_count": 0}
+                for team_id in team_ids
+            ]
+
+        def operator_metrics(operator_ids, date_from, date_to):
+            amount = 50 if date_from == "2026-06-01" else 450
+            return [
+                {"operator_id": operator_id, "standard_amount": amount, "alt_amount": 0, "kpi_count": 0}
+                for operator_id in operator_ids
+            ]
+
+        mock_list_team_period_metrics.side_effect = team_metrics
+        mock_list_operator_period_metrics.side_effect = operator_metrics
+        scope = SimpleNamespace(
+            is_owner=True,
+            is_admin=True,
+            is_teamlead=False,
+            can_view_all_teams=True,
+            can_edit_all_teams=True,
+            visible_team_ids=("team-1", "team-2"),
+            editable_team_ids=("team-1", "team-2"),
+            operator_id=None,
+        )
+
+        payload, status = team_service.teams_overview_payload(scope)
+
+        self.assertEqual(status, 200)
+        team1 = next(t for t in payload["teams"] if t["id"] == "team-1")
+        team2 = next(t for t in payload["teams"] if t["id"] == "team-2")
+        self.assertEqual(team1["metrics"]["standard_amount"], 100)
+        self.assertEqual(team2["metrics"]["standard_amount"], 900)
+        self.assertEqual(team1["members"][0]["metrics"]["standard_amount"], 50)
+        self.assertEqual(team2["members"][0]["metrics"]["standard_amount"], 450)
+        team_metric_periods = {(call.args[1], call.args[2]) for call in mock_list_team_period_metrics.call_args_list}
+        self.assertIn(("2026-06-01", "2026-06-15"), team_metric_periods)
+        self.assertIn(("2026-05-16", "2026-05-31"), team_metric_periods)
+
 
 if __name__ == "__main__":
     unittest.main()

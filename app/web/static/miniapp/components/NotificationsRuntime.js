@@ -23,7 +23,7 @@ function refreshIncomeDependentViews(){
   buildNav();
   if(S.isAdmin && canManagePayroll()) loadPayroll().then(()=>{ if(S.page==="salary") renderSalary(); });
   else loadMyPayroll().then(()=>{ if(S.page==="profile") renderProfile(); });
-  if(S.page==="stats") renderStats();
+  if(S.page==="stats"){ if(typeof refreshStatsPageSoft==="function") refreshStatsPageSoft(); else renderStats(); }
   else if(S.page==="analytics") renderAnalytics();
   else if(S.page==="salary" && canManagePayroll()) renderSalary();
   else if(S.page==="profile") renderProfile();
@@ -117,7 +117,7 @@ async function refreshAfterIncomeDelete(){
   ]);
   refreshIncomeDependentViews();
   if(typeof _repaintAdminJournalList === "function") _repaintAdminJournalList();
-  if(typeof renderAdminJournal === "function" && isSubpageStackActive()) renderAdminJournal();
+  if(typeof renderAdminJournalLoad === "function" && isSubpageStackActive()) void renderAdminJournalLoad();
 }
 
 function confirmDeleteIncomeEntry(entryId, details){
@@ -180,6 +180,7 @@ async function openIncomeScreen(token){
         ${viewer}
       </div>`,
       replace:false,
+      onClose: revokeIncomeScreenBlob,
     });
     return;
   }
@@ -200,32 +201,53 @@ async function startLivePolling(){
   let lastAdminCount = (S.adminPaymentApprovals||[]).filter(a=>a.requireAction && (a.status||"new")==="new").length;
   let lastOpCount = (S.operatorNotifications||[]).filter(n=>n.status==="new" && !n.seen && n.requireAction).length;
   let lastInsightRefreshAt = 0;
+  const startedAt = Date.now();
+  let lastModelsRefreshAt = startedAt;
+  let lastRequisitesRefreshAt = startedAt;
+  let lastWorkDataRefreshAt = startedAt;
+  let lastIncomeRefreshAt = startedAt;
   const INSIGHT_REFRESH_MS = 60000;
+  const MODELS_REFRESH_MS = 60000;
+  const REQUISITES_REFRESH_MS = 60000;
+  const WORK_DATA_REFRESH_MS = 20000;
+  const INCOME_REFRESH_MS = 15000;
   const tick = async ()=>{
     try{
-      if(S.page==="income" || S.page==="project"){
+      if(document.visibilityState === "hidden") return;
+      const now = Date.now();
+      let shouldBuildNav = false;
+      if((S.page==="income" || S.page==="project") && (now - lastModelsRefreshAt) >= MODELS_REFRESH_MS){
+        lastModelsRefreshAt = now;
         await loadModelsOnly();
       }
-      const requisitesChanged = await loadPaymentRequisites(S.isAdmin);
-      if(S.operatorRequisitesOpen && typeof repaintOperatorRequisitesOverlay === "function"){
-        repaintOperatorRequisitesOverlay();
+      if((now - lastRequisitesRefreshAt) >= REQUISITES_REFRESH_MS){
+        lastRequisitesRefreshAt = now;
+        const requisitesChanged = await loadPaymentRequisites(S.isAdmin);
+        if(S.operatorRequisitesOpen && typeof repaintOperatorRequisitesOverlay === "function"){
+          repaintOperatorRequisitesOverlay();
+        }
+        if(requisitesChanged && S.page==="income"){
+          syncIncomeDraftMeta();
+          renderIncome();
+        }
       }
-      if(requisitesChanged && S.page==="income"){
-        syncIncomeDraftMeta();
-        renderIncome();
-      }
-      if(S.page==="income" || S.page==="project" || S.page==="profile" || S.page==="stats"){
+      if((S.page==="income" || S.page==="project" || S.page==="profile" || S.page==="stats") && (now - lastWorkDataRefreshAt) >= WORK_DATA_REFRESH_MS){
+        lastWorkDataRefreshAt = now;
         await loadShifts();
         await loadKpiGoals();
       }
-      const incomeChanged = await loadIncomeHistory();
-      if(incomeChanged) refreshIncomeDependentViews();
+      if((now - lastIncomeRefreshAt) >= INCOME_REFRESH_MS){
+        lastIncomeRefreshAt = now;
+        const incomeChanged = await loadIncomeHistory();
+        if(incomeChanged) refreshIncomeDependentViews();
+      }
       if(S.isAdmin){
         await loadAdminNotifications();
         const nextCount=(S.adminPaymentApprovals||[]).filter(a=>a.requireAction && (a.status||"new")==="new").length;
         if(nextCount>lastAdminCount){
           pushNotif(`Новых запросов: ${nextCount-lastAdminCount}`, "success", "🔔");
         }
+        if(nextCount !== lastAdminCount) shouldBuildNav = true;
         lastAdminCount=nextCount;
       } else {
         await loadOperatorNotifications();
@@ -236,10 +258,10 @@ async function startLivePolling(){
         if(nextOpCount>lastOpCount){
           pushNotif(`Есть обновления от администратора`, "success", "🔔");
         }
+        if(nextOpCount !== lastOpCount) shouldBuildNav = true;
         lastOpCount=nextOpCount;
       }
       if(typeof refreshInsightBannersSoft==="function"){
-        const now = Date.now();
         if(document.visibilityState === "visible" && (now - lastInsightRefreshAt) >= INSIGHT_REFRESH_MS){
           lastInsightRefreshAt = now;
           const bannerIds = S.page==="income"
@@ -257,14 +279,13 @@ async function startLivePolling(){
       if(S.page==="stats" && typeof refreshTeamOnlineCounts==="function"){
         refreshTeamOnlineCounts();
       }
-      if(S.page==="profile") renderProfile();
-      buildNav();
+      if(shouldBuildNav) buildNav();
     }catch(e){
       console.warn("live polling failed", e);
     }
   };
   await tick();
-  __livePollTimer = setInterval(tick, 2000);
+  __livePollTimer = setInterval(tick, 5000);
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -335,7 +356,7 @@ async function refreshCurrentPageFast(){
   }
   if(page === "profile"){
     const jobs = [loadShiftSession?.()];
-    if(S.isAdmin) jobs.push(loadAdminNotifications?.());
+    if(S.isAdmin) jobs.push(loadIncomeHistory?.(), loadAdminNotifications?.());
     else jobs.push(loadMyPayroll?.(), loadOperatorNotifications?.());
     await Promise.all(jobs.map(p=>Promise.resolve(p).catch(()=>null)));
     renderProfile();

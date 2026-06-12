@@ -1,7 +1,8 @@
-﻿"""Operator service payloads."""
+"""Operator service payloads."""
 
 from datetime import datetime, timezone
 
+from app.services.payroll_service import seed_operator_payroll_defaults
 from app.repositories.operators_repo import (
     activate_operator_app_user,
     create_operator_app_user,
@@ -54,6 +55,7 @@ def create_operator_payload(
     fetch_telegram_user_profile_fn,
     clean_name_fn,
     clean_username_fn,
+    actor_user_id: str | None = None,
 ):
     tg_id = data.get("telegram_id")
     display_name = (data.get("display_name") or "").strip()
@@ -112,6 +114,7 @@ def create_operator_payload(
                 note=note,
                 user_id=user_id,
             )
+            seed_operator_payroll_defaults(str(op.get("id") or ""), actor_user_id)
             return {"ok": True, "operator": op}, 200
 
     op = insert_operator(
@@ -123,6 +126,7 @@ def create_operator_payload(
         other_contact=link,
         note=note,
     )
+    seed_operator_payroll_defaults(str(op.get("id") or ""), actor_user_id)
     return {"ok": True, "operator": op}, 200
 
 

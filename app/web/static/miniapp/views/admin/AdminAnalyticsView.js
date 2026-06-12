@@ -631,7 +631,42 @@ function renderAnalyticsFinance(){
     const total=Array.from(map.values()).reduce((s,x)=>s+x.amount,0) || revNoKpiTotal;
     return Array.from(map.values()).sort((a,b)=>b.amount-a.amount).map(x=>({...x,pct:total>0?Math.round(x.amount/total*100):0}));
   })();
-  const modelStats = buildModelBreakdown(approvedEntries, totalRev);
+  const modelTypeTotals = revNoKpiEntries.reduce((acc, e)=>{
+    const name = (e.model || "—").trim() || "—";
+    const prev = acc.get(name) || { standard:0, alt:0 };
+    const amt = Math.max(0, Number(e.amt || 0));
+    const typeId = (e.rawTypeId || e.typeId || "").trim();
+    if(typeId === "alt") prev.alt += amt;
+    else prev.standard += amt;
+    acc.set(name, prev);
+    return acc;
+  }, new Map());
+  const modelIncomeSort = S.analyticsModelIncomeSort === "asc" ? "asc" : "desc";
+  const modelStats = buildModelBreakdown(revNoKpiEntries, revNoKpiTotal).map(m=>{
+    const totals = modelTypeTotals.get(m.name) || {};
+    return {
+      ...m,
+      standardAmount: Number(totals.standard ?? m.standardAmount ?? 0),
+      altAmount: Number(totals.alt ?? m.altAmount ?? 0),
+    };
+  }).sort((a,b)=>modelIncomeSort === "asc" ? (a.amount || 0) - (b.amount || 0) : (b.amount || 0) - (a.amount || 0));
+  const modelIncomeCard = `<div class="card"><div class="ct" style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+    <span>Доход по моделям</span>
+    <button onclick="toggleAnalyticsModelIncomeSort()" title="${modelIncomeSort==="asc"?"От меньшего к большему":"От большего к меньшему"}" style="width:24px;height:24px;border-radius:50%;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.05);color:var(--text);font-size:12px;font-weight:900;line-height:1;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer;flex-shrink:0">${modelIncomeSort==="asc"?"↑":"↓"}</button>
+  </div><div style="display:grid;gap:6px">${modelStats.length?modelStats.map(m=>{
+    const pct=Math.round((m.pct||0)*100);
+    const amt=Math.round(m.amount||0);
+    const onlyfans=Math.round(m.standardAmount||0);
+    const crypto=Math.round(m.altAmount||0);
+    return `<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(124px,.9fr) 62px;gap:8px;align-items:center;padding:7px 8px;border:1px solid rgba(255,255,255,.06);border-radius:10px;background:rgba(255,255,255,.03)">
+      <div style="min-width:0;display:flex;align-items:center;gap:7px"><span style="width:8px;height:8px;border-radius:50%;background:${m.color};flex-shrink:0"></span><span style="font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${m.name}</span></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;min-width:0">
+        <div style="background:rgba(96,165,250,.10);border:1px solid rgba(96,165,250,.18);border-radius:8px;padding:4px 6px;min-width:0"><div style="font-size:8px;color:#93c5fd;font-weight:900;text-transform:uppercase;letter-spacing:.3px">OnlyFans</div><div style="font-size:10px;color:var(--blue);font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${fmtA(onlyfans)}</div></div>
+        <div style="background:rgba(245,158,11,.10);border:1px solid rgba(245,158,11,.20);border-radius:8px;padding:4px 6px;min-width:0"><div style="font-size:8px;color:#fbbf24;font-weight:900;text-transform:uppercase;letter-spacing:.3px">Crypto</div><div style="font-size:10px;color:var(--orange);font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${fmtA(crypto)}</div></div>
+      </div>
+      <div style="width:62px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums"><div style="font-size:10px;color:var(--green);font-weight:900">${fmtA(amt)}</div><div style="font-size:9px;color:var(--blue);font-weight:800;margin-top:1px">${pct}%</div></div>
+    </div>`;
+  }).join(""):`<div style="font-size:12px;color:var(--hint)">За выбранный период доходов по моделям нет</div>`}</div></div>`;
   const kpiRows = Array.from(approvedEntries.filter(e=>(e.typeId||"")==="kpi").reduce((acc, e)=>{
       const key = (e.subtype || "Без подтипа").trim();
       acc.set(key, (acc.get(key) || 0) + 1);
@@ -665,6 +700,8 @@ function renderAnalyticsFinance(){
 
     <div class="card"><div class="ct">Выручка по дням</div><div style="position:relative;height:130px;width:100%;overflow:hidden"><canvas id="a-finance-chart"></canvas></div></div>
 
+    ${modelIncomeCard}
+
     <div class="card">
       <div class="ct">Структура дохода</div>
       ${(incomeBreakdown.length?incomeBreakdown:[{icon:"—",name:"Нет данных",amount:0,pct:0,color:"var(--hint)"}]).map(it=>{
@@ -674,8 +711,7 @@ function renderAnalyticsFinance(){
     </div>
 
     <div class="card"><div class="ct">KPI по подтипам (кол-во)</div>${kpiRows.length ? kpiRows.map(([name,count])=>`<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.05)"><span style="font-size:13px">${name}</span><span style="font-size:13px;font-weight:700;color:var(--blue)">${count}</span></div>`).join("") : `<div style="font-size:12px;color:var(--hint)">За выбранный период KPI не зафиксированы</div>`}</div>
-
-    <div class="card"><div class="ct">По моделям</div><div style="display:grid;gap:5px">${modelStats.map(m=>{const pct=Math.round((m.pct||0)*100); const amt=Math.round(m.amount||0); return `<div style="display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px;align-items:center;padding:6px 8px;border:1px solid rgba(255,255,255,.06);border-radius:10px;background:rgba(255,255,255,.03)"><div style="min-width:0;display:flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:50%;background:${m.color};flex-shrink:0"></span><span style="font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${m.name}</span></div><div style="font-size:10px;color:var(--green);font-weight:900;white-space:nowrap">${fmtA(amt)}</div><div style="font-size:10px;color:var(--blue);font-weight:800">${pct}%</div></div>`;}).join("")}</div></div>`;
+    `;
 }
 
 function renderAnalyticsFinanceCalendar(entries){
@@ -786,7 +822,7 @@ function renderAnalyticsOperators(){
   const selOp=op;
   const opDropdownBtn=`<div style="position:relative;margin-bottom:14px" id="op-dd-wrap">
     <button onclick="toggleOpDropdown()" style="width:100%;display:flex;align-items:center;gap:10px;background:var(--sec);border:1.5px solid rgba(37,99,235,.4);border-radius:12px;padding:10px 14px;cursor:pointer;color:var(--text)">
-      ${ava(selOp.name,selOp.color,28)}
+      ${personAva(selOp, 28)}
       <div style="flex:1;text-align:left">
         <div style="font-size:14px;font-weight:700">${selOp.name}</div>
         <div style="font-size:11px;color:var(--hint);margin-top:1px">цель ${fmtA(periodGoal)} · ${pct}%</div>
@@ -800,7 +836,7 @@ function renderAnalyticsOperators(){
         const oGoal=(Number(oTarget.targetAmount||o.goal||0))*(S.analyticsPeriod==="week"||S.analyticsPeriod==="yesterday"?periodDays/Math.max(getTeamGoalPeriodInfo().daysTotal,1):1);
         const opPct=oGoal>0?Math.round(oTotal/oGoal*100):0;
         return `<div onclick="selectAnalyticsOp(${o.tg})" style="display:flex;align-items:center;gap:10px;padding:10px 14px;cursor:pointer;background:${o.tg===S.analyticsOpId?"rgba(37,99,235,.15)":"transparent"};border-bottom:1px solid rgba(255,255,255,.04)" ontouchstart="this.style.background='rgba(255,255,255,.07)'" ontouchend="this.style.background='${o.tg===S.analyticsOpId?"rgba(37,99,235,.15)":"transparent"}'">
-          ${ava(o.name,o.color,24)}
+          ${personAva(o, 24)}
           <div style="flex:1">
             <div style="font-size:13px;font-weight:600">${o.name}</div>
             <div style="font-size:10px;color:var(--hint);margin-top:1px">${fmtA(oTotal)} · ${opPct}%</div>
@@ -1117,6 +1153,10 @@ function showAnalyticsFilterSheet(){
 }
 
 function setAnalyticsPeriod(p){ S.analyticsPeriod=p; if(p!=="custom"){ S.analyticsCustomFrom=""; S.analyticsCustomTo=""; } closeSheet(); renderAnalytics(); }
+function toggleAnalyticsModelIncomeSort(){
+  S.analyticsModelIncomeSort = S.analyticsModelIncomeSort === "asc" ? "desc" : "asc";
+  renderAnalytics();
+}
 function applyCustomPeriod(){
   const from=S.analyticsCustomFrom||"";
   const to=S.analyticsCustomTo||"";

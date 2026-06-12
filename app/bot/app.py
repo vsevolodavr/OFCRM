@@ -7,7 +7,10 @@ from app.bot.keyboards import MINI_APP_URL, MINI_APP_VERSION
 from app.bot.handlers.start import cmd_start, cmd_myid
 from app.bot.handlers.app_open import cmd_app
 from app.bot.handlers.broadcast import broadcast_handler
+from app.bot.handlers.view_as import start_view_as, view_as_callback_handler
+from app.bot.handlers.web_login import cmd_weblogin
 from app.bot.handlers.misc import unknown_msg
+from app.bot.keyboards import BROWSER_LOGIN_BTN, VIEW_AS_BTN
 
 
 async def _post_init(app: Application) -> None:
@@ -15,6 +18,7 @@ async def _post_init(app: Application) -> None:
         BotCommand("start", "Запустить бота"),
         BotCommand("myid", "Узнать свой Telegram ID"),
         BotCommand("app", "Открыть приложение"),
+        BotCommand("weblogin", "Войти в браузере"),
     ])
     try:
         await app.bot.set_chat_menu_button(
@@ -34,7 +38,12 @@ def build_app() -> Application:
     add(CommandHandler("start", cmd_start))
     add(CommandHandler("myid", cmd_myid))
     add(CommandHandler("app", cmd_app))
+    add(CommandHandler("weblogin", cmd_weblogin))
     add(broadcast_handler())
+    add(MessageHandler(filters.Regex(f"^{BROWSER_LOGIN_BTN}$"), cmd_weblogin))
+    add(CommandHandler("viewas", start_view_as))
+    add(MessageHandler(filters.Regex(f"^{VIEW_AS_BTN}$"), start_view_as))
+    add(view_as_callback_handler())
     add(MessageHandler(filters.TEXT & ~filters.COMMAND, unknown_msg))
 
     return application

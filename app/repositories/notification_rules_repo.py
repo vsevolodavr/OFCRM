@@ -45,7 +45,7 @@ def active_rules_for_event(event_type: str):
            WHERE enabled=true
              AND (
                rule_type=%s
-               OR (rule_type='big_sale' AND %s IN ('big_sale_500_plus','big_sale_600_plus','big_sale_1000_plus'))
+               OR (rule_type='big_sale' AND %s IN ('big_sale_500_plus','big_sale_700_plus','big_sale_1000_plus','big_sale_1500_plus','big_sale_2000_plus'))
                OR (rule_type='kpi_day_3_plus' AND %s='kpi_day_3_plus')
              )
            ORDER BY created_at""",

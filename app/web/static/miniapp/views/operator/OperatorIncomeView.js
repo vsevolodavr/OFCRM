@@ -221,22 +221,21 @@ function _dateToYmd(dt){ return `${dt.getFullYear()}-${_pad2(dt.getMonth()+1)}-$
 function _timeToHm(dt){ return `${_pad2(dt.getHours())}:${_pad2(dt.getMinutes())}`; }
 function _lateIncomeBoundsLocal(){
   const now = new Date();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
   return {
     now,
-    minDate: _dateToYmd(monthStart),
+    minDate: "",
     maxDate: _dateToYmd(now),
     maxTime: _timeToHm(now),
-    monthLabel: `${_pad2(now.getMonth() + 1)}.${now.getFullYear()}`,
+    monthLabel: "",
   };
 }
 function _lateIncomeBounds(){
   const cached = S.lateIncomeBoundsCache;
-  if(cached && cached.minDate && cached.maxDate){
+  if(cached && cached.maxDate){
     const now = new Date();
     return {
       now,
-      minDate: cached.minDate,
+      minDate: cached.minDate || "",
       maxDate: cached.maxDate,
       maxTime: cached.maxTime || _timeToHm(now),
       monthLabel: cached.monthLabel || "",
@@ -268,9 +267,21 @@ function _lateIncomeValidationMessage(error, details){
   if(error === "late_income_datetime_in_future") return "Дата/время долета не могут быть из будущего";
   if(error === "late_income_out_of_current_month" || error === "late_income_out_of_current_payroll_period"){
     const label = (details && (details.month_label || details.period_label)) ? ` (${details.month_label || details.period_label})` : "";
-    return `Дата долета должна быть в текущем месяце${label}`;
+    return `Дата долета больше не ограничена текущим месяцем${label}. Обновите miniapp и попробуйте снова.`;
   }
   return error || "не удалось сохранить";
+}
+function _screenUploadErrorMessage(error, status){
+  if(error === "storage_write_failed") return "сервер не может сохранить скрин — напишите админу";
+  if(error === "screen_required") return "файл не выбран";
+  if(error === "invalid_file_type") return "неверный формат (нужно изображение)";
+  if(error === "empty_file") return "пустой файл";
+  if(error === "file_too_large") return "файл слишком большой (макс. 25 МБ)";
+  if(error === "operator_id_required") return "не выбран оператор";
+  if(error === "not an operator") return "нет прав оператора";
+  if(error) return error;
+  if(status) return `ошибка сервера (${status})`;
+  return "не загружен";
 }
 function _validateLateIncomeDraft(dateRaw, timeRaw){
   const bounds = _lateIncomeBounds();
@@ -278,9 +289,6 @@ function _validateLateIncomeDraft(dateRaw, timeRaw){
   const timeVal = (timeRaw || "").trim();
   if(!dateVal || !timeVal){
     return { ok:false, error:"Укажите дату и время долета" };
-  }
-  if(dateVal < bounds.minDate){
-    return { ok:false, error:`Дата долета должна быть не раньше ${bounds.minDate}` };
   }
   if(dateVal > bounds.maxDate){
     return { ok:false, error:"Дата долета не может быть в будущем" };
@@ -549,9 +557,9 @@ function renderIncomeForm(el){
   const lateIncomeDatetimeHtml=(!S.isAdmin && S.lateIncomeMode)
     ? `<div class="card" style="padding:12px;margin-bottom:10px;border-color:rgba(245,158,11,.24);background:rgba(245,158,11,.06)">
         <div style="font-size:11px;font-weight:900;color:#fbbf24;text-transform:uppercase;margin-bottom:8px">Когда деньги реально поступили</div>
-        <div style="font-size:11px;color:var(--hint);margin-bottom:8px">Любой день текущего месяца${lateIncomeBounds.monthLabel ? ` (${lateIncomeBounds.monthLabel})` : ""}, не из будущего</div>
+        <div style="font-size:11px;color:var(--hint);margin-bottom:8px">Любая прошлая дата, не из будущего. Если период уже выплачен, система сформирует доплату.</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-          <input id="late-income-date" type="date" min="${lateIncomeBounds.minDate}" max="${lateIncomeBounds.maxDate}" value="${S.lateIncomeDate||""}" oninput="S.lateIncomeDate=this.value" style="width:100%;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:var(--text);border-radius:10px;padding:10px;font-size:13px;font-weight:800;outline:none">
+          <input id="late-income-date" type="date" max="${lateIncomeBounds.maxDate}" value="${S.lateIncomeDate||""}" oninput="S.lateIncomeDate=this.value" style="width:100%;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:var(--text);border-radius:10px;padding:10px;font-size:13px;font-weight:800;outline:none">
           <input id="late-income-time" type="time"${lateTimeMaxAttr} value="${S.lateIncomeTime||""}" oninput="S.lateIncomeTime=this.value" style="width:100%;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:var(--text);border-radius:10px;padding:10px;font-size:13px;font-weight:800;outline:none">
         </div>
       </div>`
@@ -824,7 +832,7 @@ async function uploadIncomeScreenFile(file, required=false){
     const r = await IncomeApi.uploadScreen(fd);
     const d = await r.json().catch(()=>({}));
     if(!r.ok || !d.ok){
-      toast("Ошибка скрина: "+(d.error||"не загружен"));
+      toast("Ошибка скрина: "+_screenUploadErrorMessage(d.error, r.status));
       return;
     }
     S.incScreenAttached=true;

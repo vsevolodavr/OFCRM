@@ -375,7 +375,8 @@ class BusinessFlowTests(unittest.TestCase):
         pending = [p for p in history["payouts"] if p["status"] == "pending" and p["period_label"] == previous["label"]]
         self.assertTrue(pending, history)
         payout_id = pending[0]["id"]
-        base_before = _as_float(pending[0].get("base_amount") or pending[0].get("total_amount"))
+        salary_before = _as_float(pending[0].get("base_amount") or pending[0].get("total_amount"))
+        revenue_before = _as_float(pending[0].get("revenue_amount"))
 
         bonus_resp = admin_client.put(
             f"/api/miniapp/payroll/operators/{self.operator['id']}/payouts/{payout_id}/bonus",
@@ -385,11 +386,12 @@ class BusinessFlowTests(unittest.TestCase):
         bonus_data = bonus_resp.get_json()
         self.assertTrue(bonus_data["ok"])
         payout = bonus_data["payout"]
-        self.assertAlmostEqual(_as_float(payout["base_amount"]), base_before)
-        self.assertAlmostEqual(_as_float(payout["bonus_amount"]), round(base_before * 0.10, 2))
+        bonus_amount = _as_float(payout["bonus_amount"])
+        self.assertAlmostEqual(_as_float(payout["base_amount"]), salary_before)
+        self.assertAlmostEqual(bonus_amount, round(revenue_before * 0.10, 2))
         self.assertAlmostEqual(
             _as_float(payout["total_amount"]),
-            round(base_before + base_before * 0.10, 2),
+            round(salary_before + revenue_before * 0.10, 2),
         )
 
         paid = admin_client.post(
@@ -411,8 +413,40 @@ class BusinessFlowTests(unittest.TestCase):
         paid_rows = [p for p in mine["payouts"] if str(p.get("id")) == str(payout_id)]
         self.assertTrue(paid_rows)
         visible = _as_float(paid_rows[0].get("operator_visible_amount") or paid_rows[0].get("display_amount"))
-        self.assertAlmostEqual(visible, base_before)
+        self.assertAlmostEqual(visible, salary_before)
         self.assertNotIn("bonus_amount", paid_rows[0])
+
+    def test_operator_bonus_percent_uses_revenue_not_salary(self):
+        admin_client = self.admin_client()
+        pg_exec(
+            """INSERT INTO miniapp_operator_model_payout_settings
+               (operator_id, model_id, payout_percent, updated_by_user_id)
+               VALUES (%s, %s, 0.20, %s)
+               ON CONFLICT (operator_id, model_id) DO UPDATE SET payout_percent=0.20""",
+            (self.operator["id"], self.model["id"], self.admin["id"]),
+        )
+        previous = previous_payroll_periods(count=1)[0]
+        self.insert_income(150.00, occurred_at=previous["from"] + timedelta(hours=2))
+
+        history = admin_client.get(f"/api/miniapp/payroll/operators/{self.operator['id']}/history").get_json()
+        pending = [p for p in history["payouts"] if p["status"] == "pending" and p["period_label"] == previous["label"]]
+        self.assertTrue(pending, history)
+        payout = pending[0]
+        revenue = _as_float(payout.get("revenue_amount"))
+        salary_base = _as_float(payout.get("base_amount"))
+        self.assertAlmostEqual(revenue, 150.00, places=2)
+        self.assertAlmostEqual(salary_base, 30.00, places=2)
+
+        bonus_resp = admin_client.put(
+            f"/api/miniapp/payroll/operators/{self.operator['id']}/payouts/{payout['id']}/bonus",
+            json={"bonus_mode": "percent", "bonus_value": 0.05},
+        )
+        self.assertEqual(bonus_resp.status_code, 200, bonus_resp.get_data(as_text=True))
+        bonus_amount = _as_float(bonus_resp.get_json()["payout"]["bonus_amount"])
+        self.assertAlmostEqual(bonus_amount, 7.50, places=2)
+        self.assertAlmostEqual(bonus_amount, round(revenue * 0.05, 2))
+        self.assertNotAlmostEqual(bonus_amount, round(salary_base * 0.05, 2))
+
 
     def test_model_payout_periods_and_pay(self):
         admin_client = self.admin_client()
@@ -921,6 +955,65 @@ class BusinessFlowTests(unittest.TestCase):
         meta = saved.get_json()["entry"]["meta_json"]
         self.assertEqual(meta["requisite"]["network"], "USDT TRC 20")
         self.assertEqual(meta["requisite"]["value"], "TTEST_WALLET_TWO")
+
+
+    def test_default_payroll_percents_on_operator_and_model_create(self):
+        admin_client = self.admin_client()
+        active_models = pg_fetch("SELECT id FROM models WHERE is_active=true")
+        active_model_count = len(active_models)
+
+        created_op = admin_client.post(
+            "/api/miniapp/operators",
+            json={
+                "telegram_id": 990000777,
+                "display_name": f"{TEST_PREFIX}_NEW_OPERATOR",
+            },
+        )
+        self.assertEqual(created_op.status_code, 200, created_op.get_data(as_text=True))
+        op = created_op.get_json()["operator"]
+        op_id = str(op["id"])
+
+        op_settings = pg_fetch(
+            """SELECT model_id, payout_percent
+               FROM miniapp_operator_model_payout_settings
+               WHERE operator_id=%s""",
+            (op_id,),
+        )
+        self.assertEqual(len(op_settings), active_model_count)
+        for row in op_settings:
+            self.assertAlmostEqual(float(row["payout_percent"]), 0.20, places=4)
+
+        created_model = admin_client.post(
+            "/api/miniapp/models",
+            json={"name": f"{TEST_PREFIX}_NEW_MODEL"},
+        )
+        self.assertEqual(created_model.status_code, 200, created_model.get_data(as_text=True))
+        model = created_model.get_json()["model"]
+        model_id = str(model["id"])
+
+        model_setting = pg_one(
+            "SELECT payout_percent FROM miniapp_model_payout_settings WHERE model_id=%s",
+            (model_id,),
+        )
+        self.assertIsNotNone(model_setting)
+        self.assertAlmostEqual(float(model_setting["payout_percent"]), 0.25, places=4)
+
+        seeded_for_existing = pg_one(
+            """SELECT payout_percent FROM miniapp_operator_model_payout_settings
+               WHERE operator_id=%s AND model_id=%s""",
+            (self.operator["id"], model_id),
+        )
+        self.assertIsNotNone(seeded_for_existing)
+        self.assertAlmostEqual(float(seeded_for_existing["payout_percent"]), 0.20, places=4)
+
+        seeded_for_new = pg_one(
+            """SELECT payout_percent FROM miniapp_operator_model_payout_settings
+               WHERE operator_id=%s AND model_id=%s""",
+            (op_id, model_id),
+        )
+        self.assertIsNotNone(seeded_for_new)
+        self.assertAlmostEqual(float(seeded_for_new["payout_percent"]), 0.20, places=4)
+
 
 
 if __name__ == "__main__":

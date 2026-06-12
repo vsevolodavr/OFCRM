@@ -296,6 +296,22 @@ def run_migrations():
            ON income_entries ((meta_json->'proof'->>'screen_token'))"""
     )
     _try_exec(
+        """CREATE INDEX IF NOT EXISTS idx_income_entries_status_occurred
+           ON income_entries (status, occurred_at DESC)"""
+    )
+    _try_exec(
+        """CREATE INDEX IF NOT EXISTS idx_income_entries_operator_status_occurred
+           ON income_entries (operator_id, status, occurred_at DESC)"""
+    )
+    _try_exec(
+        """CREATE INDEX IF NOT EXISTS idx_income_entries_model_status_occurred
+           ON income_entries (model_id, status, occurred_at DESC)"""
+    )
+    _try_exec(
+        """CREATE INDEX IF NOT EXISTS idx_income_entries_created_at_desc
+           ON income_entries (created_at DESC)"""
+    )
+    _try_exec(
         """CREATE INDEX IF NOT EXISTS idx_admin_notifications_operator_status
            ON admin_notifications (operator_id, status, created_at DESC)"""
     )
@@ -930,6 +946,34 @@ def run_migrations():
         """CREATE INDEX IF NOT EXISTS idx_team_roster_events_team
            ON miniapp_team_roster_events (team_id, created_at DESC)"""
     )
+    _exec(
+        """CREATE TABLE IF NOT EXISTS miniapp_view_as_tokens (
+               token text PRIMARY KEY,
+               owner_tg bigint NOT NULL,
+               target_user_id uuid NOT NULL REFERENCES app_users(id),
+               expires_at timestamptz NOT NULL,
+               used_at timestamptz,
+               created_at timestamptz NOT NULL DEFAULT now()
+           )"""
+    )
+    _try_exec(
+        """CREATE INDEX IF NOT EXISTS idx_miniapp_view_as_tokens_expires
+           ON miniapp_view_as_tokens (expires_at)"""
+    )
+    _exec(
+        """CREATE TABLE IF NOT EXISTS miniapp_browser_login_tokens (
+               token text PRIMARY KEY,
+               owner_tg bigint NOT NULL,
+               user_id uuid NOT NULL REFERENCES app_users(id),
+               expires_at timestamptz NOT NULL,
+               used_at timestamptz,
+               created_at timestamptz NOT NULL DEFAULT now()
+           )"""
+    )
+    _try_exec(
+        """CREATE INDEX IF NOT EXISTS idx_miniapp_browser_login_tokens_expires
+           ON miniapp_browser_login_tokens (expires_at)"""
+    )
     for key in [
         "income_screens_v1",
         "miniapp_alt_subtypes_20260429",
@@ -948,6 +992,8 @@ def run_migrations():
         "miniapp_stage4_features_v1",
         "miniapp_requisite_groups_v1",
         "miniapp_kpi_subtypes_v1",
+        "miniapp_view_as_tokens_v1",
+        "miniapp_browser_login_tokens_v1",
     ]:
         _exec(
             """INSERT INTO miniapp_schema_meta(key, value)

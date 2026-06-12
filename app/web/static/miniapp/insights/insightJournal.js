@@ -288,14 +288,23 @@
 
   function openOperatorNotificationsJournal(operatorId) {
     const st = appState();
+    const J = global.JournalFilterSheets;
     st.adminJournalKind = "all";
-    st.adminJournalMode = "day";
+    st.adminJournalMode = "month";
     st.adminJournalAnchor = todayIso();
     st.adminJournalRangeFrom = "";
     st.adminJournalRangeTo = "";
     st.adminJournalOperatorFilter = String(operatorId || "");
     st.adminJournalModelFilter = "";
-    if (typeof global.renderAdminJournal === "function") global.renderAdminJournal();
+    if (J) {
+      st.adminJournalFilters = J.createJournalFilterState();
+      if (operatorId) st.adminJournalFilters.operators.add(String(operatorId));
+    }
+    if (typeof global.openAdminJournal === "function") {
+      global.openAdminJournal("all", { preserveRange: true });
+    } else if (typeof global.renderAdminJournal === "function") {
+      global.renderAdminJournal();
+    }
   }
 
   function renderJournalHeader(session, ctx) {

@@ -20,12 +20,15 @@ class PayrollLateIncomeTests(unittest.TestCase):
         self.assertEqual(occurred.day, 14)
         self.assertEqual(occurred.month, 5)
 
-    def test_late_income_rejects_previous_month(self):
+    def test_late_income_allows_previous_month(self):
         tz = ZoneInfo("Europe/Moscow")
         now = datetime(2026, 5, 17, 12, 0, 0, tzinfo=tz)
-        _occurred, error, _details = validate_late_income_occurred_at("2026-04-30T23:59", now=now)
+        occurred, error, _details = validate_late_income_occurred_at("2026-04-30T23:59", now=now)
 
-        self.assertEqual(error, "late_income_out_of_current_month")
+        self.assertIsNone(error)
+        self.assertIsNotNone(occurred)
+        self.assertEqual(occurred.day, 30)
+        self.assertEqual(occurred.month, 4)
 
     def test_late_income_rejects_future_datetime(self):
         tz = ZoneInfo("Europe/Moscow")
