@@ -57,6 +57,7 @@ async function initApp(){
   document.getElementById("loader").style.display="none";
   document.getElementById("bnav").style.display="flex";
   buildNav();
+  if (typeof AppBackground !== "undefined") AppBackground.init("stats");
   goPage("stats");
   startLivePolling();
 }
