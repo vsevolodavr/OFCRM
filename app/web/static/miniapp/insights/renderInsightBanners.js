@@ -257,7 +257,27 @@
     }
 
     destroyCarousels(el);
-    el.innerHTML = `<div class="insight-banners-loading"><div class="small muted">Загрузка…</div></div>`;
+    const period = appState().insightLeaderboardPeriod || "day";
+    let html = "";
+    ctx.sections.forEach((sectionId) => {
+      html += `<div class="insight-section" data-section="${sectionId}" data-insight-mount="${escapeHtml(mountId)}">
+        ${renderSectionHeader(sectionId, ctx, { mountId })}
+        <div class="insight-carousel-mount" id="${mountId}-${sectionId}-carousel"></div>
+      </div>`;
+    });
+    el.innerHTML = html;
+    bindInsightJournalClicks(el, mountId);
+
+    try {
+      const placeholderSlides = global.buildInsightSlides(
+        { leaderboard: [], activity: [], bestChecks: [], risk: [] },
+        ctx,
+        period
+      );
+      ctx.sections.forEach((sectionId) => {
+        mountSectionCarousel(mountId, sectionId, placeholderSlides[sectionId] || []);
+      });
+    } catch (_e) {}
 
     try {
       if(!opts.immediate && !global.S?.__insightsIdleBypass){
@@ -269,31 +289,19 @@
           }
         });
       }
-      const period = appState().insightLeaderboardPeriod || "day";
       const data = await global.loadInsightData(ctx, period);
       const slides = global.buildInsightSlides(data, ctx, period);
-
-      let html = "";
       ctx.sections.forEach((sectionId) => {
-        html += `<div class="insight-section" data-section="${sectionId}" data-insight-mount="${escapeHtml(mountId)}">
-          ${renderSectionHeader(sectionId, ctx, { mountId })}
-          <div class="insight-carousel-mount" id="${mountId}-${sectionId}-carousel"></div>
-        </div>`;
-        el._pendingSlides = el._pendingSlides || {};
-        el._pendingSlides[sectionId] = slides[sectionId] || [];
+        const list = slides[sectionId] || [];
+        if(!softUpdateSectionCarousel(mountId, sectionId, list)){
+          mountSectionCarousel(mountId, sectionId, list);
+        }
       });
-
-      el.innerHTML = html;
-      bindInsightJournalClicks(el, mountId);
-
-      ctx.sections.forEach((sectionId) => {
-        const list = (el._pendingSlides && el._pendingSlides[sectionId]) || [];
-        mountSectionCarousel(mountId, sectionId, list);
-      });
-      delete el._pendingSlides;
     } catch (err) {
       console.error("renderInsightBanners failed", err);
-      el.innerHTML = `<div class="card"><div class="small muted">Не удалось загрузить инсайты</div></div>`;
+      el.querySelectorAll(".insight-carousel-mount").forEach((mount)=>{
+        mount.innerHTML = `<div class="small muted">Не удалось загрузить</div>`;
+      });
     }
   }
 

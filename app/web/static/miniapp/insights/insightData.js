@@ -73,25 +73,23 @@
     const achScope = ctx.achievementsScope || "team";
     const teamId = achScope === "team" ? ctx.achievementsTeamId : null;
     const since = (opts && opts.carouselOnly) ? monthStartIso() : null;
-    const r = await global.TeamApi.activityFeed({
+    const activityPromise = global.TeamApi.activityFeed({
       teamId,
       limit: (opts && opts.limit) || 25,
       scope: achScope,
       since,
-    });
-    const j = await r.json().catch(() => ({ ok: false }));
-    const activity = j.ok ? (j.items || []) : [];
+    }).then((r)=>r.json().catch(() => ({ ok: false })));
 
-    let bestChecks = [];
-    if (global.TeamApi.bestChecks) {
-      const scopes = achievementScopes(ctx);
-      const bcR = await global.TeamApi.bestChecks({
+    const bestChecksPromise = global.TeamApi.bestChecks
+      ? global.TeamApi.bestChecks({
         teamId: achScope === "team" ? ctx.achievementsTeamId : null,
-        scopes: scopes.join(","),
-      });
-      const bcJ = await bcR.json().catch(() => ({ ok: false }));
-      bestChecks = bcJ.ok ? (bcJ.items || []) : [];
-    }
+        scopes: achievementScopes(ctx).join(","),
+      }).then((r)=>r.json().catch(() => ({ ok: false })))
+      : Promise.resolve({ ok: false });
+
+    const [j, bcJ] = await Promise.all([activityPromise, bestChecksPromise]);
+    const activity = j.ok ? (j.items || []) : [];
+    const bestChecks = bcJ.ok ? (bcJ.items || []) : [];
 
     return { activity, bestChecks };
   }

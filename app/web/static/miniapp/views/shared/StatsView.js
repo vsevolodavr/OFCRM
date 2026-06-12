@@ -426,14 +426,14 @@ function teamDashboardTotals(teams){
 function renderInsightBannersForStats(mountId, page, teamId){
   const el = (typeof findInsightBannerMount === "function" ? findInsightBannerMount(mountId) : null) || document.getElementById(mountId);
   if(!el || typeof renderInsightBanners !== "function") return;
-  renderInsightBanners(el, { page, teamId, mountId });
+  renderInsightBanners(el, { page, teamId, mountId, immediate: true });
 }
 
 async function renderAdminInsightBanners(){
   let page = "agency";
   let teamId = null;
   try{
-    const d = await loadTeamDashboard(false);
+    const d = getLoadedTeamDashboard();
     const editable = (d.editable_team_ids || []).map(String);
     if(!isTeamOwnerView() && editable.length){
       page = "team";
@@ -1162,6 +1162,8 @@ async function showTeamArchiveSheet(forceReload=true){
     </div>
     <div class="journal-list" id="team-archive-list"><div style="font-size:12px;color:var(--hint);padding:12px 4px">Загрузка...</div></div>
   </div>`);
+  const hasCached = Array.isArray(S.teamRosterEvents) || Array.isArray(S.teamArchive);
+  if(hasCached) renderTeamArchiveSheetBody();
   await Promise.all([loadTeamRosterEvents(!!forceReload), loadTeamArchive(!!forceReload)]);
   renderTeamArchiveSheetBody();
 }
