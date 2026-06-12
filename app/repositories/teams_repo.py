@@ -167,6 +167,30 @@ def list_team_period_metrics(team_ids: list[str] | tuple[str, ...], date_from: s
     )
 
 
+def list_team_daily_totals(team_ids: list[str] | tuple[str, ...], date_from: str, date_to: str):
+    if not team_ids:
+        return []
+    start_ts, end_ts = inclusive_date_range_bounds(date_from, date_to)
+    clause = occurred_at_range_clause("ie.occurred_at")
+    return pg_fetch(
+        f"""SELECT tm.team_id,
+                   ie.occurred_at::date AS d,
+                   COALESCE(SUM(ie.amount), 0) AS total
+            FROM miniapp_team_members tm
+            JOIN income_entries ie
+              ON ie.operator_id=tm.operator_id
+             AND ie.status='approved'
+             AND ie.entry_type IN ('standard', 'alt')
+             AND ie.occurred_at >= tm.joined_at
+             AND (tm.left_at IS NULL OR ie.occurred_at <= tm.left_at)
+             AND {clause}
+            WHERE tm.team_id = ANY(%s::uuid[])
+            GROUP BY tm.team_id, ie.occurred_at::date
+            ORDER BY tm.team_id, ie.occurred_at::date""",
+        (start_ts, end_ts, [str(x) for x in team_ids]),
+    )
+
+
 def list_operator_period_metrics(operator_ids: list[str] | tuple[str, ...], date_from: str, date_to: str):
     if not operator_ids:
         return []

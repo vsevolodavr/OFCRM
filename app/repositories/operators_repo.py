@@ -26,6 +26,31 @@ def get_active_operators_with_user():
     )
 
 
+def get_active_operator_with_user(operator_id: str):
+    return pg_one(
+        """SELECT o.*, u.telegram_id, u.username, u.photo_url, u.display_name AS user_display_name,
+                  COALESCE(inc.total_earned, 0) AS total_earned,
+                  COALESCE(inc.standard_earned, 0) AS standard_earned,
+                  COALESCE(inc.alt_earned, 0) AS alt_earned,
+                  COALESCE(inc.kpi_count, 0) AS kpi_count
+           FROM operators o
+           LEFT JOIN app_users u ON u.id = o.user_id
+           LEFT JOIN (
+             SELECT ie.operator_id,
+                    COALESCE(SUM(CASE WHEN ie.entry_type IN ('standard','alt') AND ie.status='approved' THEN ie.amount ELSE 0 END), 0) AS total_earned,
+                    COALESCE(SUM(CASE WHEN ie.entry_type='standard' AND ie.status='approved' THEN ie.amount ELSE 0 END), 0) AS standard_earned,
+                    COALESCE(SUM(CASE WHEN ie.entry_type='alt' AND ie.status='approved' THEN ie.amount ELSE 0 END), 0) AS alt_earned,
+                    COUNT(*) FILTER (WHERE ie.entry_type='kpi' AND ie.status='approved') AS kpi_count
+             FROM income_entries ie
+             WHERE ie.operator_id = %s
+             GROUP BY ie.operator_id
+           ) inc ON inc.operator_id = o.id
+           WHERE o.is_active = true AND o.id = %s
+           LIMIT 1""",
+        (operator_id, operator_id),
+    )
+
+
 def list_deactivated_operators_summary():
     return pg_fetch(
         """SELECT o.id,

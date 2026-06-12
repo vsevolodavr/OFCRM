@@ -21,6 +21,11 @@ FRESH_SECONDS = int(os.getenv("MINIAPP_SNAPSHOT_FRESH_SECONDS", "30") or 30)
 STALE_SECONDS = int(os.getenv("MINIAPP_SNAPSHOT_STALE_SECONDS", "300") or 300)
 BACKGROUND_WARM_DEBOUNCE = float(os.getenv("MINIAPP_SNAPSHOT_WARM_DEBOUNCE", "2") or 2)
 
+
+def _snapshot_cache_enabled() -> bool:
+    return os.getenv("MINIAPP_SNAPSHOT_CACHE", "1") != "0"
+
+
 CACHEABLE_PREFIXES = (
     "/api/miniapp/bootstrap",
     "/api/miniapp/screens/",
@@ -199,6 +204,8 @@ def _spawn_warm(paths: tuple[str, ...] | list[str] | None = None, *, cookie: str
 
 
 def maybe_serve_snapshot():
+    if not _snapshot_cache_enabled():
+        return None
     if not _is_cacheable_get():
         return None
     key = _cache_key()
@@ -218,6 +225,8 @@ def maybe_serve_snapshot():
 
 
 def store_snapshot(response):
+    if not _snapshot_cache_enabled():
+        return response
     if request.method == "GET" and response.status_code == 200 and request.environ.get("miniapp_snapshot_key"):
         ctype = (response.headers.get("Content-Type") or "").lower()
         if "application/json" in ctype:
@@ -344,6 +353,8 @@ def invalidate_snapshots_async(reason: str = "write") -> None:
 
 
 def warm_snapshots_background(delay: float = 3.0) -> None:
+    if not _snapshot_cache_enabled():
+        return
     cookie = os.getenv("MINIAPP_STARTUP_WARM_COOKIE", "")
     if not cookie:
         return

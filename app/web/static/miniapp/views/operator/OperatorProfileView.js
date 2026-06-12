@@ -19,13 +19,15 @@ function renderOpProfile(){
     return;
   }
   const op=getCurrentOperator();
-  const currentPay = MY_PAYROLL || {};
+  const payrollPack = profileVm?.payroll || {};
+  const currentPay = payrollPack.payroll || MY_PAYROLL || {};
   const revenuePay = Number(currentPay.revenue_amount ?? op.earned ?? 0);
   const totalPay = Number(
     currentPay.operator_visible_amount ?? currentPay.display_amount ?? currentPay.base_amount ?? currentPay.total_amount ?? op.salary ?? 0
   );
   const lastPaidAt = currentPay.last_payout?.created_at || "";
-  const payRows=(MY_PAYOUTS.length ? MY_PAYOUTS : (op.paid_history||[])).slice(0,10).map(p=>{
+  const payoutSource = Array.isArray(payrollPack.payouts) ? payrollPack.payouts : (Array.isArray(profileVm?.payouts) ? profileVm.payouts : MY_PAYOUTS);
+  const payRows=(payoutSource.length ? payoutSource : (op.paid_history||[])).slice(0,10).map(p=>{
     const total = Number(p.total_amount ?? p.amt ?? 0);
     const revenue = Number(p.revenue_amount ?? p.revenue ?? 0);
     const paid=(p.status||"pending")==="paid";
@@ -65,7 +67,7 @@ function renderOpProfile(){
     <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:10px;margin-bottom:12px">
       <div>
         <div style="font-size:31px;font-weight:800;color:var(--green)">${fmtA(totalPay)}</div>
-        <div style="font-size:11px;color:var(--hint);margin-top:3px">${currentPay.period_label||"Текущий период"} ? расчет по процентам моделей</div>
+        <div style="font-size:11px;color:var(--hint);margin-top:3px">${currentPay.period_label||"Текущий период"} · расчет по процентам моделей</div>
       </div>
       ${lastPaidAt?`<div style="font-size:11px;color:var(--hint);text-align:right">Последняя выплата<br><b style="color:var(--text)">${new Date(lastPaidAt).toLocaleDateString("ru-RU")}</b></div>`:`<div style="font-size:11px;color:var(--hint);text-align:right">Выплат ещё не было</div>`}
     </div>
@@ -137,6 +139,15 @@ function renderOpProfile(){
 
 // ── TAB: МОИ УСПЕХИ ──────────────────────────────────────────
 function getOperatorTeamContext(op){
+  if(!S.isAdmin){
+    const statsVm = window.MiniAppStore?.getScreenVm?.("stats");
+    const teamCtx = statsVm?.team_context;
+    const ownTeam = teamCtx?.primary_team || statsVm?.operator_progress?.team || null;
+    if(ownTeam){
+      const goalInfo = getGoalPeriodInfoFromDates(ownTeam.goal?.date_from, ownTeam.goal?.date_to);
+      return { ownTeam, goalInfo };
+    }
+  }
   const ctx = typeof getOperatorTeamMember === "function" ? getOperatorTeamMember(op) : null;
   if(ctx && ctx.team){
     const goalInfo = getGoalPeriodInfoFromDates(ctx.team.goal?.date_from, ctx.team.goal?.date_to);
@@ -155,17 +166,6 @@ function getOperatorTeamContext(op){
     ? getGoalPeriodInfoFromDates(ownTeam.goal?.date_from, ownTeam.goal?.date_to)
     : getTeamGoalPeriodInfo();
   return { ownTeam, goalInfo };
-}
-
-function buildOperatorGoalPeriodDailySeries(op, goalInfo){
-  const entries = getApprovedEntriesByRange(goalInfo.from, goalInfo.to, { opTg: op.tg });
-  const rows = buildDailyRowsFromEntries(entries, goalInfo.from, goalInfo.to);
-  return {
-    entries,
-    rows,
-    labels: rows.map(row => row.date.getDate()),
-    totals: rows.map(row => Math.round(Number(row.value || 0))),
-  };
 }
 
 function operatorTeamRankTone(rank){
@@ -256,7 +256,13 @@ function _renderOpTeamTab(op){
   });
 
   // Одна длинная плашка — ср/лучший/худший
-  const dayRows=buildDailyRowsFromEntries(getApprovedEntriesByRange(goalInfo.from, goalInfo.to, { opTg: op.tg }), goalInfo.from, goalInfo.to);
+  const dayRows=dailySeries.rows && dailySeries.rows.length
+    ? dailySeries.rows
+    : buildDailyRowsFromEntries(
+      typeof getOperatorGoalPeriodEntries === "function" ? getOperatorGoalPeriodEntries(op, goalInfo) : getApprovedEntriesByRange(goalInfo.from, goalInfo.to, { opTg: op.tg }),
+      goalInfo.from,
+      goalInfo.to
+    );
   const dData=dayRows.map(r=>Math.round(Number(r.value||0)));
   const avgDay=Math.round(opPeriodEarned/Math.max(dData.length,1));
   const positive=dayRows.filter(r=>Number(r.value||0)>0);
@@ -284,7 +290,9 @@ function _renderOpTeamTab(op){
     <div style="position:relative;height:120px;width:100%;overflow:hidden"><canvas id="op-prof-chart"></canvas></div>
   </div>`;
 
-  const opMonthEntries = getApprovedEntriesByRange(goalInfo.from, goalInfo.to, { opTg: op.tg });
+  const opMonthEntries = typeof getOperatorGoalPeriodEntries === "function"
+    ? getOperatorGoalPeriodEntries(op, goalInfo)
+    : getApprovedEntriesByRange(goalInfo.from, goalInfo.to, { opTg: op.tg });
 
   const teamMemberCtx = getOperatorTeamMember(op);
   const kpiPack = buildKpiRowsForMember(teamMemberCtx?.member, op, goalInfo);
@@ -332,33 +340,67 @@ function _renderOpTeamTab(op){
   return `<div class="goal-cards-scope">${agencyCard}${goalCard}${statStrip}${teamCard}${chartCard}${kpiCard}${altCard}</div>`;
 }
 
-function _drawOpTeamChart(op){
+function _drawOpTeamChart(op, retry=0){
   if(_opProfDonut){_opProfDonut.destroy();_opProfDonut=null;}
   if(_opProfChart){_opProfChart.destroy();_opProfChart=null;}
   const cc=document.getElementById("op-prof-chart");
   if(!cc) return;
+  const host = cc.parentElement;
+  if(host && host.clientWidth < 2 && retry < 4){
+    setTimeout(()=>_drawOpTeamChart(op, retry + 1), 60);
+    return;
+  }
   const targetInfo=getTeamOperatorTarget(op);
   const { goalInfo } = getOperatorTeamContext(op);
   const dailySeries = buildOperatorGoalPeriodDailySeries(op, goalInfo);
   const earned=Number(targetInfo.total || dailySeries.totals.reduce((sum, value)=>sum + value, 0) || op.earned || 0);
-  const dayRows=buildDailyRowsFromEntries(getApprovedEntriesByRange(goalInfo.from, goalInfo.to, { opTg: op.tg }), goalInfo.from, goalInfo.to);
-  const dLabels=dayRows.map(r=>r.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit"}));
-  const dData=dayRows.map(r=>Math.round(Number(r.value||0)));
+  const drawChart = ()=>{
+    if(typeof drawGoalPeriodBarChart === "function"){
+      _opProfChart = drawGoalPeriodBarChart("op-prof-chart", dailySeries, earned);
+      return;
+    }
+    if(typeof Chart === "undefined") return;
+  const dayRows=dailySeries.rows && dailySeries.rows.length
+    ? dailySeries.rows
+    : buildDailyRowsFromEntries(
+      typeof getOperatorGoalPeriodEntries === "function" ? getOperatorGoalPeriodEntries(op, goalInfo) : getApprovedEntriesByRange(goalInfo.from, goalInfo.to, { opTg: op.tg }),
+      goalInfo.from,
+      goalInfo.to
+    );
+  const dLabels=dailySeries.labels && dailySeries.labels.length
+    ? dailySeries.labels
+    : dayRows.map(r=>r.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit"}));
+  const dData=dailySeries.totals && dailySeries.totals.length
+    ? dailySeries.totals
+    : dayRows.map(r=>Math.round(Number(r.value||0)));
   const avgVal=Math.round(earned/Math.max(dLabels.length,1));
-  _opProfChart=new Chart(cc,{type:"bar",data:{labels:dLabels,datasets:[
-    {label:"Факт",data:dData,backgroundColor:"rgba(251,146,60,.55)",borderColor:"#fb923c",borderWidth:1,borderRadius:3},
-    {label:"Среднее",data:dLabels.map(()=>avgVal),type:"line",borderColor:"rgba(255,255,255,.25)",borderDash:[4,3],borderWidth:1.5,fill:false,pointRadius:0},
-  ]},options:{responsive:true,maintainAspectRatio:false,animation:{duration:300},plugins:{legend:{display:false}},scales:{
-    x:{grid:{display:false},ticks:{color:"rgba(255,255,255,.25)",font:{size:9},maxTicksLimit:10}},
-    y:{grid:{color:"rgba(255,255,255,.04)"},ticks:{color:"rgba(255,255,255,.25)",font:{size:9},callback:v=>"$"+v}}
-  }}});
+    _opProfChart=new Chart(cc,{type:"bar",data:{labels:dLabels,datasets:[
+      {label:"Факт",data:dData,backgroundColor:"rgba(251,146,60,.55)",borderColor:"#fb923c",borderWidth:1,borderRadius:3},
+      {label:"Среднее",data:dLabels.map(()=>avgVal),type:"line",borderColor:"rgba(255,255,255,.25)",borderDash:[4,3],borderWidth:1.5,fill:false,pointRadius:0},
+    ]},options:{responsive:true,maintainAspectRatio:false,animation:{duration:300},plugins:{legend:{display:false}},scales:{
+      x:{grid:{display:false},ticks:{color:"rgba(255,255,255,.25)",font:{size:9},maxTicksLimit:10}},
+      y:{grid:{color:"rgba(255,255,255,.04)"},ticks:{color:"rgba(255,255,255,.25)",font:{size:9},callback:v=>"$"+v}}
+    }}});
+  };
+  if(window.MiniAppChartLoader){
+    window.MiniAppChartLoader.ensureChartJs().then(drawChart).catch(()=>{});
+  }else{
+    drawChart();
+  }
 }
 
 // ── Детали дней (оператор видит только свою стату) ──
 function showOpAllDaysSheet(){
   const op=getCurrentOperator();
   const { goalInfo } = getOperatorTeamContext(op);
-  const dayRows=buildDailyRowsFromEntries(getApprovedEntriesByRange(goalInfo.from, goalInfo.to, { opTg: op.tg }), goalInfo.from, goalInfo.to);
+  const dailySeries=buildOperatorGoalPeriodDailySeries(op, goalInfo);
+  const dayRows=dailySeries.rows && dailySeries.rows.length
+    ? dailySeries.rows
+    : buildDailyRowsFromEntries(
+      typeof getOperatorGoalPeriodEntries === "function" ? getOperatorGoalPeriodEntries(op, goalInfo) : getApprovedEntriesByRange(goalInfo.from, goalInfo.to, { opTg: op.tg }),
+      goalInfo.from,
+      goalInfo.to
+    );
   const positive=dayRows.filter(r=>Number(r.value||0)>0);
   const bestRow=positive.length?positive.reduce((a,b)=>b.value>a.value?b:a):null;
   const worstRow=positive.length?positive.reduce((a,b)=>b.value<a.value?b:a):null;
@@ -528,7 +570,60 @@ function renderOpStatsPeriodChips(surface){
 }
 function buildOpStatsSummary(op){
   const range=_opStatsRange();
-  const entries=getApprovedEntriesByExplicitRange(range.from, range.to, {opTg: op.tg});
+  const analytics = !S.isAdmin && typeof getOperatorStatsAnalyticsVm === "function"
+    ? getOperatorStatsAnalyticsVm()
+    : (!S.isAdmin ? window.MiniAppStore?.getScreenVm?.("stats")?.income_analytics : null);
+  const rangeFromKey = dateKey(range.from);
+  const rangeToKey = dateKey(range.to);
+  const analyticsPeriod = analytics?.period || {};
+  const analyticsMatchesRange = analytics
+    && String(analyticsPeriod.from || "").slice(0,10) === rangeFromKey
+    && String(analyticsPeriod.to || "").slice(0,10) === rangeToKey;
+  if(Array.isArray(analytics?.daily)){
+    const map = new Map(
+      analytics.daily.map(row => [normalizeAnalyticsDayKey(row.day || row.date), Number(row.amount || 0)])
+        .filter(([key]) => !!key)
+    );
+    const dayRows = [];
+    for(let d=_startOfDay(range.from); d<=range.to; d.setDate(d.getDate()+1)){
+      const key = dateKey(d);
+      dayRows.push({ date:new Date(d), value: map.get(key) || 0 });
+    }
+    const total = analyticsMatchesRange
+      ? Number(analytics.total || 0)
+      : dayRows.reduce((sum, row) => sum + Number(row.value || 0), 0);
+    const days=Math.max(1, dayRows.length||1);
+    const avgDay=Math.round(total/days);
+    const positiveRows=dayRows.filter(r=>r.value>0);
+    const bestRow=positiveRows.length?positiveRows.reduce((a,b)=>b.value>a.value?b:a,positiveRows[0]):null;
+    const worstRow=positiveRows.length?positiveRows.reduce((a,b)=>b.value<a.value?b:a,positiveRows[0]):null;
+    const prevRange=getPreviousRange(range.from, range.to);
+    const prevEntries=typeof getOperatorGoalPeriodEntries === "function"
+      ? getOperatorGoalPeriodEntries(op, prevRange)
+      : getApprovedEntriesByExplicitRange(prevRange.from, prevRange.to, { opTg: op.tg });
+    const monthStart=new Date(NOW.getFullYear(),NOW.getMonth(),1);
+    const monthEntries=typeof getOperatorGoalPeriodEntries === "function"
+      ? getOperatorGoalPeriodEntries(op, { from: monthStart, to: NOW })
+      : getApprovedEntriesByExplicitRange(monthStart, _endOfDay(NOW), { opTg: op.tg });
+    return {
+      range,
+      entries: typeof getOperatorGoalPeriodEntries === "function"
+        ? getOperatorGoalPeriodEntries(op, { from: range.from, to: range.to })
+        : getApprovedEntriesByExplicitRange(range.from, range.to, { opTg: op.tg }),
+      total,
+      dayRows,
+      days,
+      avgDay,
+      bestRow,
+      worstRow,
+      periodChange: analyticsMatchesRange ? analytics.change_percent : changePct(total, sumEntriesAmount(prevEntries)),
+      monthChange: analytics.change_percent,
+      monthTotal: sumEntriesAmount(monthEntries),
+    };
+  }
+  const entries=typeof getOperatorGoalPeriodEntries === "function"
+    ? getOperatorGoalPeriodEntries(op, { from: range.from, to: range.to })
+    : getApprovedEntriesByExplicitRange(range.from, range.to, {opTg: op.tg});
   const total=sumEntriesAmount(entries);
   const dayRows=buildDailyRowsFromEntries(entries, range.from, range.to);
   const days=Math.max(1, dayRows.length||1);
@@ -551,7 +646,9 @@ function buildOpStatsSummary(op){
 function renderOperatorKpiExecutionCard(op){
   if(!op) return "";
   const { goalInfo } = getOperatorTeamContext(op);
-  const entries=getApprovedEntriesByRange(goalInfo.from, goalInfo.to, {opTg:op.tg});
+  const entries=typeof getOperatorGoalPeriodEntries === "function"
+    ? getOperatorGoalPeriodEntries(op, goalInfo)
+    : getApprovedEntriesByRange(goalInfo.from, goalInfo.to, {opTg:op.tg});
   const counts=new Map();
   entries.filter(e=>(e.typeId||"")==="kpi").forEach(e=>{
     const key=(e.subtype||"Без подтипа").trim();
@@ -600,7 +697,9 @@ function renderOperatorKpiExecutionCard(op){
 
 function _renderOpGoalsTab(op){
   const { goalInfo } = getOperatorTeamContext(op);
-  const opMonthEntries = getApprovedEntriesByRange(goalInfo.from, goalInfo.to, { opTg: op.tg });
+  const opMonthEntries = typeof getOperatorGoalPeriodEntries === "function"
+    ? getOperatorGoalPeriodEntries(op, goalInfo)
+    : getApprovedEntriesByRange(goalInfo.from, goalInfo.to, { opTg: op.tg });
   const kpiMap = new Map();
   opMonthEntries.filter(e=>(e.typeId||"")==="kpi").forEach(e=>{
     const key = (e.subtype || "Без подтипа").trim();
@@ -1486,19 +1585,31 @@ function showOpCalendarSheet(){
 
 function _drawOpStatsChart(op){
   if(_opProfStatsChart){_opProfStatsChart.destroy();_opProfStatsChart=null;}
-  const cc=document.getElementById("op-stats-chart");
-  if(!cc) return;
   const stat=buildOpStatsSummary(op);
   const labels=stat.dayRows.map(r=>r.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit"}));
-  const data=stat.dayRows.map(r=>r.value||0);
-  const avg=Math.round(data.reduce((a,b)=>a+b,0)/Math.max(data.length,1));
-  _opProfStatsChart=new Chart(cc,{type:"bar",data:{labels,datasets:[
-    {label:"Факт",data,backgroundColor:"rgba(96,165,250,.45)",borderColor:"#60a5fa",borderWidth:1,borderRadius:3},
-    {label:"Среднее",data:labels.map(()=>avg),type:"line",borderColor:"rgba(255,255,255,.25)",borderDash:[4,3],borderWidth:1.5,fill:false,pointRadius:0},
-  ]},options:{responsive:true,maintainAspectRatio:false,animation:{duration:300},plugins:{legend:{display:false}},scales:{
-    x:{grid:{display:false},ticks:{color:"rgba(255,255,255,.25)",font:{size:9},maxTicksLimit:10}},
-    y:{grid:{color:"rgba(255,255,255,.04)"},ticks:{color:"rgba(255,255,255,.25)",font:{size:9},callback:v=>"$"+v}}
-  }}});
+  const data=stat.dayRows.map(r=>Math.round(Number(r.value||0)));
+  const earned=Number(stat.total || data.reduce((a,b)=>a+b,0) || 0);
+  const draw = () => {
+    if(typeof drawGoalPeriodBarChart === "function"){
+      drawGoalPeriodBarChart("op-stats-chart", { labels, totals: data }, earned);
+      return;
+    }
+    const cc=document.getElementById("op-stats-chart");
+    if(!cc || typeof Chart === "undefined") return;
+    const avg=Math.round(earned/Math.max(labels.length,1));
+    _opProfStatsChart=new Chart(cc,{type:"bar",data:{labels,datasets:[
+      {label:"Факт",data,backgroundColor:"rgba(96,165,250,.45)",borderColor:"#60a5fa",borderWidth:1,borderRadius:3},
+      {label:"Среднее",data:labels.map(()=>avg),type:"line",borderColor:"rgba(255,255,255,.25)",borderDash:[4,3],borderWidth:1.5,fill:false,pointRadius:0},
+    ]},options:{responsive:true,maintainAspectRatio:false,animation:{duration:300},plugins:{legend:{display:false}},scales:{
+      x:{grid:{display:false},ticks:{color:"rgba(255,255,255,.25)",font:{size:9},maxTicksLimit:10}},
+      y:{grid:{color:"rgba(255,255,255,.04)"},ticks:{color:"rgba(255,255,255,.25)",font:{size:9},callback:v=>"$"+v}}
+    }}});
+  };
+  if(window.MiniAppChartLoader){
+    window.MiniAppChartLoader.ensureChartJs().then(draw).catch(()=>{});
+    return;
+  }
+  draw();
 }
 
 // ═══════════════════════════════════════════════════════════════

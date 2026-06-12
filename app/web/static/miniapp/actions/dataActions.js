@@ -162,6 +162,43 @@ function workDuration(joinedStr){
   return parts2.length?parts2.join(" "):"Меньше дня";
 }
 function getCurrentOperator(){
+  if(!S.isAdmin){
+    const statsVm = window.MiniAppStore?.getScreenVm?.("stats");
+    const profileVm = window.MiniAppStore?.getScreenVm?.("profile");
+    const incomeVm = window.MiniAppStore?.getScreenVm?.("income");
+    const vmOp = statsVm?.operator || profileVm?.operator || incomeVm?.operator;
+    if(vmOp){
+      const analytics = statsVm?.income_analytics || profileVm?.operator_stats || incomeVm?.income_analytics || {};
+      const progress = statsVm?.operator_progress || {};
+      return {
+        tg: parseInt(vmOp.telegram_id || vmOp.tg || S.meTg || 0, 10) || 0,
+        _uuid: vmOp.operator_id || vmOp.id || S.operatorId || "",
+        name: vmOp.display_name || vmOp.name || S.me || "Оператор",
+        username: String(vmOp.username || "").replace(/^@/, ""),
+        color: vmOp.avatar_color || "#6366f1",
+        photo_url: vmOp.photo_url || "",
+        goal: Number(progress.target ?? vmOp.goal ?? 0),
+        joined: vmOp.joined_at || "",
+        alltime_earned: Number(vmOp.total_earned ?? analytics.total ?? 0),
+        standard_earned: Number(vmOp.standard_earned ?? 0),
+        alt_earned: Number(vmOp.alt_earned ?? 0),
+        kpi_count: Number(vmOp.kpi_count ?? 0),
+        tg_contact: vmOp.username ? "@" + String(vmOp.username).replace(/^@/, "") : "",
+        contact_other: "",
+        profile_note: vmOp.note || "",
+        spark: Array(31).fill(0),
+        paid_history: [],
+        last_paid: null,
+        online: !!vmOp.online,
+        earned: Number(progress.fact ?? analytics.total ?? vmOp.total_earned ?? 0),
+        prev_earned: Number(analytics.previous_total ?? 0),
+        salary: 0,
+        bonus: 0,
+        owed: 0,
+        paid_total: 0,
+      };
+    }
+  }
   if(S.operatorId){
     const byUuid = OPS.find(o=>String(o._uuid)===String(S.operatorId));
     if(byUuid) return byUuid;
@@ -169,6 +206,74 @@ function getCurrentOperator(){
   if(S.meTg){
     const byTg = OPS.find(o=>o.tg===S.meTg);
     if(byTg) return byTg;
+  }
+  const teams = (S.teamDashboard && Array.isArray(S.teamDashboard.teams)) ? S.teamDashboard.teams : [];
+  for(const team of teams){
+    const member = (team.members || []).find(m=>
+      String(m.operator_id || "") === String(S.operatorId || "") ||
+      String(m.telegram_id || "") === String(S.meTg || "")
+    );
+    if(member){
+      const metrics = member.metrics || {};
+      const standard = Number(metrics.standard_amount || 0);
+      const alt = Number(metrics.alt_amount || 0);
+      return {
+        tg: parseInt(member.telegram_id || S.meTg || 0, 10) || 0,
+        _uuid: member.operator_id || S.operatorId || "",
+        name: member.name || S.me || "Оператор",
+        username: String(member.username || "").replace(/^@/, ""),
+        color: member.avatar_color || "#6366f1",
+        photo_url: member.photo_url || "",
+        goal: Number(member.target_amount || 0),
+        joined: "",
+        alltime_earned: standard + alt,
+        standard_earned: standard,
+        alt_earned: alt,
+        kpi_count: Number(metrics.kpi_count || 0),
+        tg_contact: member.username ? "@" + String(member.username).replace(/^@/, "") : "",
+        contact_other: "",
+        profile_note: "",
+        spark: Array(31).fill(0),
+        paid_history: [],
+        last_paid: null,
+        online: false,
+        earned: standard + alt,
+        prev_earned: 0,
+        salary: 0,
+        bonus: 0,
+        owed: 0,
+        paid_total: 0,
+      };
+    }
+  }
+  if(!S.isAdmin && (S.operatorId || S.meTg)){
+    return {
+      tg: parseInt(S.meTg || 0, 10) || 0,
+      _uuid: S.operatorId || "",
+      name: S.me || "Оператор",
+      username: "",
+      color: "#6366f1",
+      photo_url: "",
+      goal: 0,
+      joined: "",
+      alltime_earned: 0,
+      standard_earned: 0,
+      alt_earned: 0,
+      kpi_count: 0,
+      tg_contact: "",
+      contact_other: "",
+      profile_note: "",
+      spark: Array(31).fill(0),
+      paid_history: [],
+      last_paid: null,
+      online: false,
+      earned: 0,
+      prev_earned: 0,
+      salary: 0,
+      bonus: 0,
+      owed: 0,
+      paid_total: 0,
+    };
   }
   return OPS[0] || null;
 }
@@ -339,6 +444,15 @@ function pickTeamMetric(...values){
 }
 
 function getOperatorTeamMember(op){
+  if(!S.isAdmin){
+    const vm = window.MiniAppStore?.getScreenVm?.("stats") || window.MiniAppStore?.getScreenVm?.("income") || window.MiniAppStore?.getScreenVm?.("profile");
+    const teamCtx = vm?.team_context || vm?.team;
+    const member = (teamCtx?.members || []).find(m=>
+      String(m.operator_id || "") === String(op?._uuid || S.operatorId || "") ||
+      String(m.telegram_id || "") === String(op?.tg || S.meTg || "")
+    );
+    if(member) return { team: teamCtx.primary_team || teamCtx.team || null, member };
+  }
   if(!op) return null;
   const teams = (S.teamDashboard && Array.isArray(S.teamDashboard.teams)) ? S.teamDashboard.teams : [];
   for(const team of teams){
@@ -352,13 +466,21 @@ function getOperatorTeamMember(op){
 }
 
 function operatorHasTeam(op){
+  if(!S.isAdmin){
+    const vm = window.MiniAppStore?.getScreenVm?.("stats") || window.MiniAppStore?.getScreenVm?.("income") || window.MiniAppStore?.getScreenVm?.("profile");
+    const teamCtx = vm?.team_context || vm?.team;
+    if(Array.isArray(teamCtx?.members)) return teamCtx.members.length > 0;
+  }
   if(S.teamDashboard && S.teamDashboard.has_team === true) return true;
   if(S.teamDashboard && S.teamDashboard.has_team === false) return false;
   return !!getOperatorTeamMember(op);
 }
 
 function memberKpiTargets(member){
-  return (member && member.kpi_targets_by_subtype) ? member.kpi_targets_by_subtype : {};
+  if(!member && !S.isAdmin){
+    return window.MiniAppStore?.getScreenVm?.("stats")?.operator_progress?.kpi_targets || {};
+  }
+  return (member && (member.kpi_targets_by_subtype || member.kpi_targets)) ? (member.kpi_targets_by_subtype || member.kpi_targets) : {};
 }
 
 function memberHasAssignedKpi(member){
@@ -381,7 +503,12 @@ function buildKpiRowsForMember(member, op, goalInfo){
   const targets = memberKpiTargets(member);
   if(!memberHasAssignedKpi(member)) return { hasGoal: false, rows: [], totalDone: 0, totalTarget: 0 };
   const counts = new Map();
-  if(op && goalInfo){
+  if(!S.isAdmin){
+    const progress = window.MiniAppStore?.getScreenVm?.("stats")?.operator_progress;
+    const doneMap = progress?.kpi_done || {};
+    Object.entries(doneMap || {}).forEach(([name, count]) => counts.set(name, parseInt(count || 0, 10) || 0));
+  }
+  if(op && goalInfo && !counts.size){
     getApprovedEntriesByRange(goalInfo.from, goalInfo.to, { opTg: op.tg })
       .filter(e => (e.typeId || "") === "kpi")
       .forEach(e => {
@@ -405,17 +532,18 @@ function buildKpiRowsForMember(member, op, goalInfo){
 
 const _goalPeriodChartInst = {};
 function drawGoalPeriodBarChart(canvasId, dailySeries, earned){
-  const cc = document.getElementById(canvasId);
-  if(!cc || typeof Chart === "undefined") return null;
-  if(_goalPeriodChartInst[canvasId]){
-    _goalPeriodChartInst[canvasId].destroy();
-    delete _goalPeriodChartInst[canvasId];
-  }
-  const labels = dailySeries?.labels || [];
-  const totals = dailySeries?.totals || [];
-  const totalEarned = Number(earned || totals.reduce((s, v) => s + Number(v || 0), 0) || 0);
-  const avgVal = Math.round(totalEarned / Math.max(labels.length, 1));
-  _goalPeriodChartInst[canvasId] = new Chart(cc, {
+  const paint = () => {
+    const cc = document.getElementById(canvasId);
+    if(!cc || typeof Chart === "undefined") return null;
+    if(_goalPeriodChartInst[canvasId]){
+      _goalPeriodChartInst[canvasId].destroy();
+      delete _goalPeriodChartInst[canvasId];
+    }
+    const labels = dailySeries?.labels || [];
+    const totals = dailySeries?.totals || [];
+    const totalEarned = Number(earned || totals.reduce((s, v) => s + Number(v || 0), 0) || 0);
+    const avgVal = Math.round(totalEarned / Math.max(labels.length, 1));
+    _goalPeriodChartInst[canvasId] = new Chart(cc, {
     type: "bar",
     data: {
       labels,
@@ -434,9 +562,16 @@ function drawGoalPeriodBarChart(canvasId, dailySeries, earned){
         y: { grid: { color: "rgba(255,255,255,.04)" }, ticks: { color: "rgba(255,255,255,.25)", font: { size: 9 }, callback: v => "$" + v } },
       },
     },
-  });
-  return _goalPeriodChartInst[canvasId];
+    });
+    return _goalPeriodChartInst[canvasId];
+  };
+  if(typeof Chart === "undefined" && window.MiniAppChartLoader){
+    window.MiniAppChartLoader.ensureChartJs().then(paint).catch(() => null);
+    return null;
+  }
+  return paint();
 }
+window.drawGoalPeriodBarChart = drawGoalPeriodBarChart;
 
 const TEAM_PHOTO_MAX_DATA_URL_LEN = 390000;
 const TEAM_PHOTO_MAX_EDGE_PX = 512;
@@ -512,6 +647,20 @@ async function compressImageFileToDataUrl(file, opts = {}){
 
 function buildTeamGoalPeriodDailySeries(team){
   const goalInfo = getGoalPeriodInfoFromDates(team?.goal?.date_from, team?.goal?.date_to);
+  const serverDaily = team?.metrics?.daily;
+  if(Array.isArray(serverDaily)){
+    const map = new Map(serverDaily.map((row) => [String(row.date || "").slice(0, 10), Number(row.amount || 0)]));
+    const rows = [];
+    const periodEnd = _endOfDay(goalInfo.to);
+    for(let d = _startOfDay(goalInfo.from); d <= periodEnd; d.setDate(d.getDate() + 1)){
+      const k = dateKey(d);
+      rows.push({ key: k, date: new Date(d), value: map.get(k) || 0 });
+    }
+    return {
+      labels: rows.map((r) => r.date.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" })),
+      totals: rows.map((r) => Math.round(Number(r.value || 0))),
+    };
+  }
   const tgSet = new Set((team?.members || []).map(m => Number(m.telegram_id || m.tg || 0)).filter(Boolean));
   const entries = getApprovedEntriesByRange(goalInfo.from, goalInfo.to).filter(e => tgSet.has(Number(e.tg)));
   const rows = buildDailyRowsFromEntries(entries, goalInfo.from, goalInfo.to);
@@ -521,11 +670,81 @@ function buildTeamGoalPeriodDailySeries(team){
   };
 }
 
+function normalizeAnalyticsDayKey(value){
+  if(value == null || value === "") return "";
+  if(value instanceof Date && !isNaN(value.getTime())) return dateKey(value);
+  const raw = String(value).trim();
+  const iso = raw.slice(0, 10);
+  if(/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  const parsed = new Date(raw);
+  return isNaN(parsed.getTime()) ? "" : dateKey(parsed);
+}
+
+function analyticsMatchesGoalPeriod(analytics, goalInfo){
+  if(!analytics?.period?.from || !goalInfo) return true;
+  const goalFrom = goalInfo.isoFrom || goalInfo.fromIso || dateKey(_startOfDay(goalInfo.from));
+  const goalTo = goalInfo.isoTo || goalInfo.toIso || dateKey(_startOfDay(goalInfo.to));
+  if(!goalFrom || !goalTo) return true;
+  return normalizeAnalyticsDayKey(analytics.period.from) === normalizeAnalyticsDayKey(goalFrom)
+    && normalizeAnalyticsDayKey(analytics.period.to) === normalizeAnalyticsDayKey(goalTo);
+}
+window.analyticsMatchesGoalPeriod = analyticsMatchesGoalPeriod;
+
+function getOperatorStatsAnalyticsVm(){
+  if(S.isAdmin) return null;
+  return window.MiniAppStore?.getScreenVm?.("stats")?.income_analytics
+    || window.MiniAppStore?.getScreenVm?.("profile")?.operator_stats
+    || window.MiniAppStore?.getScreenVm?.("income")?.income_analytics
+    || null;
+}
+window.getOperatorStatsAnalyticsVm = getOperatorStatsAnalyticsVm;
+
+function mapVmIncomeEntries(rows){
+  return (rows || []).map(e => typeof mapIncomeEntryFromApi === "function" ? mapIncomeEntryFromApi(e) : e);
+}
+
+function getOperatorGoalPeriodEntries(op, goalInfo, opts={}){
+  const from = goalInfo?.from ? _startOfDay(goalInfo.from) : null;
+  const to = goalInfo?.to ? _endOfDay(goalInfo.to) : null;
+  const filterOpts = { opTg: op?.tg, ...opts };
+  const vmEntries = getOperatorVmApprovedEntries();
+  if(vmEntries){
+    return _filterApprovedEntries(vmEntries, from, to, filterOpts);
+  }
+  return _filterApprovedEntries(INCOME_HISTORY, from, to, filterOpts);
+}
+window.getOperatorGoalPeriodEntries = getOperatorGoalPeriodEntries;
+
 function buildOperatorGoalPeriodDailySeries(op, goalInfo){
-  const entries = getApprovedEntriesByRange(goalInfo.from, goalInfo.to, { opTg: op.tg });
+  if(!S.isAdmin){
+    const analytics = getOperatorStatsAnalyticsVm();
+    const analyticsDaily = Array.isArray(analytics?.daily) ? analytics.daily : null;
+    const dailyHasAmounts = !!(analyticsDaily && analyticsDaily.some(row => Number(row.amount || 0) > 0));
+    if(analyticsDaily && analyticsMatchesGoalPeriod(analytics, goalInfo) && (dailyHasAmounts || !Number(analytics?.total || 0))){
+      const map = new Map(
+        analyticsDaily.map(row => [normalizeAnalyticsDayKey(row.day || row.date), Number(row.amount || 0)])
+          .filter(([key]) => !!key)
+      );
+      const rows = [];
+      const periodEnd = _endOfDay(goalInfo.to);
+      for(let d = _startOfDay(goalInfo.from); d <= periodEnd; d.setDate(d.getDate() + 1)){
+        const key = dateKey(d);
+        rows.push({ key, date: new Date(d), value: map.get(key) || 0 });
+      }
+      return {
+        entries: mapVmIncomeEntries(analytics.entries_recent),
+        rows,
+        labels: rows.map(row => row.date.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" })),
+        totals: rows.map(row => Math.round(Number(row.value || 0))),
+      };
+    }
+  }
+  const entries = getOperatorGoalPeriodEntries(op, goalInfo);
   const rows = buildDailyRowsFromEntries(entries, goalInfo.from, goalInfo.to);
   return {
-    labels: rows.map(row => row.date.getDate()),
+    entries,
+    rows,
+    labels: rows.map(row => row.date.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" })),
     totals: rows.map(row => Math.round(Number(row.value || 0))),
   };
 }
@@ -547,6 +766,24 @@ function syncTeamOperatorTargets(rows){
 }
 
 function getTeamOperatorTarget(op){
+  if(!S.isAdmin){
+    const progress = window.MiniAppStore?.getScreenVm?.("stats")?.operator_progress;
+    if(progress && (!op || String(progress.operator_id || "") === String(op._uuid || S.operatorId || ""))){
+      let total = pickTeamMetric(progress.fact);
+      if(total <= 0){
+        const analytics = typeof getOperatorStatsAnalyticsVm === "function" ? getOperatorStatsAnalyticsVm() : null;
+        total = pickTeamMetric(analytics?.total);
+      }
+      return {
+        targetAmount: pickTeamMetric(progress.target),
+        total,
+        shiftDaysTotal: pickTeamMetric(progress.shift_days_total),
+        shiftDaysLeft: pickTeamMetric(progress.shift_days_left),
+        shiftDaysWorked: pickTeamMetric(progress.shift_days_worked),
+        shiftDaysMissed: pickTeamMetric(progress.shift_days_missed),
+      };
+    }
+  }
   if(!op) return {targetAmount:0,total:0,shiftDaysTotal:0,shiftDaysLeft:0,shiftDaysWorked:0,shiftDaysMissed:0};
   const byId=TEAM_OPERATOR_TARGETS[String(op._uuid||"")];
   const byTg=(TEAM_OPERATOR_PERIOD_TOTALS||[]).find(x=>String(x.telegram_id||"")===String(op.tg||""));
@@ -624,6 +861,13 @@ let __livePollTimer = null;
 
 function recalcOperator(op){
   if(!op) return;
+  if(!S.isAdmin){
+    const statsVm = window.MiniAppStore?.getScreenVm?.("stats");
+    const vmOpId = String(statsVm?.operator?.operator_id || statsVm?.operator?.id || S.operatorId || "");
+    if(statsVm?.income_analytics && vmOpId && String(op._uuid || "") === vmOpId){
+      return;
+    }
+  }
   let spark=Array.isArray(op.spark)?op.spark:[];
   if(Array.isArray(INCOME_HISTORY) && INCOME_HISTORY.length){
     const daysInMon = new Date(NOW.getFullYear(), NOW.getMonth()+1, 0).getDate();
@@ -804,6 +1048,13 @@ function _hydrateIfFreshSkip(domainName, loaderFn){
   return Promise.resolve(loaderFn()).catch(()=>null);
 }
 
+function _withTimeout(promise, ms){
+  return Promise.race([
+    Promise.resolve(promise),
+    new Promise((resolve)=>setTimeout(()=>resolve("__timeout__"), Number(ms || 1200))),
+  ]);
+}
+
 function applyTeamProgressPayload(progress, teamGoalRow){
   if(!progress) return false;
   const p = progress || {};
@@ -857,6 +1108,13 @@ function applyScreenPayload(route, payload){
     if(payload.team_progress){
       applyTeamProgressPayload(payload.team_progress, payload.team_goal || null);
     }
+    const statsEntries = payload.income_analytics?.entries_recent;
+    if(!S.isAdmin && Array.isArray(statsEntries) && statsEntries.length){
+      applyIncomeSummaryPayload({ ok: true, entries: statsEntries }, { skipRecalc: true });
+    }
+    if(!S.isAdmin && S.page === "stats" && !S.statsOp && typeof renderOpGoalPage === "function"){
+      requestAnimationFrame(()=>renderOpGoalPage({ soft: true, refreshed: true }));
+    }
     return true;
   }
   if(page === "salary"){
@@ -869,8 +1127,38 @@ function applyScreenPayload(route, payload){
     return true;
   }
   if(page === "income"){
+    if(payload.people && Array.isArray(payload.people.models)){
+      replaceModelsFromApi(payload.people.models);
+      const currentPeople = window.MiniAppStore?.getState?.()?.domains?.people || {};
+      const nextPeople = { ...currentPeople, ...payload.people };
+      window.MiniAppStore?.bindDomains?.({ people: nextPeople });
+      window.MiniAppQueryClient?.setQueryData?.("people", nextPeople);
+    }
+    if(payload.requisites){
+      if(Array.isArray(payload.requisites.requisites) && typeof replacePaymentRequisites === "function"){
+        replacePaymentRequisites(payload.requisites.requisites, payload.requisites.version || "");
+      }
+      if(payload.requisites.tree && typeof setPaymentRequisitesTree === "function"){
+        setPaymentRequisitesTree(payload.requisites.tree);
+      }else if(Array.isArray(payload.requisites.groups) && typeof buildRequisitesTreeClient === "function" && typeof setPaymentRequisitesTree === "function"){
+        setPaymentRequisitesTree(buildRequisitesTreeClient(payload.requisites.groups || [], payload.requisites.requisites || []));
+      }
+    }
+    if(Array.isArray(payload.kpi_subtypes)){
+      KPI_SUBTYPES.splice(0, KPI_SUBTYPES.length, ...payload.kpi_subtypes.map(s=>({
+        id: String(s.id||""),
+        external_id: String(s.external_id||""),
+        label: String(s.label||""),
+        icon: String(s.icon||"🎯"),
+        sort_order: parseInt(s.sort_order||100, 10)||100,
+        is_active: s.is_active !== false,
+      })));
+    }
+    if(payload.shift){
+      applyIncomeShiftSession(payload.shift);
+    }
     if(Array.isArray(payload.entries)){
-      applyIncomeSummaryPayload(payload);
+      applyIncomeSummaryPayload(payload, { skipRecalc: !S.isAdmin });
     }
     return true;
   }
@@ -920,8 +1208,35 @@ function getScreenVmOrNull(route){
   return null;
 }
 
+function normalizeShiftStartMs(raw){
+  if(raw == null || raw === "") return null;
+  if(typeof raw === "number" && !isNaN(raw)) return raw;
+  const ts = new Date(raw).getTime();
+  return isNaN(ts) ? null : ts;
+}
+window.normalizeShiftStartMs = normalizeShiftStartMs;
+
+function applyIncomeShiftSession(shift){
+  if(!shift) return;
+  const shiftPayload = {
+    ok: true,
+    ...(shift || {}),
+    ...(shift.calendar || {}),
+  };
+  applyShiftsPayload(shiftPayload);
+  const ts = normalizeShiftStartMs(shift.session?.started_at);
+  if(ts != null) S.shiftStart = ts;
+  S.shiftSession = shift.session || null;
+  S.shiftPendingClose = shift.pending_close || null;
+  S.shiftClosePending = shift.pending_close || null;
+}
+window.applyIncomeShiftSession = applyIncomeShiftSession;
+
 function getIncomeScreenVm(){
-  return getScreenVmOrNull("income");
+  const vm = getScreenVmOrNull("income");
+  if(vm) return vm;
+  const cached = window.MiniAppQueryClient?.getData?.("screen:income");
+  return cached && cached.ok ? cached : null;
 }
 window.getIncomeScreenVm = getIncomeScreenVm;
 
@@ -997,6 +1312,37 @@ function salaryScreenReady(payload){
   return false;
 }
 window.salaryScreenReady = salaryScreenReady;
+
+function incomeScreenReady(payload){
+  const vm = payload || {};
+  if(!vm.ok) return false;
+  if(S.isAdmin) return true;
+  if(vm.meta?.view_model){
+    return !!(
+      vm.people && Array.isArray(vm.people.models) &&
+      vm.shift &&
+      Array.isArray(vm.kpi_subtypes) &&
+      (vm.requisites == null || Array.isArray(vm.requisites.requisites))
+    );
+  }
+  return !!(
+    vm.operator &&
+    vm.people && Array.isArray(vm.people.models) &&
+    vm.shift &&
+    vm.requisites && Array.isArray(vm.requisites.requisites) &&
+    Array.isArray(vm.kpi_subtypes) &&
+    Array.isArray(vm.entries_recent)
+  );
+}
+window.incomeScreenReady = incomeScreenReady;
+
+function profileScreenReady(payload){
+  const vm = payload || {};
+  if(!vm.ok) return false;
+  if(S.isAdmin) return true;
+  return !!(vm.operator && vm.payroll && vm.notifications && vm.shift && vm.shift.calendar);
+}
+window.profileScreenReady = profileScreenReady;
 
 function screenLoadError(route){
   const entry = window.MiniAppStore?.getScreenData?.(route);
@@ -1074,9 +1420,11 @@ async function loadScreenData(route, opts){
     return data;
   }catch(e){
     const entry = window.MiniAppStore?.getScreenData?.(page);
-    if(entry){
-      entry.status = "error";
-      entry.error = e;
+    if(!(entry && entry.status === "ready" && entry.vm && entry.vm.ok)){
+      if(entry){
+        entry.status = "error";
+        entry.error = e;
+      }
     }
     throw e;
   }
@@ -1087,6 +1435,8 @@ function _screenPayloadRenderable(page, payload){
   if(!payload || !payload.ok) return false;
   if(page === "salary" && typeof salaryScreenReady === "function") return salaryScreenReady(payload);
   if(page === "analytics" && typeof analyticsScreenReady === "function") return analyticsScreenReady(payload);
+  if(page === "income" && typeof incomeScreenReady === "function") return incomeScreenReady(payload);
+  if(page === "profile" && typeof profileScreenReady === "function") return profileScreenReady(payload);
   return true;
 }
 
@@ -1104,6 +1454,9 @@ async function ensureScreenLoaded(route, opts){
         keepStale: options.keepStale !== false,
       });
       if(data && _screenPayloadRenderable(page, data)) return data;
+      if(data && data.ok && page === "income" && data.meta?.view_model && data.people?.models && data.shift){
+        return data;
+      }
       if(data && data.ok) lastErr = new Error(page + "_not_ready");
     }catch(e){
       lastErr = e;
@@ -1200,7 +1553,7 @@ function applyBootstrapPayload(payload){
 async function loadPeopleDomain(force=false){
   const qc = _queryClient();
   if(!force && S.__criticalBootstrapPromise && !window.MiniAppQueryClient?.isFresh?.("people", _domainTtl("people"))){
-    await S.__criticalBootstrapPromise.catch(()=>null);
+    await _withTimeout(S.__criticalBootstrapPromise.catch(()=>null), 1200);
     if(window.MiniAppQueryClient?.isFresh?.("people", _domainTtl("people"))) return window.MiniAppQueryClient.getData("people");
   }
   if(!qc) return loadRealData();
@@ -1210,7 +1563,7 @@ async function loadPeopleDomain(force=false){
 async function loadTeamsDomain(force=false){
   const qc = _queryClient();
   if(!force && S.__criticalBootstrapPromise && !window.MiniAppQueryClient?.isFresh?.("teams", _domainTtl("teams"))){
-    await S.__criticalBootstrapPromise.catch(()=>null);
+    await _withTimeout(S.__criticalBootstrapPromise.catch(()=>null), 1200);
     if(window.MiniAppQueryClient?.isFresh?.("teams", _domainTtl("teams"))) return window.MiniAppQueryClient.getData("teams");
   }
   const loader = async () => {
@@ -1392,8 +1745,10 @@ function applyIncomeSummaryPayload(payload, opts={}){
     entries.forEach(row=>INCOME_HISTORY.push(row));
   }
   if(S.isAdmin) rebuildAdminRealtimeFromIncome();
-  recalcAllData();
-  recalcTeamStats();
+  if(!opts.skipRecalc){
+    recalcAllData();
+    recalcTeamStats();
+  }
   return true;
 }
 
@@ -1497,8 +1852,11 @@ function applyProfileSummaryPayload(payload){
     }
     if(payload.payroll && payload.payroll.ok) applyPayrollSummaryPayload(payload.payroll);
     if(payload.shift){
-      S.shiftStart = payload.shift.session?.started_at ? new Date(payload.shift.session.started_at).getTime() : null;
-      S.shiftClosePending = payload.shift.pending_close || null;
+      applyIncomeShiftSession(payload.shift);
+    }
+    const profileEntries = payload.operator_stats?.entries_recent;
+    if(Array.isArray(profileEntries) && profileEntries.length){
+      applyIncomeSummaryPayload({ ok: true, entries: profileEntries }, { keepExisting: true, skipRecalc: true });
     }
   }
   buildNav();
@@ -1590,10 +1948,9 @@ function _entryDate(h){
   const d = new Date(raw);
   return isNaN(d.getTime()) ? null : d;
 }
-function getApprovedEntries(opts={}){
-  const { from, to } = getAnalyticsRange();
+function _filterApprovedEntries(entries, from, to, opts={}){
   const onlyOpTg = opts.opTg != null ? String(opts.opTg) : null;
-  return (INCOME_HISTORY || []).filter(h=>{
+  return (entries || []).filter(h=>{
     if((h.status || "") !== "approved") return false;
     if(onlyOpTg && String(h.tg || "") !== onlyOpTg) return false;
     const d = _entryDate(h);
@@ -1602,6 +1959,13 @@ function getApprovedEntries(opts={}){
     if(to && d > to) return false;
     return true;
   });
+}
+
+function getApprovedEntries(opts={}){
+  const { from, to } = getAnalyticsRange();
+  const vmEntries = getOperatorVmApprovedEntries();
+  if(vmEntries) return _filterApprovedEntries(vmEntries, from, to, opts);
+  return _filterApprovedEntries(INCOME_HISTORY, from, to, opts);
 }
 
 function getApprovedEntriesForMonth(monthDate, opts={}){
@@ -1654,16 +2018,9 @@ function getPreviousRange(from, to){
 }
 
 function getApprovedEntriesByExplicitRange(from, to, opts={}){
-  const onlyOpTg = opts.opTg != null ? String(opts.opTg) : null;
-  return (INCOME_HISTORY || []).filter(h=>{
-    if((h.status || "") !== "approved") return false;
-    if(onlyOpTg && String(h.tg || "") !== onlyOpTg) return false;
-    const d = _entryDate(h);
-    if(!d) return false;
-    if(from && d < from) return false;
-    if(to && d > to) return false;
-    return true;
-  });
+  const vmEntries = getOperatorVmApprovedEntries();
+  if(vmEntries) return _filterApprovedEntries(vmEntries, from, to, opts);
+  return _filterApprovedEntries(INCOME_HISTORY, from, to, opts);
 }
 
 function buildTypeBreakdown(entries, totalFallback=0){
@@ -2031,6 +2388,54 @@ async function saveOperatorKpiGoals(operatorId, goals){
   return d;
 }
 
+function getOperatorVmApprovedEntries(){
+  if(S.isAdmin) return null;
+  const statsVm = window.MiniAppStore?.getScreenVm?.("stats");
+  const profileVm = window.MiniAppStore?.getScreenVm?.("profile");
+  const incomeVm = window.MiniAppStore?.getScreenVm?.("income");
+  const raw = statsVm?.income_analytics?.entries_recent
+    || profileVm?.operator_stats?.entries_recent
+    || incomeVm?.entries_recent
+    || incomeVm?.income_analytics?.entries_recent
+    || [];
+  if(!Array.isArray(raw) || !raw.length) return null;
+  return raw.map(e => typeof mapIncomeEntryFromApi === "function" ? mapIncomeEntryFromApi(e) : e)
+    .filter(e => (e.status || "") === "approved");
+}
+window.getOperatorVmApprovedEntries = getOperatorVmApprovedEntries;
+
+function applyShiftsPayload(d){
+  if(!d) return false;
+  const hasShiftData = !!(d.submissions || d.assignments || d.active_sessions || d.worked_dates || d.session);
+  if(!d.ok && !hasShiftData) return false;
+  SHIFT_SUBMISSIONS = d.submissions || [];
+  SHIFT_ASSIGNMENTS = d.assignments || [];
+  SHIFT_ACTIVE_SESSIONS = d.active_sessions || [];
+  SHIFT_WORKED_DATES = d.worked_dates || [];
+  rebuildShiftIndex();
+  const activeTgs = new Set((SHIFT_ACTIVE_SESSIONS||[]).map(x=>parseInt(x.telegram_id||0)).filter(Boolean));
+  OPS.forEach(o=>{ o.online = activeTgs.has(o.tg); });
+  const meSession = SHIFT_ACTIVE_SESSIONS.find(x=>String(x.operator_id||"")===String(S.operatorId||""));
+  if(meSession?.started_at) S.shiftStart = new Date(meSession.started_at).getTime();
+  else if(!S.isAdmin && !d.session) S.shiftStart = null;
+  if(d.session?.started_at) S.shiftStart = new Date(d.session.started_at).getTime();
+  if(!S.isAdmin && S.operatorId){
+    const mine = (SHIFT_SUBMISSIONS||[]).filter(s=>String(s.operator_id||"")===String(S.operatorId||""));
+    const last = mine[0];
+    const lastStatus = last?.status || "";
+    const lastDates = Array.isArray(last?.payload_json?.dates) ? last.payload_json.dates : [];
+    const lastId = String(last?.id || "");
+    S.shiftsSubmitted = lastStatus === "submitted";
+    S.shiftsEditing = false;
+    if(lastStatus === "submitted"){
+      const sourceChanged = lastId && lastId !== S.shiftDraftSourceId;
+      if(sourceChanged || !S.myShifts) S.myShifts = new Set(lastDates);
+      S.shiftDraftSourceId = lastId;
+    }
+  }
+  return true;
+}
+
 async function loadShifts(){
   try{
     const range = getShiftRange();
@@ -2043,16 +2448,8 @@ async function loadShifts(){
     if(!r.ok) return;
     const d = await r.json();
     if(!d.ok) return;
-    SHIFT_SUBMISSIONS = d.submissions || [];
-    SHIFT_ASSIGNMENTS = d.assignments || [];
-    SHIFT_ACTIVE_SESSIONS = d.active_sessions || [];
-    SHIFT_WORKED_DATES = d.worked_dates || [];
-    rebuildShiftIndex();
-    const activeTgs = new Set((SHIFT_ACTIVE_SESSIONS||[]).map(x=>parseInt(x.telegram_id||0)).filter(Boolean));
-    OPS.forEach(o=>{ o.online = activeTgs.has(o.tg); });
+    applyShiftsPayload(d);
     const meSession = SHIFT_ACTIVE_SESSIONS.find(x=>String(x.operator_id||"")===String(S.operatorId||""));
-    if(meSession?.started_at) S.shiftStart = new Date(meSession.started_at).getTime();
-    else if(!S.isAdmin) S.shiftStart = null;
     if(!S.isAdmin && S.operatorId){
       const mine = (SHIFT_SUBMISSIONS||[]).filter(s=>String(s.operator_id||"")===String(S.operatorId||""));
       const last = mine[0];

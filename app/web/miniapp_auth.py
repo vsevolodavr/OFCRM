@@ -337,9 +337,6 @@ def sync_user_profile_from_telegram(user: dict, tg_user: dict) -> dict:
     name = clean_name(((tg_user.get("first_name") or "") + " " + (tg_user.get("last_name") or "")).strip())
     username = clean_username(tg_user.get("username", ""))
     photo_url = (tg_user.get("photo_url") or "").strip()
-    if not photo_url:
-        profile = fetch_telegram_user_profile(tg_id) or {}
-        photo_url = (profile.get("photo_url") or "").strip()
     if name or username or photo_url:
         pg_exec(
             """UPDATE app_users SET display_name=COALESCE(NULLIF(%s,''), display_name),

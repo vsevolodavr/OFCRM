@@ -7,7 +7,8 @@
     return `/auth/telegram?next=${encodeURIComponent(next || "/miniapp")}`;
   }
 
-  function login(initData, asToken) {
+  function login(initData, asToken, opts) {
+    const options = opts || {};
     const body = { init_data: String(initData || "") };
     const token = String(asToken || "").trim();
     if (token) body.as_token = token;
@@ -16,6 +17,7 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
       cache: "no-store",
+      signal: options.signal,
     });
   }
 

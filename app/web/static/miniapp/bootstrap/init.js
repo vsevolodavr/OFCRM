@@ -10,25 +10,69 @@ function renderAuthMessage(icon, title, message, actionHtml) {
   </div>`;
 }
 
-async function initAuth() {
-  if(window.MiniAppPerf) MiniAppPerf.mark("auth:start");
+function readTelegramInitData(){
+  if(window.MiniAppTelegram && typeof window.MiniAppTelegram.initData === "function"){
+    return String(window.MiniAppTelegram.initData() || "");
+  }
+  return String(window.Telegram?.WebApp?.initData || "");
+}
+
+function isInsideTelegramWebApp(){
+  return !!(window.Telegram && window.Telegram.WebApp);
+}
+
+async function resolveTelegramInitData(maxWaitMs){
   if (window.MiniAppTelegram && typeof window.MiniAppTelegram.ready === "function") {
     window.MiniAppTelegram.ready();
   } else {
     const tg = window.Telegram?.WebApp;
     if (tg) { try { tg.ready(); tg.expand(); } catch(e) {} }
   }
-  const initData = window.MiniAppTelegram && typeof window.MiniAppTelegram.initData === "function"
-    ? window.MiniAppTelegram.initData()
-    : String(window.Telegram?.WebApp?.initData || "");
+  let initData = readTelegramInitData();
+  if (initData.trim() || !isInsideTelegramWebApp()) return initData;
+  const deadline = Date.now() + Number(maxWaitMs || 2500);
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    initData = readTelegramInitData();
+    if (initData.trim()) return initData;
+  }
+  return readTelegramInitData();
+}
+
+const AUTH_TIMEOUT_MS = 15000;
+
+async function loginWithTimeout(initData, asToken){
+  if (typeof AbortController === "undefined") {
+    return AuthApi.login(initData, asToken);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), AUTH_TIMEOUT_MS);
+  try {
+    return await AuthApi.login(initData, asToken, { signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function showAppShell(){
+  const loader = document.getElementById("loader");
+  const bnav = document.getElementById("bnav");
+  if (loader) loader.style.display = "none";
+  if (bnav) bnav.style.display = "flex";
+  if (typeof buildNav === "function") buildNav();
+}
+
+async function initAuth() {
+  if(window.MiniAppPerf) MiniAppPerf.mark("auth:start");
+  const initData = await resolveTelegramInitData(2500);
   const urlParams = new URLSearchParams(window.location.search || "");
   const asToken = urlParams.get("as")
     || String(window.Telegram?.WebApp?.initDataUnsafe?.start_param || "").trim()
     || "";
   window.MiniAppViewAsToken = asToken;
-  const isTelegramWebApp = !!String(initData || "").trim();
+  const isTelegramWebApp = isInsideTelegramWebApp() || !!String(initData || "").trim();
   try {
-    const r = await AuthApi.login(initData, asToken);
+    const r = await loginWithTimeout(initData, asToken);
     const data = await r.json().catch(()=>({}));
     if (!isTelegramWebApp && r.status === 401) {
       window.location.replace(AuthApi.browserLoginUrl());
@@ -50,12 +94,19 @@ async function initAuth() {
     return true;
   } catch(e) {
     console.error('Auth error', e);
-    renderAuthMessage("⚠️", "Ошибка соединения", "Попробуйте открыть приложение ещё раз. Если проблема повторяется, проверьте сервер и сеть.");
+    const timedOut = String(e && e.name || "") === "AbortError";
+    renderAuthMessage(
+      "⚠️",
+      timedOut ? "Сервер не отвечает" : "Ошибка соединения",
+      timedOut
+        ? "Авторизация заняла слишком долго. Закройте мини-приложение полностью и откройте снова из бота."
+        : "Попробуйте открыть приложение ещё раз. Если проблема повторяется, проверьте сервер и сеть."
+    );
     return false;
   }
 }
 
-const BOOTSTRAP_TIMEOUT_MS = 8000;
+const BOOTSTRAP_TIMEOUT_MS = 12000;
 
 function scheduleAppBackgroundInit(page){
   const run = ()=>{
@@ -71,6 +122,19 @@ function scheduleAppBackgroundInit(page){
 async function initApp(){
   if(window.MiniAppPerf) MiniAppPerf.mark("initApp:start");
 
+  showAppShell();
+
+  const startRoute = "stats";
+  if(window.MiniAppPageController){
+    if(window.MiniAppPerf) MiniAppPerf.mark("firstRoute:start");
+    window.MiniAppPageController.go(startRoute, { awaitLoad: false, skipIntermediateRerender: true })
+      .catch(()=>null);
+    scheduleAppBackgroundInit(startRoute);
+  }else if(typeof goPage === "function"){
+    goPage(startRoute);
+    scheduleAppBackgroundInit(startRoute);
+  }
+
   const bootstrapPromise = loadCriticalBootstrap();
   const bootstrapOutcome = await Promise.race([
     bootstrapPromise.then(()=>"ok").catch(()=>"error"),
@@ -83,22 +147,17 @@ async function initApp(){
   }
 
   __BOOTSTRAP_DONE = true;
-  document.getElementById("loader").style.display="none";
-  document.getElementById("bnav").style.display="flex";
-  buildNav();
 
-  const startRoute = "stats";
   if(window.MiniAppPageController){
-    if(window.MiniAppPerf) MiniAppPerf.mark("firstRoute:start");
-    await window.MiniAppPageController.go(startRoute, { awaitLoad: true, skipIntermediateRerender: true });
+    if(window.MiniAppPageController.current() === startRoute){
+      window.MiniAppPageController.renderCached(startRoute);
+    }
     if(window.MiniAppPerf){
       MiniAppPerf.mark("firstRoute:done");
       MiniAppPerf.measure("first route critical", "firstRoute:start");
     }
-    scheduleAppBackgroundInit(startRoute);
-  }else{
+  }else if(typeof goPage === "function" && S.page === startRoute){
     goPage(startRoute);
-    scheduleAppBackgroundInit(startRoute);
   }
 
   S.__insightsIdleBypass = true;
@@ -109,7 +168,19 @@ async function initApp(){
 }
 
 function bootMiniapp(){
-  initAuth().then(ok => { if(ok) initApp(); });
+  initAuth()
+    .then((ok) => {
+      if (!ok) return null;
+      return initApp().catch((e) => {
+        console.error("initApp error", e);
+        showAppShell();
+        if(typeof renderStats === "function") renderStats();
+      });
+    })
+    .catch((e) => {
+      console.error("boot error", e);
+      renderAuthMessage("⚠️", "Ошибка запуска", "Попробуйте открыть приложение ещё раз.");
+    });
 }
 if(document.readyState === "loading"){
   document.addEventListener("DOMContentLoaded", bootMiniapp);

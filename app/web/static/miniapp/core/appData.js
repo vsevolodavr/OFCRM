@@ -173,6 +173,12 @@ function upsertModelFromApi(apiModel){
 }
 
 function getIncomeModelsForSelect(){
+  const incomeVm = typeof getIncomeScreenVm === "function" ? getIncomeScreenVm() : null;
+  const vmModels = incomeVm?.people?.models
+    || window.MiniAppStore?.getScreenVm?.("income")?.people?.models;
+  if(!S.isAdmin && Array.isArray(vmModels)){
+    return sortModelsByActiveThenName(vmModels.map((m, i)=>apiModelToUi(m, i))).filter(m=>m.active);
+  }
   const sorted = sortModelsByActiveThenName(MODELS);
   return S.isAdmin ? sorted : sorted.filter(m=>m.active);
 }
@@ -285,8 +291,18 @@ async function loadRealData() {
       ADMINS.length = 0;
     }
     recalcTeamStats();
+    return {
+      operators: DB_OPS.slice(),
+      models: MODELS.slice(),
+      admins: ADMINS.slice(),
+    };
   } catch(e) {
     console.warn("loadRealData failed", e);
+    return {
+      operators: DB_OPS.slice(),
+      models: MODELS.slice(),
+      admins: ADMINS.slice(),
+    };
   }
 }
 
@@ -589,10 +605,14 @@ function _requisiteMatchesIncomeSub(r, subtype){
 function activeRequisitesForCurrentIncome(){
   if(S.incType?.id!=="alt" || !S.incSub) return [];
   const subtype = S.incSub.id;
-  return PAYMENT_REQUISITES.filter(r=>r.is_active && _requisiteMatchesIncomeSub(r, subtype));
+  const vmRows = window.MiniAppStore?.getScreenVm?.("income")?.requisites?.requisites;
+  const source = Array.isArray(vmRows) ? vmRows : PAYMENT_REQUISITES;
+  return source.filter(r=>r.is_active && _requisiteMatchesIncomeSub(r, subtype));
 }
 function selectedIncomeRequisite(){
-  return PAYMENT_REQUISITES.find(r=>String(r.id)===String(S.incMeta.requisiteId||"")) || null;
+  const vmRows = window.MiniAppStore?.getScreenVm?.("income")?.requisites?.requisites;
+  const source = Array.isArray(vmRows) ? vmRows : PAYMENT_REQUISITES;
+  return source.find(r=>String(r.id)===String(S.incMeta.requisiteId||"")) || null;
 }
 function setIncomeRequisite(id){
   S.incMeta.requisiteId=String(id||"");
@@ -678,10 +698,16 @@ function fmtAgencyGoalDate(d){
   return x.toLocaleDateString("ru-RU", {day:"2-digit", month:"2-digit", year:"2-digit"});
 }
 function getGoalPeriodInfoFromDates(dateFrom, dateTo, nowDate = NOW){
-  const from = new Date(dateFrom);
-  const to = new Date(dateTo);
-  if(isNaN(from.getTime()) || isNaN(to.getTime()) || to < from){
-    return { from, to, daysTotal:1, daysElapsed:0, daysLeft:0 };
+  const from = typeof _dateFromDM === "function"
+    ? _dateFromDM(dateFrom)
+    : (parseIsoDate(dateFrom) || parseGoalDateInput(dateFrom) || new Date(dateFrom));
+  const to = typeof _dateFromDM === "function"
+    ? _dateFromDM(dateTo)
+    : (parseIsoDate(dateTo) || parseGoalDateInput(dateTo) || new Date(dateTo));
+  const isoFrom = from && !isNaN(from.getTime()) ? toIsoDate(_startOfDay(from)) : "";
+  const isoTo = to && !isNaN(to.getTime()) ? toIsoDate(_startOfDay(to)) : "";
+  if(!from || !to || isNaN(from.getTime()) || isNaN(to.getTime()) || to < from){
+    return { from, to, isoFrom, isoTo, daysTotal:1, daysElapsed:0, daysLeft:0 };
   }
   const total = Math.max(1, Math.floor((_endOfDay(to).getTime() - _startOfDay(from).getTime())/86400000) + 1);
   const now = new Date(nowDate);
@@ -691,7 +717,7 @@ function getGoalPeriodInfoFromDates(dateFrom, dateTo, nowDate = NOW){
     elapsed = Math.max(1, Math.floor((_startOfDay(bound).getTime() - _startOfDay(from).getTime())/86400000) + 1);
   }
   const left = Math.max(0, total - elapsed);
-  return { from, to, daysTotal: total, daysElapsed: elapsed, daysLeft: left };
+  return { from, to, isoFrom, isoTo, daysTotal: total, daysElapsed: elapsed, daysLeft: left };
 }
 
 function getTeamGoalPeriodInfo(nowDate = NOW){
@@ -700,6 +726,9 @@ function getTeamGoalPeriodInfo(nowDate = NOW){
 function getApprovedEntriesByRange(fromDate, toDate, opts={}){
   const from = fromDate ? _startOfDay(fromDate) : null;
   const to = toDate ? _endOfDay(toDate) : null;
+  if(typeof getApprovedEntriesByExplicitRange === "function"){
+    return getApprovedEntriesByExplicitRange(from, to, opts);
+  }
   const onlyOpTg = opts.opTg != null ? String(opts.opTg) : null;
   return (INCOME_HISTORY || []).filter(h=>{
     if((h.status || "") !== "approved") return false;
@@ -789,7 +818,16 @@ async function loadKpiSubtypes(includeInactive=false){
   return false;
 }
 function getKpiSubtypesForIncome(){
-  const rows = KPI_SUBTYPES.filter(s=>s.is_active).sort((a,b)=>(a.sort_order-b.sort_order)||a.label.localeCompare(b.label));
+  const vmRows = window.MiniAppStore?.getScreenVm?.("income")?.kpi_subtypes;
+  const source = Array.isArray(vmRows) ? vmRows.map(s=>({
+    id: String(s.id||""),
+    external_id: String(s.external_id||""),
+    label: String(s.label||""),
+    icon: String(s.icon||"🎯"),
+    sort_order: parseInt(s.sort_order||100, 10)||100,
+    is_active: s.is_active !== false,
+  })) : KPI_SUBTYPES;
+  const rows = source.filter(s=>s.is_active).sort((a,b)=>(a.sort_order-b.sort_order)||a.label.localeCompare(b.label));
   return rows.map(s=>({
     id: String(s.external_id||s.id),
     label: s.label,
@@ -814,7 +852,9 @@ function flattenCryptoLeafGroups(groups, pathLabels=[]){
   return out.sort((a,b)=>(a.sort_order-b.sort_order)||String(a.name).localeCompare(String(b.name)));
 }
 function getCryptoIncomePickGroups(){
-  const bucket = (PAYMENT_REQUISITES_TREE.buckets||[]).find(b=>b.id==="crypto")||{};
+  const vmTree = window.MiniAppStore?.getScreenVm?.("income")?.requisites?.tree;
+  const tree = vmTree?.buckets ? vmTree : PAYMENT_REQUISITES_TREE;
+  const bucket = (tree.buckets||[]).find(b=>b.id==="crypto")||{};
   return flattenCryptoLeafGroups(bucket.groups||[]);
 }
 function isProtectedReqGroup(g, groupId=""){

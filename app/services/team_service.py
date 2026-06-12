@@ -209,6 +209,47 @@ def _goal_period_bounds(goal, default_from: str, default_to: str) -> tuple[str, 
     return default_from, default_to
 
 
+def _goal_days_elapsed(date_from: str, date_to: str) -> int:
+    try:
+        dt_from = datetime.strptime(str(date_from), "%Y-%m-%d").date()
+        dt_to = datetime.strptime(str(date_to), "%Y-%m-%d").date()
+    except Exception:
+        return 1
+    now_d = datetime.now(timezone.utc).date()
+    days_total = (dt_to - dt_from).days + 1
+    if now_d < dt_from:
+        return 0
+    if now_d > dt_to:
+        return max(days_total, 1)
+    return max((now_d - dt_from).days + 1, 1)
+
+
+def _team_daily_stats(daily_rows: list, *, total_amount: float, date_from: str, date_to: str) -> dict:
+    daily = []
+    best_day = None
+    worst_day = None
+    for row in daily_rows or []:
+        d = str(row.get("d") or "")
+        if not d:
+            continue
+        v = float(row.get("total") or 0)
+        item = {"date": d, "amount": round(v)}
+        daily.append(item)
+        if v <= 0:
+            continue
+        if not best_day or v > float(best_day["amount"]):
+            best_day = item
+        if not worst_day or v < float(worst_day["amount"]):
+            worst_day = item
+    days_elapsed = _goal_days_elapsed(date_from, date_to)
+    return {
+        "daily": daily,
+        "best_day": best_day,
+        "worst_day": worst_day,
+        "avg_per_day": round(total_amount / max(days_elapsed, 1)),
+    }
+
+
 def _load_period_metrics_by_team(teams, goal_by_team, members, default_from: str, default_to: str):
     team_to_period: dict[str, tuple[str, str]] = {}
     period_to_team_ids: dict[tuple[str, str], list[str]] = {}
@@ -243,10 +284,16 @@ def _load_period_metrics_by_team(teams, goal_by_team, members, default_from: str
         kpi_done_rows = teams_repo.list_operator_kpi_fact(op_list, date_from, date_to)
         kpi_done_map.update(_build_kpi_done_map(kpi_done_rows))
 
-    return metrics, operator_metrics, kpi_done_map
+    daily_by_team: dict[str, list] = {}
+    for (date_from, date_to), batch_team_ids in period_to_team_ids.items():
+        for row in teams_repo.list_team_daily_totals(batch_team_ids, date_from, date_to):
+            team_id = _str(row.get("team_id"))
+            daily_by_team.setdefault(team_id, []).append(row)
+
+    return metrics, operator_metrics, kpi_done_map, daily_by_team
 
 
-def _team_payload(team, members, goal, targets, kpi_targets_map, metrics, operator_metrics, kpi_done_map, teamlead_users_by_id):
+def _team_payload(team, members, goal, targets, kpi_targets_map, metrics, operator_metrics, kpi_done_map, teamlead_users_by_id, daily_by_team=None):
     team_id = _str(team.get("id"))
     team_members = [m for m in members if _str(m.get("team_id")) == team_id]
     team_goal = goal or {}
@@ -265,6 +312,14 @@ def _team_payload(team, members, goal, targets, kpi_targets_map, metrics, operat
     kpi_goal = sum(sum(int(v or 0) for v in per_op.values()) for per_op in team_kpi_targets.values())
     total = standard + alt
     percent = round(total / goal_amount * 100) if goal_amount > 0 else 0
+    goal_from = str(team_goal.get("date_from") or "")
+    goal_to = str(team_goal.get("date_to") or "")
+    daily_stats = _team_daily_stats(
+        (daily_by_team or {}).get(team_id) or [],
+        total_amount=total,
+        date_from=goal_from,
+        date_to=goal_to,
+    )
     payload = team.get("payload_json") or {}
     if not isinstance(payload, dict):
         payload = {}
@@ -302,6 +357,10 @@ def _team_payload(team, members, goal, targets, kpi_targets_map, metrics, operat
             "total_amount": total,
             "goal_percent": percent,
             "remaining_amount": max(0, round(goal_amount - total, 2)),
+            "avg_per_day": daily_stats["avg_per_day"],
+            "best_day": daily_stats["best_day"],
+            "worst_day": daily_stats["worst_day"],
+            "daily": daily_stats["daily"],
         },
         "members": [
             {
@@ -345,7 +404,7 @@ def teams_overview_payload(scope):
     targets = teams_repo.list_goal_targets([_str(g.get("id")) for g in goals if g.get("id")])
     kpi_targets_rows = teams_repo.list_goal_kpi_targets([_str(g.get("id")) for g in goals if g.get("id")])
     kpi_targets_map = _build_kpi_target_map(kpi_targets_rows)
-    metrics, operator_metrics, kpi_done_map = _load_period_metrics_by_team(
+    metrics, operator_metrics, kpi_done_map, daily_by_team = _load_period_metrics_by_team(
         teams,
         goal_by_team,
         members,
@@ -376,6 +435,7 @@ def teams_overview_payload(scope):
             operator_metrics,
             kpi_done_map,
             teamlead_users_by_id,
+            daily_by_team,
         )
         for team in teams
     ]

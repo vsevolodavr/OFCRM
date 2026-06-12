@@ -480,7 +480,14 @@ function renderOwnerTeamPeriodChartCard(team){
   </div>`;
 }
 function drawOwnerTeamPeriodChart(team){
-  drawGoalPeriodBarChart("team-period-chart", buildTeamGoalPeriodDailySeries(team), teamDone(team));
+  const series = buildTeamGoalPeriodDailySeries(team);
+  const earned = teamDone(team);
+  const draw = () => drawGoalPeriodBarChart("team-period-chart", series, earned);
+  if(window.MiniAppChartLoader){
+    MiniAppChartLoader.ensureChartJs().then(draw).catch(()=>{});
+    return;
+  }
+  draw();
 }
 function pickOwnerTeamPhotoV2(){ document.getElementById("owner-team-photo-input")?.click(); }
 async function onOwnerTeamPhotoPickedV2(ev){
@@ -555,8 +562,34 @@ function teamGoalDaysLeftShort(team){
 function teamCardTodayLabel(){
   return new Date().toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric" });
 }
+function _teamServerDailyMetrics(team){
+  const metrics = team?.metrics || {};
+  if(!Array.isArray(metrics.daily)) return null;
+  return {
+    daily: metrics.daily,
+    avg: Number(metrics.avg_per_day || 0),
+    best: metrics.best_day || null,
+    worst: metrics.worst_day || null,
+  };
+}
+function _serverDailyRow(dateStr, amount){
+  const date = typeof parseIsoDate === "function" ? parseIsoDate(String(dateStr || "")) : null;
+  if(!date) return null;
+  const value = Math.round(Number(amount || 0));
+  return { date, value, key: typeof dateKey === "function" ? dateKey(date) : String(dateStr || "") };
+}
 function buildTeamGoalPeriodDayRows(team){
+  const server = _teamServerDailyMetrics(team);
   const goalInfo=getGoalPeriodInfoFromDates(team?.goal?.date_from, team?.goal?.date_to);
+  if(server){
+    const map = new Map((server.daily || []).map((row)=>[String(row.date || "").slice(0, 10), Number(row.amount || 0)]));
+    const rows = [];
+    for(let d = _startOfDay(goalInfo.from); d <= goalInfo.to; d.setDate(d.getDate() + 1)){
+      const k = typeof dateKey === "function" ? dateKey(d) : String(d).slice(0, 10);
+      rows.push({ key: k, date: new Date(d), value: map.get(k) || 0 });
+    }
+    return rows;
+  }
   const tgSet=new Set((team?.members||[]).map(m=>Number(m.telegram_id||m.tg||0)).filter(Boolean));
   const entries=getApprovedEntriesByRange(goalInfo.from, goalInfo.to).filter(e=>tgSet.has(Number(e.tg)));
   return buildDailyRowsFromEntries(entries, goalInfo.from, goalInfo.to);
@@ -600,6 +633,22 @@ function teamOnlineCount(ops){
 function teamGoalPeriodMetrics(team){
   const ops=teamOps(team);
   const done=teamDone(team);
+  const server = _teamServerDailyMetrics(team);
+  if(server){
+    const bestRow = _serverDailyRow(server.best?.date, server.best?.amount);
+    const worstRow = _serverDailyRow(server.worst?.date, server.worst?.amount);
+    const goalInfo=getGoalPeriodInfoFromDates(team?.goal?.date_from, team?.goal?.date_to);
+    const avg = Math.round(server.avg || done / Math.max(1, goalInfo.daysElapsed || 1));
+    return {
+      ops,
+      avg,
+      best: bestRow ? bestRow.value : 0,
+      worst: worstRow ? worstRow.value : 0,
+      bestRow,
+      worstRow,
+      online: teamOnlineCount(ops),
+    };
+  }
   const rows=buildTeamGoalPeriodDayRows(team);
   const positive=rows.filter(r=>Number(r.value||0)>0);
   const bestRow=positive.length?positive.reduce((a,b)=>b.value>a.value?b:a):null;
@@ -1009,6 +1058,10 @@ async function saveAgencySettingsSheet(){
 function renderTeamRoleLoading(){
   const el=document.getElementById("page-stats");
   if(!el) return;
+  if(!S.isAdmin){
+    el.innerHTML = `<div class="goal-cards-scope"><div class="card"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка целей...</div></div></div>`;
+    return;
+  }
   el.innerHTML = teamleadTeamShellV3(`<div class="card"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка команды...</div></div>`);
 }
 
@@ -1021,6 +1074,7 @@ async function renderOwnerStatsPageV2(){
       S.__ownerStatsRefreshPending = true;
       Promise.all([
         (typeof loadTeamsDomain === "function" ? loadTeamsDomain(false) : loadTeamDashboard(false)),
+        typeof loadGoalsDomain === "function" ? loadGoalsDomain(false) : (typeof loadAgencyGoal === "function" ? loadAgencyGoal() : Promise.resolve()),
         loadTeamArchive(false),
         loadTeamRosterEvents(false),
       ]).then(()=>{
@@ -1780,7 +1834,9 @@ async function saveTeamleadTeamFormV2(){
 
 async function refreshStatsPageSoft(){
   if(S.page !== "stats") return;
-  const role = String((S.teamDashboard && S.teamDashboard.role) || S.scopeRole || "operator");
+  const role = S.isAdmin
+    ? String((S.teamDashboard && S.teamDashboard.role) || S.scopeRole || "teamlead")
+    : "operator";
   try{
     if(typeof loadScreenData === "function"){
       await loadScreenData("stats", { force: true, keepStale: true }).catch(()=>null);
@@ -1811,7 +1867,7 @@ async function refreshStatsPageSoft(){
     renderOwnerStatsPageV2Loaded();
     return;
   }
-  if(role === "teamlead"){
+  if(S.isAdmin && role === "teamlead"){
     renderTeamleadStatsPage();
     return;
   }
@@ -1833,8 +1889,20 @@ async function renderStats(){
     S.teamDashboard = statsVm.teams;
     S.teamDashboardLoaded = true;
   }
+  if(!S.isAdmin){
+    if(!S.teamDashboardLoaded){
+      const loadStats = typeof loadScreenData === "function"
+        ? ()=>loadScreenData("stats", { force: false, keepStale: true })
+        : ()=>(typeof loadTeamsDomain === "function" ? loadTeamsDomain(false) : loadTeamDashboard(false));
+      loadStats().then(()=> {
+        if(S.page === "stats" && !S.isAdmin && !S.statsOp) renderStats();
+      }).catch(()=>null);
+    }
+    await renderOpGoalPage({ soft: true });
+    markStatsContentReady();
+    return;
+  }
   if(!S.teamDashboardLoaded){
-    renderTeamRoleLoading();
     const loadStats = typeof loadScreenData === "function"
       ? ()=>loadScreenData("stats", { force: true, keepStale: true })
       : ()=>(typeof loadTeamsDomain === "function" ? loadTeamsDomain(true) : loadTeamDashboard(true));
@@ -1844,15 +1912,22 @@ async function renderStats(){
         if(S.isAdmin) renderAdminStats();
         else void renderOpGoalPage();
       });
+    if(!S.isAdmin){
+      await renderOpGoalPage({ soft: true });
+    }else{
+      renderTeamRoleLoading();
+    }
     return;
   }
-  const role = String((S.teamDashboard && S.teamDashboard.role) || S.scopeRole || "operator");
+  const role = S.isAdmin
+    ? String((S.teamDashboard && S.teamDashboard.role) || S.scopeRole || "teamlead")
+    : "operator";
   if(role === "owner"){
     renderOwnerStatsPageV2();
     markStatsContentReady();
     return;
   }
-  if(role === "teamlead"){
+  if(S.isAdmin && role === "teamlead"){
     const d = S.teamDashboard || {};
     if(d.can_view_all_teams){
       Promise.all([loadTeamRosterEvents(false), loadTeamArchive(false)]).finally(()=>{ renderTeamleadStatsPage(); markStatsContentReady(); });
@@ -1874,36 +1949,64 @@ async function renderStats(){
 // OPERATOR: goals page
 async function renderOpGoalPage(opts){
   const soft = !!(opts && opts.soft);
+  const refreshed = !!(opts && opts.refreshed);
   const op=getCurrentOperator();
   const el=document.getElementById("page-stats");
   if(!el) return;
   const t=S.opGoalTab;
   const statsVm = window.MiniAppStore?.getScreenVm?.("stats");
-  const hasProgress = !!statsVm?.team_progress;
-  if(!soft && !hasProgress){
-    el.innerHTML=`<div class="goal-cards-scope"><div class="card"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка целей...</div></div></div>`;
+  const hasProgress = !!(statsVm?.operator_progress || statsVm?.team_progress);
+  const hasOperatorVm = !!statsVm?.operator;
+  const canPaint = soft || hasOperatorVm || S.teamDashboardLoaded || hasProgress;
+  if(!canPaint){
+    el.innerHTML=`<div class="goal-cards-scope"><div class="card"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка...</div></div></div>`;
   }
   const refreshJobs = [];
-  if(!S.teamDashboardLoaded){
+  const needsStatsAnalytics = !S.isAdmin && !statsVm?.income_analytics;
+  if(needsStatsAnalytics && typeof loadScreenData === "function"){
+    refreshJobs.push(loadScreenData("stats", { force: !statsVm, keepStale: true }));
+  }else if(!hasOperatorVm && !S.teamDashboardLoaded){
     refreshJobs.push(typeof loadTeamsDomain === "function" ? loadTeamsDomain(false) : loadTeamDashboard(false));
   }
-  if(!hasProgress){
+  if(!hasProgress && !hasOperatorVm && S.isAdmin){
     refreshJobs.push(
       typeof loadGoalsDomain === "function"
         ? loadGoalsDomain(false)
         : Promise.all([loadAgencyGoal(), loadTeamGoalProgress()])
     );
   }
-  if(t === "kpi"){
-    refreshJobs.push(typeof loadIncomeHistoryDomain === "function" ? loadIncomeHistoryDomain(false) : loadIncomeHistory());
-  }
   const runRefresh = () => Promise.all(refreshJobs.map((job) => Promise.resolve(job).catch(() => null)));
-  try{
-    if(!soft && !hasProgress) await runRefresh();
-    else void runRefresh().then(() => {
-      if(S.page === "stats" && !S.isAdmin && !S.statsOp) renderOpGoalPage({ soft: true });
-    });
-  }catch(_e){}
+  if(!canPaint){
+    try{
+      await runRefresh();
+    }catch(_e){}
+    if(S.page === "stats" && !S.isAdmin && !S.statsOp) return renderOpGoalPage({ soft: true, refreshed: true });
+  }else{
+    if(refreshJobs.length && !S.__opGoalRefreshPending && !refreshed){
+      S.__opGoalRefreshPending = true;
+      void runRefresh().then(() => {
+        if(S.page === "stats" && !S.isAdmin && !S.statsOp) renderOpGoalPage({ soft: true, refreshed: true });
+      }).finally(()=>{
+        S.__opGoalRefreshPending = false;
+      });
+    }
+  }
+
+  if(!op){
+    el.innerHTML=`<div class="goal-cards-scope"><div class="card"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка оператора...</div></div></div>`;
+    if(!S.__opLoadPending){
+      S.__opLoadPending = true;
+      Promise.all([
+        Promise.resolve(typeof loadPeopleDomain === "function" ? loadPeopleDomain(false) : null).catch(()=>null),
+        Promise.resolve(typeof loadTeamsDomain === "function" ? loadTeamsDomain(false) : null).catch(()=>null),
+      ]).then(()=>{
+        if(S.page === "stats" && !S.isAdmin && !S.statsOp) renderOpGoalPage({ soft: true, refreshed: true });
+      }).catch(()=>null).finally(()=>{
+        S.__opLoadPending = false;
+      });
+    }
+    return;
+  }
 
   const tabs=`<div class="tabs" style="margin-bottom:14px">
     <button class="tab ${t==="team"?"active":""}" onclick="S.opGoalTab='team';renderStats()">⭐ Мои успехи</button>
@@ -1917,7 +2020,8 @@ async function renderOpGoalPage(opts){
   el.innerHTML=`<div class="goal-cards-scope">${tabs}${body}</div>`;
 
   requestAnimationFrame(()=>{
-    if(t==="team") _drawOpTeamChart(op);
+    if(t==="team") setTimeout(()=>_drawOpTeamChart(op), 50);
+    if(t==="kpi" && typeof _drawOpStatsChart === "function") setTimeout(()=>_drawOpStatsChart(op), 50);
   });
   if(!soft && hasProgress) markStatsContentReady();
 }
@@ -2784,10 +2888,12 @@ function mountOpStatsCharts(){
   const vm=_opStatsVm;
   if(!vm) return;
   const { op, ctxTeam, goalInfo, opGoal, opEarned, pct }=vm;
-  if(_donutInst){_donutInst.destroy();_donutInst=null;}
-  const dc2=document.getElementById("dc2");
-  if(dc2) _donutInst=new Chart(dc2,{type:"doughnut",data:{datasets:[{data:[pct,100-pct],backgroundColor:[pct>=100?"#4ade80":op.color,"rgba(255,255,255,.06)"],borderWidth:0}]},options:{cutout:"72%",plugins:{legend:{display:false},tooltip:{enabled:false}},animation:{duration:400}}});
-  setTimeout(()=>{
+  const draw = () => {
+    if(_donutInst){_donutInst.destroy();_donutInst=null;}
+    const dc2=document.getElementById("dc2");
+    if(dc2 && typeof Chart !== "undefined"){
+      _donutInst=new Chart(dc2,{type:"doughnut",data:{datasets:[{data:[pct,100-pct],backgroundColor:[pct>=100?"#4ade80":op.color,"rgba(255,255,255,.06)"],borderWidth:0}]},options:{cutout:"72%",plugins:{legend:{display:false},tooltip:{enabled:false}},animation:{duration:400}}});
+    }
     if(ctxTeam && goalInfo){
       drawGoalPeriodBarChart("op-chart", buildOperatorGoalPeriodDailySeries(op, goalInfo), opEarned);
       return;
@@ -2796,7 +2902,12 @@ function mountOpStatsCharts(){
     const dLabels=Array.from({length:today},(_,i)=>i+1);
     const dData=dLabels.map(d=>op.spark[d-1]||0);
     drawGoalPeriodBarChart("op-chart", { labels: dLabels, totals: dData }, op.earned);
-  }, 50);
+  };
+  if(window.MiniAppChartLoader){
+    window.MiniAppChartLoader.ensureChartJs().then(()=>setTimeout(draw, 50)).catch(()=>{});
+    return;
+  }
+  setTimeout(draw, 50);
 }
 function renderOpStats(){
   const el=document.getElementById("page-stats");

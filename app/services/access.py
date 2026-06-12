@@ -121,7 +121,7 @@ def resolve_scope(user: dict, operator_id: str | None = None) -> AccessScope:
     return AccessScope(
         user_id=user_id,
         telegram_id=telegram_id,
-        role="teamlead" if is_teamlead else "operator",
+        role="operator",
         operator_id=linked_operator_id,
         is_owner=False,
         is_admin=False,

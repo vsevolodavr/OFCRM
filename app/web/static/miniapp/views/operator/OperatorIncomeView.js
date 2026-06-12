@@ -4,7 +4,8 @@
 function renderIncome(){
   const el=document.getElementById("page-income");
   const run = ()=>{ renderIncomeForm(el); schedulePersist(); };
-  if(typeof loadKpiSubtypes === "function" && !(KPI_SUBTYPES||[]).length){
+  const incomeVm = typeof getIncomeScreenVm === "function" ? getIncomeScreenVm() : null;
+  if(!incomeVm?.kpi_subtypes && typeof loadKpiSubtypes === "function" && !(KPI_SUBTYPES||[]).length){
     loadKpiSubtypes().finally(run);
     return;
   }
@@ -34,6 +35,22 @@ const SUBTYPES = {
     {id:"solana",     label:"Solana", icon:"◎"},
   ],
 };
+
+function _incomeVmEntries(key){
+  const incomeVm = typeof getIncomeScreenVm === "function" ? getIncomeScreenVm() : null;
+  const rows = Array.isArray(incomeVm?.[key]) ? incomeVm[key] : [];
+  return rows.map(e=>typeof mapIncomeEntryFromApi === "function" ? mapIncomeEntryFromApi(e) : e);
+}
+
+function _incomeRecentRows(){
+  const vmRows = _incomeVmEntries("entries_recent");
+  return vmRows.length ? vmRows : (INCOME_HISTORY || []);
+}
+
+function _incomeTodayRows(){
+  const vmRows = _incomeVmEntries("entries_today");
+  return vmRows.length ? vmRows : (INCOME_HISTORY || []);
+}
 
 function _cryptoPickIcon(kind){
   if(kind==="paypal") return "P";
@@ -230,6 +247,17 @@ function _lateIncomeBoundsLocal(){
   };
 }
 function _lateIncomeBounds(){
+  const vmBounds = window.MiniAppStore?.getScreenVm?.("income")?.late_income_bounds;
+  if(vmBounds && (vmBounds.max_date || vmBounds.maxDate)){
+    const now = new Date();
+    return {
+      now,
+      minDate: vmBounds.min_date || vmBounds.minDate || "",
+      maxDate: vmBounds.max_date || vmBounds.maxDate || _dateToYmd(now),
+      maxTime: vmBounds.max_time || vmBounds.maxTime || _timeToHm(now),
+      monthLabel: vmBounds.month_label || vmBounds.monthLabel || "",
+    };
+  }
   const cached = S.lateIncomeBoundsCache;
   if(cached && cached.maxDate){
     const now = new Date();
@@ -348,7 +376,17 @@ async function openOperatorCryptoRequisites(){
   }catch(_e){}
   mountOperatorRequisitesOverlay();
 }
+function _activeShiftStartMs(){
+  if(typeof normalizeShiftStartMs === "function") return normalizeShiftStartMs(S.shiftStart);
+  const raw = S.shiftStart;
+  if(raw == null || raw === "") return null;
+  if(typeof raw === "number" && !isNaN(raw)) return raw;
+  const ts = new Date(raw).getTime();
+  return isNaN(ts) ? null : ts;
+}
+
 function renderShiftBanner(){
+  const shiftStartMs = _activeShiftStartMs();
   if(S.shiftClosePending){
     return `<div class="card" style="margin-bottom:10px;display:flex;align-items:center;gap:10px;padding:12px 14px;background:rgba(245,158,11,.08);border:1px solid rgba(245,158,11,.24)">
       <span style="font-size:22px">⏳</span>
@@ -357,7 +395,7 @@ function renderShiftBanner(){
       ${_shiftBannerActionBtns(`<button onclick="toast('Ожидается подтверждение админа')" style="background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.28);color:#fbbf24;font-size:12px;font-weight:700;padding:8px 14px;border-radius:10px;cursor:pointer">Ожидание</button>`)}
     </div>`;
   }
-  if(!S.shiftStart){
+  if(!shiftStartMs){
     return `<div class="card" style="margin-bottom:10px;display:flex;align-items:center;gap:10px;padding:12px 14px">
       <span style="font-size:22px">🕒</span>
       <div style="flex:1"><div style="font-size:13px;font-weight:600">Смена не начата</div>
@@ -365,18 +403,18 @@ function renderShiftBanner(){
       ${_shiftBannerActionBtns(`<button onclick="toggleShift()" style="background:rgba(74,222,128,.15);border:1px solid rgba(74,222,128,.35);color:var(--green);font-size:12px;font-weight:700;padding:8px 14px;border-radius:10px;cursor:pointer">Начать смену</button>`)}
     </div>`;
   }
-  const ms=Date.now()-S.shiftStart;
+  const ms=Date.now()-shiftStartMs;
   const h=Math.floor(ms/3600000), m=Math.floor((ms%3600000)/60000);
   return `<div class="card" style="margin-bottom:10px;display:flex;align-items:center;gap:10px;padding:12px 14px;background:rgba(74,222,128,.07);border:1px solid rgba(74,222,128,.2)">
     <span class="online-dot"></span>
     <div style="flex:1"><div style="font-size:13px;font-weight:600;color:var(--green)">Смена идёт</div>
-    <div style="font-size:11px;color:var(--hint);margin-top:2px">${h}ч ${m<10?"0"+m:m}м · старт в ${new Date(S.shiftStart).toTimeString().slice(0,5)}</div></div>
+    <div style="font-size:11px;color:var(--hint);margin-top:2px">${h}ч ${m<10?"0"+m:m}м · старт в ${new Date(shiftStartMs).toTimeString().slice(0,5)}</div></div>
     ${_shiftBannerActionBtns(`<button onclick="toggleShift()" style="background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.3);color:var(--red);font-size:12px;font-weight:700;padding:8px 14px;border-radius:10px;cursor:pointer">Закончить</button>`)}
   </div>`;
 }
 
 function toggleShift(){
-  if(!S.shiftStart){
+  if(!_activeShiftStartMs()){
     showSheet(`<h3>Подтвердить открытие смены</h3>
       <div style="text-align:center;padding:10px 0 18px">
         <div style="font-size:34px;margin-bottom:8px">🟢</div>
@@ -443,7 +481,11 @@ async function confirmShiftOpen(){
       toast("Ошибка: "+(d.error||"не удалось начать смену")); return;
     }
     S.shiftStart = d.session?.started_at ? new Date(d.session.started_at).getTime() : Date.now();
-    await (typeof loadShiftsDomain === "function" ? loadShiftsDomain(true) : loadShifts());
+    await Promise.all([
+      Promise.resolve(typeof loadShiftsDomain === "function" ? loadShiftsDomain(true) : loadShifts()).catch(()=>null),
+      Promise.resolve(typeof loadShiftSession === "function" ? loadShiftSession() : null).catch(()=>null),
+      Promise.resolve(typeof loadScreenData === "function" ? loadScreenData("income", { force: true, keepStale: true }) : null).catch(()=>null),
+    ]);
     closeSheet();
     toast(d.already_open ? "Смена уже идёт" : "Смена начата ✓");
     pushNotif("Смена начата — удачного дня!","success","🟢");
@@ -548,8 +590,9 @@ function renderIncomeForm(el){
   const incomeToggle = !S.isAdmin ? renderIncomeEntryToggle() : "";
   const incomeExpanded = isIncomeFormExpanded();
 
+  const shiftStartMs = _activeShiftStartMs();
   // Без открытой смены оператор может внести только долет.
-  if(!S.isAdmin && !S.shiftStart && !S.lateIncomeMode){
+  if(!S.isAdmin && !shiftStartMs && !S.lateIncomeMode){
     const noShiftCard = incomeExpanded ? `<div class="income-entry-panel"><div class="card" style="padding:14px;text-align:center">
       <div style="font-size:30px;margin-bottom:6px">🕒</div>
       <div style="font-size:14px;font-weight:800;margin-bottom:4px">Смена не открыта</div>
@@ -562,10 +605,10 @@ function renderIncomeForm(el){
   }
 
   // История последних записей
-  const latest=INCOME_HISTORY.slice(0,10);
+  const latest=_incomeTodayRows().slice(0,10);
   const lateIncomeBounds = _lateIncomeBounds();
   const lateTimeMaxAttr = (S.lateIncomeDate || "") === lateIncomeBounds.maxDate ? ` max="${lateIncomeBounds.maxTime}"` : "";
-  const lateIncomeNote=(!S.isAdmin && !S.shiftStart && S.lateIncomeMode)
+  const lateIncomeNote=(!S.isAdmin && !shiftStartMs && S.lateIncomeMode)
     ? `<div style="background:rgba(74,222,128,.08);border:1px solid rgba(74,222,128,.24);color:var(--green);border-radius:12px;padding:10px 12px;margin-bottom:10px;font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:space-between;gap:8px">
         <span>Долет вне смены</span>
         <button onclick="resetIncomeFlow()" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:var(--hint);border-radius:8px;padding:5px 8px;font-size:11px;font-weight:800;cursor:pointer">Отмена</button>
@@ -647,19 +690,25 @@ function checkAmtWarn(inp){
 }
 
 async function startLateIncome(){
+  if(typeof ensureScreenLoaded === "function"){
+    try{
+      await ensureScreenLoaded("income", { tries: 3, force: false, keepStale: true });
+    }catch(_e){}
+  }
   S.incomeFormOpen = true;
   S.lateIncomeMode=true;
   await _loadLateIncomeBounds();
   const now = _lateIncomeBounds().now;
-  // Always reset late-income timestamp to current moment,
-  // so stale values from previous submissions are not reused.
   S.lateIncomeDate = _dateToYmd(now);
   S.lateIncomeTime = _timeToHm(now);
-  resetIncomeFlow(false);
+  S.incMod=null; S.incType=null; S.incSub=null; S.incMeta={};
+  S.incScreenAttached=false; S.incScreenToken=""; S.incScreenViewUrl=""; S.incSaving=false;
+  S.incSplit=false; S.incSplitWith=""; S.incSplitWithName="";
+  renderIncome();
 }
 
 function quickRepeat(i){
-  const h=INCOME_HISTORY.slice(0,10)[i];
+  const h=_incomeRecentRows().slice(0,10)[i];
   toast(`Повтор: ${h.model} · ${h.type} → введите сумму`);
   const pickList = getIncomeModelsForSelect();
   const m=pickList.find(x=>x.name===h.model)||pickList[0];
@@ -677,7 +726,7 @@ function quickRepeat(i){
 }
 
 function showCancelIncomeSheet(i){
-  const h=INCOME_HISTORY.slice(0,10)[i];
+  const h=_incomeTodayRows().slice(0,10)[i];
   if(!h) return;
   showSheet(`<h3>Отменить запись?</h3>
     <div style="background:rgba(255,255,255,.04);border-radius:12px;padding:12px;margin-bottom:12px">
@@ -695,7 +744,7 @@ function showCancelIncomeSheet(i){
 async function confirmCancelIncome(i){
   const comment=document.getElementById("cancel-income-comment")?.value?.trim()||"";
   if(!comment){ toast("Нужно указать комментарий"); return; }
-  const h=INCOME_HISTORY.slice(0,10)[i];
+  const h=_incomeTodayRows().slice(0,10)[i];
   if(!h) return;
   if(!h._uuid){ toast("Нельзя отменить локальную запись"); return; }
   try{
@@ -740,6 +789,10 @@ function showStandardOcrReview(review){
 
 function getIncomeSplitCandidates(){
   const me = String(S.operatorId || "");
+  const vmMembers = window.MiniAppStore?.getScreenVm?.("income")?.team?.members;
+  if(!S.isAdmin && Array.isArray(vmMembers) && vmMembers.length){
+    return vmMembers.filter(m => String(m.operator_id || "") !== me);
+  }
   const d = (typeof getLoadedTeamDashboard === "function" ? getLoadedTeamDashboard() : S.teamDashboard) || {};
   for(const t of (d.teams || [])){
     const members = t.members || [];
@@ -798,7 +851,8 @@ function renderIncomeEntryToggle(){
   </button>`;
 }
 function iSetMod(id,name,uuid){
-  const model = MODELS.find(m=>m.id===id || String(m._uuid)===String(uuid) || m.name===name);
+  const model = (getIncomeModelsForSelect() || []).find(m=>m.id===id || String(m._uuid)===String(uuid) || m.name===name)
+    || MODELS.find(m=>m.id===id || String(m._uuid)===String(uuid) || m.name===name);
   if(!model){ toast("Модель не найдена"); return; }
   if(!S.isAdmin && !model.active){ toast("Модель отключена администратором"); return; }
   S.incMod={id:model.id,name:model.name,_uuid:model._uuid};

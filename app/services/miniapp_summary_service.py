@@ -1,9 +1,10 @@
 """Compact first-render payloads for miniapp pages."""
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from app.db.date_range import inclusive_date_range_bounds
-from app.repositories import income_repo, payroll_repo, shift_repo
+from app.db.pg import pg_one
+from app.repositories import income_repo, operators_repo, payroll_repo, shift_repo
 from app.services.notification_service import admin_notifications_payload, operator_notifications_payload
 from app.services.payroll_service import (
     operator_period_calc,
@@ -48,6 +49,130 @@ def _to_int(row: dict | None, key: str) -> int:
         return int((row or {}).get(key) or 0)
     except Exception:
         return 0
+
+
+def _iso_day(value) -> str:
+    if value is None:
+        return ""
+    if isinstance(value, date):
+        return value.isoformat()
+    return str(value).strip()[:10]
+
+
+def _operator_card_payload(operator_id: str | None) -> dict | None:
+    if not operator_id:
+        return None
+    row = operators_repo.get_active_operator_with_user(operator_id)
+    if not row:
+        row = pg_one(
+            """SELECT o.*, u.telegram_id, u.username, u.photo_url, u.display_name AS user_display_name
+               FROM operators o
+               LEFT JOIN app_users u ON u.id = o.user_id
+               WHERE o.id = %s
+               LIMIT 1""",
+            (operator_id,),
+        )
+    if not row:
+        return None
+    display_name = row.get("display_name") or row.get("user_display_name") or "Оператор"
+    return {
+        "id": row.get("id"),
+        "operator_id": row.get("id"),
+        "user_id": row.get("user_id"),
+        "telegram_id": row.get("telegram_id"),
+        "tg": row.get("telegram_id"),
+        "username": row.get("username") or row.get("telegram_username") or "",
+        "photo_url": row.get("photo_url") or "",
+        "display_name": display_name,
+        "name": display_name,
+        "avatar_color": row.get("avatar_color") or "",
+        "joined_at": row.get("joined_at"),
+        "total_earned": _to_float(row, "total_earned"),
+        "standard_earned": _to_float(row, "standard_earned"),
+        "alt_earned": _to_float(row, "alt_earned"),
+        "kpi_count": _to_int(row, "kpi_count"),
+        "note": row.get("note") or "",
+    }
+
+
+def _shift_calendar_payload(operator_id: str | None) -> dict:
+    now_d = datetime.now(timezone.utc).date()
+    date_from = (now_d - timedelta(days=7)).isoformat()
+    date_to = (now_d + timedelta(days=35)).isoformat()
+    if not operator_id:
+        return {
+            "range": {"date_from": date_from, "date_to": date_to},
+            "submissions": [],
+            "assignments": [],
+            "worked_dates": [],
+        }
+    submissions = shift_repo.list_shift_submissions(date_from, date_to, operator_id)
+    assignments = shift_repo.list_shift_assignments(date_from, date_to, operator_id)
+    worked_rows = shift_repo.list_worked_shift_dates(date_from, date_to, operator_id)
+    return {
+        "range": {"date_from": date_from, "date_to": date_to},
+        "submissions": submissions,
+        "assignments": assignments,
+        "worked_dates": [
+            {"operator_id": str(r.get("operator_id") or ""), "shift_date": str(r.get("shift_date") or "")}
+            for r in worked_rows
+        ],
+    }
+
+
+def _operator_income_analytics(operator_id: str | None, date_from: str | None = None, date_to: str | None = None) -> dict:
+    if not operator_id:
+        return {
+            "period": {"from": date_from or "", "to": date_to or ""},
+            "total": 0.0,
+            "previous_total": 0.0,
+            "change_percent": None,
+            "daily": [],
+            "by_model": [],
+            "by_type": [],
+            "kpi_counts": [],
+            "entries_recent": [],
+            "entries_today": [],
+        }
+    period_from, period_to = (date_from, date_to) if date_from and date_to else _month_bounds()
+    where_sql, params = _approved_where(period_from, period_to, operator_id=operator_id)
+    totals = income_repo.income_totals(where_sql, params) or {}
+    total = _to_float(totals, "approved_amount")
+    try:
+        days = (datetime.strptime(period_to, "%Y-%m-%d").date() - datetime.strptime(period_from, "%Y-%m-%d").date()).days + 1
+    except Exception:
+        days = 1
+    prev_to = datetime.strptime(period_from, "%Y-%m-%d").date() - timedelta(days=1)
+    prev_from = prev_to - timedelta(days=max(days - 1, 0))
+    prev_where, prev_params = _approved_where(prev_from.isoformat(), prev_to.isoformat(), operator_id=operator_id)
+    prev_total = _to_float(income_repo.income_totals(prev_where, prev_params), "approved_amount")
+    change = round((total / prev_total - 1) * 100) if prev_total > 0 else None
+    entries_where, entries_params = _range_where(period_from, period_to, operator_id=operator_id)
+    recent_rows = income_repo.list_income_summary_operator(entries_where, entries_params, limit=500)
+    today = _today_iso()
+    today_rows = [r for r in recent_rows if str((r.get("occurred_at") or r.get("created_at") or ""))[:10] == today]
+    return {
+        "period": {"from": period_from, "to": period_to},
+        "total": total,
+        "previous_total": prev_total,
+        "change_percent": change,
+        "approved_count": _to_int(totals, "approved_count"),
+        "pending_amount": _to_float(totals, "pending_amount"),
+        "pending_count": _to_int(totals, "pending_count"),
+        "daily": [
+            {
+                "day": _iso_day(r.get("day")),
+                "amount": _to_float(r, "amount"),
+                "count": _to_int(r, "count"),
+            }
+            for r in (income_repo.income_daily_totals(where_sql, params) or [])
+        ],
+        "by_model": income_repo.income_totals_by_model(where_sql, params),
+        "by_type": income_repo.income_totals_by_type(where_sql, params),
+        "kpi_counts": income_repo.income_kpi_counts_by_subtype(where_sql, params),
+        "entries_recent": recent_rows,
+        "entries_today": today_rows,
+    }
 
 
 def _income_entries_payload(scope, *, limit: int = 120) -> tuple[list[dict], dict]:
@@ -221,10 +346,21 @@ def profile_summary_payload(scope, user_id: str | None, admin_settings_fn, ensur
         materialize_operator_periods_fn,
     )
     shift_session = shift_repo.get_open_shift_session(operator_id)
+    shift_calendar = _shift_calendar_payload(operator_id)
     return {
         "ok": True,
+        "operator": _operator_card_payload(operator_id),
         "notifications": notif_payload,
         "payroll": payroll_payload if payroll_status == 200 else None,
-        "shift": {"session": shift_session, "pending_close": None},
+        "payouts": (payroll_payload or {}).get("payouts") if payroll_status == 200 else [],
+        "operator_stats": _operator_income_analytics(operator_id),
+        "shift": {
+            "session": shift_session,
+            "pending_close": None,
+            "calendar": shift_calendar,
+            "submissions": shift_calendar.get("submissions") or [],
+            "assignments": shift_calendar.get("assignments") or [],
+            "worked_dates": shift_calendar.get("worked_dates") or [],
+        },
         "meta": {"summary": True},
     }, 200

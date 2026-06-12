@@ -64,7 +64,10 @@
     const page = String(route || current);
     const entry = global.MiniAppStore?.getScreenData?.(page);
     if (!entry || entry.status !== "ready" || !entry.vm || !entry.vm.ok) return false;
-    if (page === "stats") return !!(entry.vm.teams);
+    if (page === "stats") {
+      if (!global.S?.isAdmin && entry.vm.operator) return !!(entry.vm.operator_progress && entry.vm.income_analytics);
+      return !!(entry.vm.teams);
+    }
     if (page === "salary") {
       if (typeof global.salaryScreenReady === "function") {
         return global.salaryScreenReady(entry.vm);
@@ -82,8 +85,12 @@
       }
       return !!(entry.vm.totals);
     }
-    if (page === "income") return !!(entry.vm.totals);
+    if (page === "income") {
+      if (typeof global.incomeScreenReady === "function") return global.incomeScreenReady(entry.vm);
+      return !!(entry.vm.totals);
+    }
     if (page === "profile") {
+      if (typeof global.profileScreenReady === "function") return global.profileScreenReady(entry.vm);
       if (global.S?.isAdmin) return !!(entry.vm.notifications);
       return !!(entry.vm.notifications || entry.vm.payroll);
     }
@@ -198,9 +205,10 @@
       }
     }
     if (page === "income") {
-      jobs.push(global.loadPaymentRequisites?.(global.S?.isAdmin));
-      if (!global.S?.isAdmin) lazyJobs.push(global.loadShiftsDomain?.(!!options.force));
-      lazyJobs.push(global.loadIncomeHistoryDomain?.(!!options.force));
+      if (global.S?.isAdmin) {
+        jobs.push(global.loadPaymentRequisites?.(true));
+        lazyJobs.push(global.loadIncomeHistoryDomain?.(!!options.force));
+      }
     }
     if (page === "project") {
       lazyJobs.push(global.loadShiftsDomain?.(!!options.force));
@@ -212,7 +220,6 @@
         lazyJobs.push(global.loadNotificationsDomain?.(!!options.force));
       } else {
         lazyJobs.push(global.loadNotificationsDomain?.(!!options.force));
-        lazyJobs.push(global.loadShiftsDomain?.(!!options.force));
       }
     }
     if (page === "analytics") {

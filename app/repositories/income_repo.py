@@ -98,6 +98,50 @@ def income_daily_totals(where_sql: str, params: tuple):
     )
 
 
+def income_totals_by_type(where_sql: str, params: tuple):
+    return pg_fetch(
+        f"""SELECT COALESCE(ie.entry_type::text, '') AS type,
+                  COALESCE(SUM(ie.amount),0) AS amount,
+                  COUNT(*) AS count
+           FROM income_entries ie
+           {where_sql}
+             AND ie.status='approved'
+           GROUP BY COALESCE(ie.entry_type::text, '')
+           ORDER BY amount DESC""",
+        params,
+    )
+
+
+def income_totals_by_model(where_sql: str, params: tuple):
+    return pg_fetch(
+        f"""SELECT ie.model_id,
+                  COALESCE(m.name, '—') AS model_name,
+                  COALESCE(SUM(ie.amount),0) AS amount,
+                  COUNT(*) AS count
+           FROM income_entries ie
+           JOIN models m ON m.id = ie.model_id
+           {where_sql}
+             AND ie.status='approved'
+           GROUP BY ie.model_id, m.name
+           ORDER BY amount DESC""",
+        params,
+    )
+
+
+def income_kpi_counts_by_subtype(where_sql: str, params: tuple):
+    return pg_fetch(
+        f"""SELECT COALESCE(ie.entry_subtype, '') AS subtype,
+                  COUNT(*) AS count
+           FROM income_entries ie
+           {where_sql}
+             AND ie.status='approved'
+             AND ie.entry_type='kpi'
+           GROUP BY COALESCE(ie.entry_subtype, '')
+           ORDER BY count DESC, subtype ASC""",
+        params,
+    )
+
+
 def expense_totals(where_sql: str, params: tuple):
     return pg_one(
         f"""SELECT COALESCE(SUM(amount),0) AS total_amount,

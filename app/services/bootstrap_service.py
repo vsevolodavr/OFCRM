@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 
 from app.repositories import notifications_repo
 from app.services.model_service import get_models_payload
-from app.services.operator_service import get_operators_payload
+from app.services.operator_service import get_scoped_operators_payload
 from app.services.goal_service import get_agency_goal_payload, get_team_goal_progress_payload
 from app.services.runtime_support_service import to_str
 from app.services.team_service import teams_overview_payload
@@ -28,7 +28,7 @@ def bootstrap_payload(scope):
     if team_status != 200:
         return team_payload, team_status
 
-    operators_payload, operators_status = get_operators_payload()
+    operators_payload, operators_status = get_scoped_operators_payload(scope)
     models_payload, models_status = get_models_payload()
     can_edit = bool(getattr(scope, "is_owner", False))
     agency_payload, agency_status = get_agency_goal_payload(can_edit=can_edit)

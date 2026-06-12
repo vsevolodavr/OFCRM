@@ -9,6 +9,7 @@ from app.repositories.operators_repo import (
     deactivate_operator_by_id,
     disable_operator_app_user,
     find_active_operator_by_user_id,
+    get_active_operator_with_user,
     get_active_operators_with_user,
     get_app_user_by_telegram_id,
     get_operator_by_user_id,
@@ -23,6 +24,16 @@ from app.repositories.operators_repo import (
 def get_operators_payload():
     ops = get_active_operators_with_user()
     return {"ok": True, "operators": ops}, 200
+
+
+def get_scoped_operators_payload(scope):
+    if bool(getattr(scope, "is_admin", False)):
+        return get_operators_payload()
+    operator_id = str(getattr(scope, "operator_id", None) or "").strip()
+    if not operator_id:
+        return {"ok": True, "operators": []}, 200
+    row = get_active_operator_with_user(operator_id)
+    return {"ok": True, "operators": [row] if row else []}, 200
 
 
 def get_deactivated_operators_payload(payroll_snapshot_fn=None):
