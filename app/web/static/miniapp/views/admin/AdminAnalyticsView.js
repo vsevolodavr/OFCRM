@@ -729,8 +729,9 @@ function renderAnalyticsFinance(){
       return acc;
     }, new Map()).entries()).sort((a,b)=>b[1]-a[1]);
 
+  const teamGoalAmount = Number((typeof getTeamProgressFromVm === "function" ? getTeamProgressFromVm() : null)?.teamGoal || TEAM_GOAL || 0);
   const forecastText = (() => {
-    if(monthTotal >= TEAM_GOAL) return ``;
+    if(monthTotal >= teamGoalAmount) return ``;
     if(!f.daysToGoal) return `<span style="color:var(--orange);margin-left:6px">· недостаточно данных для прогноза</span>`;
     if(f.daysToGoal <= f.left) return `<span style="color:var(--green);margin-left:6px">· при текущем темпе до цели ~${f.daysToGoal} дн.</span>`;
     return `<span style="color:var(--red);margin-left:6px">· отставание: нужно ~${f.daysToGoal} дн., осталось ${f.left} дн.</span>`;

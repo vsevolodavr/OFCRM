@@ -1510,7 +1510,8 @@ function _buildDailyTotalsForMonth(entries, monthDate){
 function _financeForecast(totalCurrentMonth, daysPassed, daysInMon){
   const avg = daysPassed > 0 ? (totalCurrentMonth / daysPassed) : 0;
   const projected = Math.round(avg * daysInMon);
-  const remainToGoal = Math.max(0, TEAM_GOAL - totalCurrentMonth);
+  const goalAmount = Number((typeof getTeamProgressFromVm === "function" ? getTeamProgressFromVm() : null)?.teamGoal || TEAM_GOAL || 0);
+  const remainToGoal = Math.max(0, goalAmount - totalCurrentMonth);
   const daysToGoal = avg > 0 ? Math.ceil(remainToGoal / avg) : null;
   const left = Math.max(0, daysInMon - daysPassed);
   return { avg, projected, remainToGoal, daysToGoal, left };
