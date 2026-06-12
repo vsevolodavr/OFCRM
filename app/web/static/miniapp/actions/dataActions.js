@@ -984,15 +984,6 @@ function analyticsScreenReady(payload){
   const vm = payload || {};
   if(!vm.ok || !vm.totals) return false;
   if(!analyticsVmMatchesPeriod(vm, S.analyticsPeriod || "month")) return false;
-  if(S.isAdmin){
-    const finance = vm.finance;
-    if(!finance || finance.net_profit == null || finance.payroll_total == null) return false;
-    if(
-      vm.meta
-      && Object.prototype.hasOwnProperty.call(vm.meta, "finance_ready")
-      && vm.meta.finance_ready !== true
-    ) return false;
-  }
   return true;
 }
 window.analyticsScreenReady = analyticsScreenReady;
@@ -1000,6 +991,7 @@ window.analyticsScreenReady = analyticsScreenReady;
 function salaryScreenReady(payload){
   const vm = payload || {};
   if(!vm.ok) return false;
+  if(Array.isArray(vm.operators) || Array.isArray(vm.models)) return true;
   if(vm.meta && vm.meta.payroll_ready === true) return true;
   if(vm.payroll) return true;
   return false;
