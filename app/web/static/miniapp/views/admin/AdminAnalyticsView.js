@@ -116,10 +116,24 @@ function getAnalyticsDetailEntriesForMonth(monthDate){
       delete S.analyticsDetailLoadingByMonth[range.key];
       if(S.page === "analytics" && S.analyticsDetailOpen){
         const current = _analyticsMonthRange(new Date(NOW.getFullYear(), NOW.getMonth() + Math.min(0, S.analyticsDetailMonthOffset || 0), 1)).key;
-        if(current === range.key) renderAnalytics();
+        if(current === range.key) renderAnalyticsFinanceCalendarOnly();
       }
     });
   return null;
+}
+
+function renderAnalyticsFinanceCalendarOnly(){
+  const el = document.getElementById("analytics-finance-detail-calendar");
+  if(el){
+    el.innerHTML = renderAnalyticsFinanceCalendar();
+    return;
+  }
+  if(S.page === "analytics") renderAnalytics();
+}
+
+function shiftAnalyticsDetailMonth(delta){
+  S.analyticsDetailMonthOffset = Math.min(0, (S.analyticsDetailMonthOffset || 0) + Number(delta || 0));
+  renderAnalyticsFinanceCalendarOnly();
 }
 
 async function reloadAnalyticsScreen(force){
@@ -189,7 +203,7 @@ function _paintAnalyticsPage(el){
     <div style="font-size:12px;color:var(--hint);font-weight:800">${periodLabel}</div>
     ${t==="finance"?`<button onclick="S.analyticsDetailOpen=!S.analyticsDetailOpen; renderAnalytics();" style="background:rgba(37,99,235,.14);border:1px solid rgba(37,99,235,.24);color:var(--blue);font-size:11px;font-weight:800;padding:7px 10px;border-radius:10px;cursor:pointer">${S.analyticsDetailOpen?"Скрыть детализацию":"Быстрая детализация"}</button>`:""}
   </div>
-  ${t==="finance" && S.analyticsDetailOpen ? `<div class="card">${renderAnalyticsFinanceCalendar()}</div>` : ""}`;
+  ${t==="finance" && S.analyticsDetailOpen ? `<div class="card"><div id="analytics-finance-detail-calendar">${renderAnalyticsFinanceCalendar()}</div></div>` : ""}`;
 
   const tabs=`<div class="tabs" style="margin-bottom:14px">
     <button class="tab ${t==="finance"?"active":""}" onclick="setAnalyticsTab('finance')">💰 Финансы</button>
@@ -822,7 +836,7 @@ function renderAnalyticsFinanceCalendar(){
   const wk=["Пн","Вт","Ср","Чт","Пт","Сб","Вс"];
   const entries = getAnalyticsDetailEntriesForMonth(monthDate);
   if(entries === null){
-    return `<div style="margin-top:10px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button onclick="S.analyticsDetailMonthOffset=Math.min(0,(S.analyticsDetailMonthOffset||0)-1);renderAnalytics();" style="background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:#fff;border-radius:9px;padding:7px 11px;cursor:pointer">←</button><div style="flex:1;text-align:center;font-size:12px;font-weight:700;color:var(--blue);text-transform:capitalize">${monthDate.toLocaleString("ru-RU",{month:"long",year:"numeric"})}</div><button onclick="if((S.analyticsDetailMonthOffset||0)<0){S.analyticsDetailMonthOffset=(S.analyticsDetailMonthOffset||0)+1;renderAnalytics();}" ${(S.analyticsDetailMonthOffset||0)>=0?"disabled":""} style="background:${(S.analyticsDetailMonthOffset||0)>=0?"rgba(255,255,255,.04)":"rgba(255,255,255,.08)"};border:1px solid rgba(255,255,255,.14);color:${(S.analyticsDetailMonthOffset||0)>=0?"var(--hint)":"#fff"};border-radius:9px;padding:7px 11px;cursor:${(S.analyticsDetailMonthOffset||0)>=0?"default":"pointer"}">→</button></div><div style="padding:18px 0;text-align:center;color:var(--hint);font-size:12px"><div class="spin" style="width:18px;height:18px;border-width:2px;margin:0 auto 8px"></div>Загрузка детализации месяца...</div></div>`;
+    return `<div style="margin-top:10px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button onclick="shiftAnalyticsDetailMonth(-1)" style="background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:#fff;border-radius:9px;padding:7px 11px;cursor:pointer">←</button><div style="flex:1;text-align:center;font-size:12px;font-weight:700;color:var(--blue);text-transform:capitalize">${monthDate.toLocaleString("ru-RU",{month:"long",year:"numeric"})}</div><button onclick="if((S.analyticsDetailMonthOffset||0)<0){shiftAnalyticsDetailMonth(1)}" ${(S.analyticsDetailMonthOffset||0)>=0?"disabled":""} style="background:${(S.analyticsDetailMonthOffset||0)>=0?"rgba(255,255,255,.04)":"rgba(255,255,255,.08)"};border:1px solid rgba(255,255,255,.14);color:${(S.analyticsDetailMonthOffset||0)>=0?"var(--hint)":"#fff"};border-radius:9px;padding:7px 11px;cursor:${(S.analyticsDetailMonthOffset||0)>=0?"default":"pointer"}">→</button></div><div style="padding:18px 0;text-align:center;color:var(--hint);font-size:12px"><div class="spin" style="width:18px;height:18px;border-width:2px;margin:0 auto 8px"></div>Загрузка детализации месяца...</div></div>`;
   }
   const dailyTotals = _buildDailyTotalsForMonth(entries, monthDate);
   const maxVal=Math.max(...dailyTotals,1);
@@ -836,7 +850,7 @@ function renderAnalyticsFinanceCalendar(){
     const click = (!isFuture && val>0) ? `showDayStatsSheet(${d}, ${y}, ${m})` : "void 0";
     cells += `<div onclick="${click}" style="aspect-ratio:1;border-radius:8px;background:${bg};border:1px solid rgba(255,255,255,.06);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;cursor:${(!isFuture && val>0)?"pointer":"default"}"><span style="font-size:9px;color:${isFuture?"rgba(255,255,255,.2)":"rgba(255,255,255,.65)"}">${d}</span>${val>0?`<span style="font-size:8px;font-weight:700;color:#fff">$${val>=1000?(val/1000).toFixed(1)+"k":Math.round(val)}</span>`:""}</div>`;
   }
-  return `<div style="margin-top:10px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button onclick="S.analyticsDetailMonthOffset=Math.min(0,(S.analyticsDetailMonthOffset||0)-1);renderAnalytics();" style="background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:#fff;border-radius:9px;padding:7px 11px;cursor:pointer">←</button><div style="flex:1;text-align:center;font-size:12px;font-weight:700;color:var(--blue);text-transform:capitalize">${monthDate.toLocaleString("ru-RU",{month:"long",year:"numeric"})}</div><button onclick="if((S.analyticsDetailMonthOffset||0)<0){S.analyticsDetailMonthOffset=(S.analyticsDetailMonthOffset||0)+1;renderAnalytics();}" ${(S.analyticsDetailMonthOffset||0)>=0?"disabled":""} style="background:${(S.analyticsDetailMonthOffset||0)>=0?"rgba(255,255,255,.04)":"rgba(255,255,255,.08)"};border:1px solid rgba(255,255,255,.14);color:${(S.analyticsDetailMonthOffset||0)>=0?"var(--hint)":"#fff"};border-radius:9px;padding:7px 11px;cursor:${(S.analyticsDetailMonthOffset||0)>=0?"default":"pointer"}">→</button></div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-bottom:4px">${wk.map(w=>`<div style="text-align:center;font-size:9px;color:var(--hint);font-weight:600;padding:4px 0">${w}</div>`).join("")}</div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px">${cells}</div></div>`;
+  return `<div style="margin-top:10px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button onclick="shiftAnalyticsDetailMonth(-1)" style="background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:#fff;border-radius:9px;padding:7px 11px;cursor:pointer">←</button><div style="flex:1;text-align:center;font-size:12px;font-weight:700;color:var(--blue);text-transform:capitalize">${monthDate.toLocaleString("ru-RU",{month:"long",year:"numeric"})}</div><button onclick="if((S.analyticsDetailMonthOffset||0)<0){shiftAnalyticsDetailMonth(1)}" ${(S.analyticsDetailMonthOffset||0)>=0?"disabled":""} style="background:${(S.analyticsDetailMonthOffset||0)>=0?"rgba(255,255,255,.04)":"rgba(255,255,255,.08)"};border:1px solid rgba(255,255,255,.14);color:${(S.analyticsDetailMonthOffset||0)>=0?"var(--hint)":"#fff"};border-radius:9px;padding:7px 11px;cursor:${(S.analyticsDetailMonthOffset||0)>=0?"default":"pointer"}">→</button></div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-bottom:4px">${wk.map(w=>`<div style="text-align:center;font-size:9px;color:var(--hint);font-weight:600;padding:4px 0">${w}</div>`).join("")}</div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px">${cells}</div></div>`;
 }
 function buildCalendar(dailyTotals, days, bestIdx, worstIdx){
   const year=NOW.getFullYear(), month=NOW.getMonth();
