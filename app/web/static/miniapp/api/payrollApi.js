@@ -10,10 +10,6 @@
     return global.MiniAppApi.request(`/api/miniapp/payroll/me?_ts=${Date.now()}`, { cache: "no-store" });
   }
 
-  function summary() {
-    return global.MiniAppApi.request(`/api/miniapp/payroll/summary?_ts=${Date.now()}`, { cache: "no-store" });
-  }
-
   function listModels() {
     return global.MiniAppApi.request(`/api/miniapp/payroll/models?_ts=${Date.now()}`, { cache: "no-store" });
   }
@@ -123,7 +119,6 @@
   global.PayrollApi = {
     listOperators: listOperators,
     me: me,
-    summary: summary,
     listModels: listModels,
     operatorHistory: operatorHistory,
     operatorPay: operatorPay,

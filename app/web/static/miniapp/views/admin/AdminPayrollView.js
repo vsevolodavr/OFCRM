@@ -1,12 +1,6 @@
 // ═══════════════════════════════════════════════════════════════
 // SALARY PAGE
 // ═══════════════════════════════════════════════════════════════
-function getSalaryScreenVm(){
-  const entry = window.MiniAppStore?.getScreenData?.("salary");
-  if(entry && entry.status === "ready" && entry.vm && entry.vm.ok) return entry.vm;
-  return null;
-}
-
 function getPayrollArrays(){
   const vm = getSalaryScreenVm();
   return {
@@ -32,18 +26,13 @@ function renderSalary(){
   const ready = vm && (typeof salaryScreenReady === "function" ? salaryScreenReady(vm) : !!vm.ok);
   if(!ready){
     el.innerHTML = `<div class="card" style="margin:12px"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка зарплат...</div></div>`;
-    if(typeof loadScreenData === "function"){
-      const force = !!(vm && !salaryScreenReady(vm));
-      loadScreenData("salary", { force })
+    const loadSalary = typeof ensureScreenLoaded === "function"
+      ? ()=>ensureScreenLoaded("salary", { tries: 6, delayMs: 1500, force: !!(vm && !salaryScreenReady(vm)) })
+      : (typeof loadScreenData === "function" ? ()=>loadScreenData("salary", { force: true }) : null);
+    if(loadSalary){
+      loadSalary()
         .then(()=>renderSalary())
-        .catch(()=>{
-          if(S.page !== "salary" || typeof loadScreenData !== "function") return;
-          setTimeout(()=>{
-            loadScreenData("salary", { force: true })
-              .then(()=>renderSalary())
-              .catch(()=>{ if(S.page === "salary") setTimeout(()=>renderSalary(), 2000); });
-          }, 1200);
-        });
+        .catch(()=>{ if(S.page === "salary") setTimeout(()=>renderSalary(), 2000); });
     }
     return;
   }
@@ -629,7 +618,7 @@ async function executeBulkMaterializeEarlyBatch(){
     S.bulkEarlyPickMode=false;
     S.bulkEarlyPickSelected={};
     toast(`Зафиксировано: ${(d.payouts||[]).length}`);
-    await loadPayroll();
+    await refreshSalaryScreen({ force: true });
     await loadBulkPayrollData();
     const periodKey=d.period_key||S.bulkPayrollData?.current_period?.period_key||"";
     if(periodKey){ S.bulkPayrollExpandedKey=periodKey; renderBulkPayrollSheet(); }
@@ -651,7 +640,7 @@ async function cancelEarlyBatch(batchId){
     toast("Группа отменена");
     S.bulkPayrollSelected={};
     S.bulkPayrollExpandedKey="";
-    await loadPayroll();
+    await refreshSalaryScreen({ force: true });
     await loadBulkPayrollData();
     renderBulkPayrollSheet();
   }catch(_e){
@@ -700,14 +689,14 @@ async function executeBulkPaySelected(){
       toast(err==="already_paid"?"Часть выплат уже оплачена":err==="payout_ids_required"?"Не выбраны выплаты":`Выплата не выполнена${err?`: ${err}`:""}`);
       if(d.paid_count>0){
         S.bulkPayrollSelected={};
-        await loadPayroll();
+        await refreshSalaryScreen({ force: true });
         await refreshBulkPayrollAfterChange();
         renderSalary();
       }
       return;
     }
     S.bulkPayrollSelected={};
-    await loadPayroll();
+    await refreshSalaryScreen({ force: true });
     toast(`Выплачено: ${d.paid_count||0}`);
     await refreshBulkPayrollAfterChange();
     renderSalary();
@@ -864,7 +853,7 @@ async function savePayoutBonus(tg, payoutId, baseAmount=0){
     toast("Бонус назначен ✓");
     if(S.bulkPayrollBonusReturn){
       S.bulkPayrollBonusReturn=false;
-      await loadPayroll();
+      await refreshSalaryScreen({ force: true });
       await refreshBulkPayrollAfterChange();
       renderSalary();
       return;
@@ -884,8 +873,7 @@ async function confirmPay(tg, payoutId=""){
       toast("Ошибка: "+(d.error==="nothing_to_pay"?"нечего выплачивать":(d.error||"выплата не сохранена")));
       return;
     }
-    if(typeof loadScreenData === "function") await loadScreenData("salary", { force: true });
-    else await loadOperatorPayroll();
+    await refreshSalaryScreen({ force: true });
     closeSheet();
     pushNotif(`Выплата ${operatorNameOnly(op)} подтверждена ✓`, "success", "💸");
     if(S.bulkPayrollSheetOpen) await refreshBulkPayrollAfterChange();
@@ -963,8 +951,7 @@ async function confirmModelPay(modelId, payoutId=""){
       toast("Ошибка: "+(d.error==="nothing_to_pay"?"нечего выплачивать":(d.error||"выплата не сохранена")));
       return;
     }
-    if(typeof loadScreenData === "function") await loadScreenData("salary", { force: true });
-    else await loadModelPayroll();
+    await refreshSalaryScreen({ force: true });
     closeSheet();
     pushNotif("Выплата модели подтверждена ✓", "success", "💸");
     if(S.bulkPayrollSheetOpen) await refreshBulkPayrollAfterChange();
@@ -1029,7 +1016,7 @@ async function saveOperatorModelPct(operatorId, modelId){
     const r=await PayrollApi.updateOperatorModel(operatorId, modelId, {payout_percent:pct/100});
     const d=await r.json().catch(()=>({}));
     if(!r.ok || !d.ok){ toast("Процент не сохранён"); return; }
-    await loadOperatorPayroll();
+    await refreshSalaryScreen({ force: true });
     toast(`Процент сохранён: ${pct}%`);
     renderSalary();
   }catch(_e){
@@ -1058,7 +1045,7 @@ async function saveOperatorModelPcts(operatorId){
         return;
       }
     }
-    await loadOperatorPayroll();
+    await refreshSalaryScreen({ force: true });
     closeSheet();
     toast("Проценты по моделям сохранены");
     renderSalary();
@@ -1073,7 +1060,7 @@ async function saveModelPct(modelId, pct){
     const r=await PayrollApi.updateModel(modelId, { payout_percent:pct/100 });
     const d=await r.json().catch(()=>({}));
     if(!r.ok || !d.ok){ toast("Ошибка: процент не сохранён"); return; }
-    await loadModelPayroll();
+    await refreshSalaryScreen({ force: true });
     closeSheet();
     toast(`Процент модели: ${pct}% ✓`);
     renderSalary();

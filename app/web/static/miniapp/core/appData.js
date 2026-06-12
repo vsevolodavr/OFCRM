@@ -178,6 +178,7 @@ function getIncomeModelsForSelect(){
 }
 
 function recalcTeamStats() {
+  if(window.MiniAppStore?.getScreenVm?.("stats")?.team_progress) return;
   const p = getTeamGoalPeriodInfo();
   const goalEntries = getApprovedEntriesByRange(p.from, p.to);
   if(!TEAM_DAILY.length){

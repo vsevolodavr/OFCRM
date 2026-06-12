@@ -115,8 +115,9 @@ class ArchitectureInvariantTests(unittest.TestCase):
         analytics = (ROOT / "app" / "web" / "static" / "miniapp" / "views" / "admin" / "AdminAnalyticsView.js").read_text(encoding="utf-8")
         actions = (ROOT / "app" / "web" / "static" / "miniapp" / "actions" / "dataActions.js").read_text(encoding="utf-8")
         runtime = (ROOT / "app" / "web" / "static" / "miniapp" / "components" / "NotificationsRuntime.js").read_text(encoding="utf-8")
-        for needle in ["refreshAnalyticsPageSoft", "analyticsVmMatchesPeriod", "getAnalyticsPayrollTotal"]:
+        for needle in ["refreshAnalyticsPageSoft", "analyticsVmMatchesPeriod"]:
             self.assertIn(needle, analytics if needle != "analyticsVmMatchesPeriod" else actions)
+        self.assertNotIn("getAnalyticsPayrollTotal", analytics)
         self.assertIn("refreshAnalyticsPageSoft", runtime)
         self.assertIn("vm.finance", analytics)
         self.assertNotIn('"screen:analytics"', runtime)
@@ -127,7 +128,8 @@ class ArchitectureInvariantTests(unittest.TestCase):
             self.assertIn(needle, screen_routes)
         actions = (ROOT / "app" / "web" / "static" / "miniapp" / "actions" / "dataActions.js").read_text(encoding="utf-8")
         self.assertIn("function salaryScreenReady", actions)
-        self.assertIn("salary_not_ready", actions)
+        self.assertIn("_screenPayloadRenderable", actions)
+        self.assertIn("ensureScreenLoaded", actions)
         router = (ROOT / "app" / "web" / "static" / "miniapp" / "router.js").read_text(encoding="utf-8")
         for needle in [
             'if (page === "salary") return screenReady("salary");',
@@ -187,6 +189,43 @@ class ArchitectureInvariantTests(unittest.TestCase):
     def test_payroll_view_does_not_fallback_to_legacy_arrays(self):
         payroll = (ROOT / "app" / "web" / "static" / "miniapp" / "views" / "admin" / "AdminPayrollView.js").read_text(encoding="utf-8")
         self.assertNotIn("OPERATOR_PAYROLL || []", payroll)
+
+    def test_frontend_has_no_legacy_summary_loaders(self):
+        miniapp = ROOT / "app" / "web" / "static" / "miniapp"
+        forbidden = [
+            "loadProfileSummaryDomain",
+            "loadIncomeSummaryDomain",
+            "loadAnalyticsSummaryDomain",
+            "loadPayrollSummaryDomain",
+            "loadPayrollDomain",
+            "loadOperatorPayroll",
+            "loadModelPayroll",
+            "loadMyPayroll",
+            "async function loadPayroll",
+            "clearLegacyScreenMirrors",
+            "IncomeApi.summary",
+            "PayrollApi.summary",
+            "analyticsSummary",
+            'queryReady("incomeSummary")',
+            'queryReady("payrollSummary")',
+            'queryReady("analyticsSummary")',
+            'queryReady("profileSummary")',
+            "payrollSummary:",
+            "incomeSummary:",
+            "analyticsSummary:",
+            "profileSummary:",
+            "S.analyticsScreen",
+            "S.incomeSummary",
+            "getAnalyticsPayrollTotal",
+        ]
+        offenders = []
+        for js_file in miniapp.rglob("*.js"):
+            text = js_file.read_text(encoding="utf-8")
+            rel = js_file.relative_to(ROOT).as_posix()
+            for needle in forbidden:
+                if needle in text:
+                    offenders.append(f"{rel}: {needle}")
+        self.assertEqual(offenders, [], f"Legacy summary loaders remain: {offenders}")
 
 
 if __name__ == "__main__":

@@ -519,10 +519,13 @@ function renderIncomeForm(el){
   const incomeVm = typeof getIncomeScreenVm === "function" ? getIncomeScreenVm() : null;
   if(!incomeVm){
     el.innerHTML = `<div class="card" style="margin:12px"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка доходов...</div></div>`;
-    if(typeof loadScreenData === "function"){
-      loadScreenData("income", { force: false })
+    const loadIncomeScreen = typeof ensureScreenLoaded === "function"
+      ? ()=>ensureScreenLoaded("income", { tries: 4, delayMs: 1200 })
+      : (typeof loadScreenData === "function" ? ()=>loadScreenData("income", { force: true }) : null);
+    if(loadIncomeScreen){
+      loadIncomeScreen()
         .then(()=>renderIncome())
-        .catch(()=>null);
+        .catch(()=>setTimeout(()=>{ if(S.page==="income") renderIncome(); }, 2000));
     }
     return;
   }
@@ -621,7 +624,7 @@ function renderIncomeForm(el){
         </div>
       </div>`;
     }).join(""):""}
-    <div style="font-size:11px;color:var(--hint);text-align:center;padding:6px 0 0">Подтверждено сегодня: <b style="color:var(--green)">${fmtA(Number(incomeVm.totals?.today?.approved_amount || S.incomeSummary?.today?.approved_amount || 0))}</b></div>
+    <div style="font-size:11px;color:var(--hint);text-align:center;padding:6px 0 0">Подтверждено сегодня: <b style="color:var(--green)">${fmtA(Number(incomeVm.totals?.today?.approved_amount || 0))}</b></div>
   </div>`;
 
   const wizardFoot = S.incMod

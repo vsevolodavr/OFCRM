@@ -105,13 +105,6 @@ async function initApp(){
   S.analyticsOpId = S.analyticsOpId || OPS[0]?.tg || 1;
   if(window.MiniAppPerf) MiniAppPerf.mark("hydrate:start");
   hydrateNonCriticalDomains();
-  if(S.isAdmin && typeof canManagePayroll === "function" && canManagePayroll()){
-    setTimeout(()=>{
-      if(typeof loadScreenData === "function"){
-        loadScreenData("salary").catch(()=>null);
-      }
-    }, 1500);
-  }
   setTimeout(()=>{ if(typeof startLivePolling === "function") startLivePolling(); }, 3000);
 }
 

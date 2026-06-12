@@ -74,6 +74,9 @@
       return false;
     }
     if (page === "analytics") {
+      if (typeof global.analyticsScreenReady === "function") {
+        return global.analyticsScreenReady(entry.vm);
+      }
       if (typeof global.analyticsVmMatchesPeriod === "function") {
         return global.analyticsVmMatchesPeriod(entry.vm, global.S?.analyticsPeriod || "month");
       }
@@ -92,7 +95,7 @@
     const page = String(route || current);
     if (SCREEN_ROUTES.has(page) && screenReady(page)) return true;
     if (page === "dashboard") return true;
-    if (page === "stats") return screenReady("stats") || !!global.S?.teamDashboardLoaded;
+    if (page === "stats") return screenReady("stats");
     if (page === "income") return screenReady("income");
     if (page === "salary") return screenReady("salary");
     if (page === "analytics") return screenReady("analytics");
@@ -153,8 +156,15 @@
     if (!SCREEN_ROUTES.has(page) || screenReady(page) || tries >= 4) return;
     setTimeout(() => {
       if (!isCurrent(page, version) || screenReady(page)) return;
-      global.MiniAppQueryClient?.invalidate?.("screen:" + page);
-      Promise.resolve(global.loadScreenData?.(page, { force: true }))
+      if (typeof global._screenQueryKey === "function") {
+        global.MiniAppQueryClient?.invalidate?.(global._screenQueryKey(page));
+      } else {
+        global.MiniAppQueryClient?.invalidate?.("screen:" + page);
+      }
+      const reload = typeof global.ensureScreenLoaded === "function"
+        ? global.ensureScreenLoaded(page, { tries: 1, force: true })
+        : global.loadScreenData?.(page, { force: true });
+      Promise.resolve(reload)
         .then(() => finishRouteRender(page, version))
         .catch(() => {
           if (!isCurrent(page, version)) return;
@@ -181,7 +191,11 @@
 
     if (SCREEN_ROUTES.has(page)) {
       const screenForce = !!options.force || !screenReady(page);
-      jobs.push(global.loadScreenData?.(page, { force: screenForce }));
+      if (typeof global.ensureScreenLoaded === "function") {
+        jobs.push(global.ensureScreenLoaded(page, { tries: 2, force: screenForce, delayMs: 800 }));
+      } else {
+        jobs.push(global.loadScreenData?.(page, { force: screenForce }));
+      }
     }
     if (page === "income") {
       jobs.push(global.loadPaymentRequisites?.(global.S?.isAdmin));

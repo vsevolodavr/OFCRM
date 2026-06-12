@@ -45,9 +45,29 @@ function refreshIncomeDependentViews(){
     else if(typeof renderAnalytics==="function") renderAnalytics();
     return;
   }
-  else if(S.page==="salary" && canManagePayroll() && typeof renderSalary==="function") renderSalary();
-  else if(S.page==="profile" && typeof renderProfile==="function") renderProfile();
-  else if(S.page==="project" && typeof renderProject==="function") renderProject();
+  else if(S.page==="salary" && canManagePayroll()){
+    if(typeof loadScreenData === "function"){
+      loadScreenData("salary", { force: true })
+        .then(()=>{
+          if(window.MiniAppPageController?.screenReady?.("salary") && typeof renderSalary === "function") renderSalary();
+        })
+        .catch(()=>null);
+    }
+  }
+  else if(S.page==="profile"){
+    if(typeof loadScreenData === "function"){
+      loadScreenData("profile", { force: true })
+        .then(()=>{ if(typeof renderProfile === "function") renderProfile(); })
+        .catch(()=>null);
+    }else if(typeof renderProfile==="function") renderProfile();
+  }
+  else if(S.page==="project"){
+    if(typeof loadScreenData === "function"){
+      loadScreenData("project", { force: true })
+        .then(()=>{ if(typeof renderProject === "function") renderProject(); })
+        .catch(()=>null);
+    }else if(typeof renderProject==="function") renderProject();
+  }
   else if(S.page==="income"){
     if(typeof loadScreenData === "function"){
       loadScreenData("income", { force: true })
@@ -140,7 +160,7 @@ async function refreshAfterIncomeDelete(){
     Promise.resolve(loadIncomeHistoryDomain?.(true)).catch(()=>null),
     Promise.resolve(loadPeopleDomain?.(true)).catch(()=>null),
     Promise.resolve(loadNotificationsDomain?.(true)).catch(()=>null),
-    Promise.resolve(canManagePayroll?.() ? loadPayrollDomain?.(true) : loadMyPayroll?.()).catch(()=>null),
+    Promise.resolve(refreshSalaryScreen?.({ force: true })).catch(()=>null),
     Promise.resolve(loadTeamDashboard?.(true)).catch(()=>null),
   ]);
   refreshIncomeDependentViews();

@@ -61,15 +61,6 @@ function getPeriodDays(){
   return Array.from({length:DAY_OF_MONTH},(_,i)=>i);
 }
 
-function getAnalyticsScreenVm(){
-  const entry = window.MiniAppStore?.getScreenData?.("analytics");
-  const vm = (entry && entry.status === "ready" && entry.vm && entry.vm.ok)
-    ? entry.vm
-    : (S.analyticsScreen && S.analyticsScreen.ok ? S.analyticsScreen : null);
-  if(!vm || !analyticsVmMatchesPeriod(vm, S.analyticsPeriod || "month")) return null;
-  return vm;
-}
-
 function analyticsNeedsIncomeEntries(){
   const tab = S.analyticsTab || "finance";
   return tab === "operators" || tab === "models" || !!S.analyticsDetailOpen;
@@ -92,7 +83,11 @@ async function refreshAnalyticsPageSoft(){
   if(S.page !== "analytics") return;
   if(__analyticsSoftRefreshPromise) return __analyticsSoftRefreshPromise;
   __analyticsSoftRefreshPromise = reloadAnalyticsScreen(true)
-    .then(()=>{ renderAnalytics(); })
+    .then(()=>{
+      const ready = window.MiniAppPageController?.screenReady?.("analytics")
+        || (typeof analyticsScreenReady === "function" && analyticsScreenReady(getAnalyticsScreenVm()));
+      if(ready) renderAnalytics();
+    })
     .catch(()=>null)
     .finally(()=>{ __analyticsSoftRefreshPromise = null; });
   return __analyticsSoftRefreshPromise;
@@ -109,9 +104,17 @@ function _renderAnalyticsNow(token){
   const el=document.getElementById("page-analytics");
   if(!el) return;
   const vm = getAnalyticsScreenVm();
-  if(!vm && typeof loadScreenData === "function"){
+  const analyticsReady = vm && (typeof analyticsScreenReady === "function" ? analyticsScreenReady(vm) : !!vm.totals);
+  if(!analyticsReady){
     el.innerHTML = `<div class="card" style="margin:12px"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка аналитики...</div></div>`;
-    reloadAnalyticsScreen(false).then(()=>renderAnalytics()).catch(()=>null);
+    const loadAnalytics = typeof ensureScreenLoaded === "function"
+      ? ()=>ensureScreenLoaded("analytics", { tries: 6, delayMs: 1500, force: true })
+      : (typeof reloadAnalyticsScreen === "function" ? ()=>reloadAnalyticsScreen(true) : null);
+    if(loadAnalytics){
+      loadAnalytics()
+        .then(()=>renderAnalytics())
+        .catch(()=>{ if(S.page==="analytics") setTimeout(()=>renderAnalytics(), 2000); });
+    }
     return;
   }
   void ensureAnalyticsIncomeEntries().then(()=>{
@@ -137,7 +140,7 @@ function _paintAnalyticsPage(el){
     <div style="font-size:12px;color:var(--hint);font-weight:800">${periodLabel}</div>
     ${t==="finance"?`<button onclick="S.analyticsDetailOpen=!S.analyticsDetailOpen; renderAnalytics();" style="background:rgba(37,99,235,.14);border:1px solid rgba(37,99,235,.24);color:var(--blue);font-size:11px;font-weight:800;padding:7px 10px;border-radius:10px;cursor:pointer">${S.analyticsDetailOpen?"Скрыть детализацию":"Быстрая детализация"}</button>`:""}
   </div>
-  ${t==="finance" && S.analyticsDetailOpen ? `<div class="card">${renderAnalyticsFinanceCalendar(getApprovedEntries())}</div>` : ""}`;
+  ${t==="finance" && S.analyticsDetailOpen ? `<div class="card">${renderAnalyticsFinanceCalendar()}</div>` : ""}`;
 
   const tabs=`<div class="tabs" style="margin-bottom:14px">
     <button class="tab ${t==="finance"?"active":""}" onclick="setAnalyticsTab('finance')">💰 Финансы</button>
@@ -629,21 +632,9 @@ async function showExpensesListSheet(offset=null){
   openJournalSubpage(`expenses-list-${S.expensesMonthOffset}`, () => `<div class="journal-shell">${html}</div>`);
 }
 
-function getAnalyticsPayrollTotal(){
-  const vm = getAnalyticsScreenVm();
-  if(vm?.finance && vm.finance.payroll_total != null){
-    return Number(vm.finance.payroll_total || 0);
-  }
-  const salaryVm = window.MiniAppStore?.getScreenVm?.("salary");
-  if(salaryVm?.totals){
-    return Number(salaryVm.totals.operators_current || 0) + Number(salaryVm.totals.models_current || 0);
-  }
-  return 0;
-}
-
 function renderAnalyticsFinance(){
   const vm = getAnalyticsScreenVm();
-  if(!vm || !vm.totals){
+  if(!vm || !vm.totals || (typeof analyticsScreenReady === "function" && !analyticsScreenReady(vm))){
     return `<div class="card" style="margin:12px"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка финансов...</div></div>`;
   }
   const approvedEntries = getApprovedEntries();
@@ -660,11 +651,11 @@ function renderAnalyticsFinance(){
   const worstDay = positiveRows.length ? positiveRows.reduce((a,b)=>b.value<a.value?b:a, positiveRows[0]) : null;
   const f = _financeForecast(monthTotal, NOW.getDate(), DAYS_IN_MONTH);
 
-  const finance = vm.finance || S.analyticsFinance || {};
-  const totalSalaries = Number(finance.payroll_total != null ? finance.payroll_total : getAnalyticsPayrollTotal());
+  const finance = vm.finance || {};
+  const totalSalaries = Number(finance.payroll_total || 0);
   const totalExpenses = Number(finance.expense_total || 0);
   const adExpenses = Number(finance.ad_expense_total || 0);
-  const netProfit = Number(finance.net_profit != null ? finance.net_profit : Math.round(totalRev - totalSalaries - totalExpenses));
+  const netProfit = Number(finance.net_profit || 0);
 
   const margin = Number(finance.margin_percent != null ? finance.margin_percent : (totalRev > 0 ? Math.round(netProfit / totalRev * 100) : 0));
   const expRatio = Number(finance.expense_ratio_percent != null ? finance.expense_ratio_percent : (totalRev > 0 ? Math.round(totalExpenses / totalRev * 100) : 0));
@@ -752,7 +743,7 @@ function renderAnalyticsFinance(){
     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px">
       <div class="card" style="margin-bottom:0"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.3px;margin-bottom:5px">💰 ПРИБЫЛЬ</div><div style="font-size:16px;font-weight:700;color:var(--green)">${fmtA(netProfit)}</div><div style="font-size:9px;color:var(--hint);margin-top:2px">${margin}% маржа</div></div>
       <div class="card" style="margin-bottom:0"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.3px;margin-bottom:5px">💸 ФОТ</div><div style="font-size:16px;font-weight:700;color:var(--red)">${fmtA(totalSalaries)}</div><div style="font-size:9px;color:var(--hint);margin-top:2px">${totalRev>0?Math.round(totalSalaries/totalRev*100):0}% выручки</div></div>
-      <div class="card" style="margin-bottom:0"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.3px;margin-bottom:5px">📤 РАСХОДЫ</div><div style="font-size:16px;font-weight:700;color:var(--red)">${fmtA(totalExpenses)}</div><div style="font-size:9px;color:var(--hint);margin-top:2px">${expRatio}% выручки · ${periodExpenses.length} шт.</div></div>
+      <div class="card" style="margin-bottom:0"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.3px;margin-bottom:5px">📤 РАСХОДЫ</div><div style="font-size:16px;font-weight:700;color:var(--red)">${fmtA(totalExpenses)}</div><div style="font-size:9px;color:var(--hint);margin-top:2px">${expRatio}% выручки</div></div>
     </div>
 
     <div class="card"><div class="ct">Выручка по дням</div><div style="position:relative;height:130px;width:100%;overflow:hidden"><canvas id="a-finance-chart"></canvas></div></div>
@@ -771,7 +762,7 @@ function renderAnalyticsFinance(){
     `;
 }
 
-function renderAnalyticsFinanceCalendar(entries){
+function renderAnalyticsFinanceCalendar(){
   const offset = Math.min(0, S.analyticsDetailMonthOffset || 0);
   S.analyticsDetailMonthOffset = offset;
   const monthDate = new Date(NOW.getFullYear(), NOW.getMonth() + offset, 1);
@@ -780,6 +771,9 @@ function renderAnalyticsFinanceCalendar(entries){
   const firstDow=(new Date(y,m,1).getDay()+6)%7;
   const daysInMon=new Date(y,m+1,0).getDate();
   const wk=["Пн","Вт","Ср","Чт","Пт","Сб","Вс"];
+  const entries = typeof getApprovedEntriesForMonth === "function"
+    ? getApprovedEntriesForMonth(monthDate)
+    : getApprovedEntries();
   const dailyTotals = _buildDailyTotalsForMonth(entries, monthDate);
   const maxVal=Math.max(...dailyTotals,1);
   let cells="";

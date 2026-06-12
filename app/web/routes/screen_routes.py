@@ -22,8 +22,6 @@ def _payroll_payload_ready(operator_payload: dict | None, model_payload: dict | 
     def _row_ready(row: dict) -> bool:
         if not row:
             return False
-        if row.get("period_label") or row.get("previous_period_label"):
-            return True
         for key in (
             "revenue_amount",
             "base_amount",
@@ -102,7 +100,14 @@ def register_screen_routes(bp):
         if status == 200 and isinstance(payload, dict):
             payload = dict(payload)
             meta = dict(payload.get("meta") or {})
-            meta["payroll_ready"] = True
+            ops = payload.get("operators") or []
+            mods = payload.get("models") or []
+            meta["payroll_ready"] = bool(
+                _payroll_payload_ready(operator_payload, model_payload)
+                or payload.get("payroll")
+                or ops
+                or mods
+            )
             meta["payroll_source"] = payroll_source
             payload["meta"] = meta
         resp, status_code = jsonify_safe(payload, status)
@@ -135,6 +140,16 @@ def register_screen_routes(bp):
             operator_payload=operator_payload,
             model_payload=model_payload,
         )
+        if status == 200 and isinstance(payload, dict) and bool(g.is_admin):
+            payload = dict(payload)
+            meta = dict(payload.get("meta") or {})
+            finance = (payload.get("finance") or {}) if isinstance(payload.get("finance"), dict) else {}
+            meta["finance_ready"] = bool(
+                _payroll_payload_ready(operator_payload, model_payload)
+                and finance.get("net_profit") is not None
+                and finance.get("payroll_total") is not None
+            )
+            payload["meta"] = meta
         resp, status_code = jsonify_safe(payload, status)
         return attach_server_timing(resp, phases), status_code
 

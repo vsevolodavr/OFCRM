@@ -1782,6 +1782,7 @@ async function refreshStatsPageSoft(){
   try{
     if(typeof loadScreenData === "function"){
       await loadScreenData("stats", { force: true }).catch(()=>null);
+      if(!window.MiniAppPageController?.screenReady?.("stats")) return;
     }else{
       const jobs = [typeof loadTeamsDomain === "function" ? loadTeamsDomain(true) : loadTeamDashboard(true)];
       if(typeof loadGoalsDomain === "function") jobs.push(loadGoalsDomain(true));
@@ -1832,7 +1833,10 @@ async function renderStats(){
   }
   if(!S.teamDashboardLoaded){
     renderTeamRoleLoading();
-    (typeof loadTeamsDomain === "function" ? loadTeamsDomain(true) : loadTeamDashboard(true))
+    const loadStats = typeof loadScreenData === "function"
+      ? ()=>loadScreenData("stats", { force: true })
+      : ()=>(typeof loadTeamsDomain === "function" ? loadTeamsDomain(true) : loadTeamDashboard(true));
+    loadStats()
       .then(()=>renderStats())
       .catch(()=>{
         if(S.isAdmin) renderAdminStats();
@@ -2259,98 +2263,6 @@ async function saveTeamGoal(keepSheet=false){
   }catch(e){
     toast("Ошибка соединения");
     return false;
-  }
-}
-
-async function loadOperatorPayroll(){
-  if(!S.isAdmin) return;
-  try{
-    const r=await PayrollApi.listOperators();
-    if(!r.ok) return;
-    const d=await r.json();
-    if(!d.ok) return;
-    OPERATOR_PAYROLL = d.operators || [];
-    OPERATOR_PAYROLL.forEach(p=>{
-      const op=OPS.find(o=>String(o._uuid)===String(p.operator_id));
-      if(!op) return;
-      op.salary = Number(p.total_amount || 0);
-      op.bonus = 0;
-      op.owed = Number(p.total_amount || 0);
-      op.payrollRevenue = Number(p.revenue_amount || 0);
-      op.payrollGoal = Number(p.goal_amount || 0);
-      op.payrollGoalReached = !!p.goal_reached;
-      op.payrollPeriodLabel = p.period_label || "";
-      op.pendingPayoutsTotal = Number(p.pending_payouts_total || 0);
-      op.pendingPayoutsCount = Number(p.pending_payouts_count || 0);
-    });
-  }catch(e){
-    console.warn("loadOperatorPayroll failed", e);
-  }
-}
-
-async function loadMyPayroll(){
-  if(S.isAdmin) return;
-  try{
-    const r=await PayrollApi.me();
-    if(!r.ok) return;
-    const d=await r.json();
-    if(!d.ok) return;
-    MY_PAYROLL = d.payroll || null;
-    MY_PAYOUTS = d.payouts || [];
-    const op=getCurrentOperator();
-    if(op && MY_PAYROLL){
-      const visible = Number(MY_PAYROLL.operator_visible_amount ?? MY_PAYROLL.base_amount ?? MY_PAYROLL.total_amount ?? 0);
-      op.salary = visible;
-      op.bonus = 0;
-      op.owed = visible;
-      op.payrollRevenue = Number(MY_PAYROLL.revenue_amount || 0);
-      op.payrollGoal = Number(MY_PAYROLL.goal_amount || 0);
-      op.payrollGoalReached = !!MY_PAYROLL.goal_reached;
-      op.last_paid = MY_PAYROLL.last_payout?.created_at
-        ? new Date(MY_PAYROLL.last_payout.created_at).toLocaleDateString("ru-RU")
-        : "";
-      op.paid_history = MY_PAYOUTS.map(p=>({
-        id: p.id || "",
-        periodLabel: p.period_label || "",
-        status: p.status || "pending",
-        date: p.created_at ? new Date(p.created_at).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",year:"2-digit",hour:"2-digit",minute:"2-digit"}) : "",
-        revenue: Number(p.revenue_amount || 0),
-        amt: Number(p.operator_visible_amount ?? p.display_amount ?? p.base_amount ?? 0),
-      }));
-    }
-  }catch(e){
-    console.warn("loadMyPayroll failed", e);
-  }
-}
-
-async function loadModelPayroll(){
-  if(!S.isAdmin) return;
-  try{
-    const r=await PayrollApi.listModels();
-    if(!r.ok) return;
-    const d=await r.json();
-    if(!d.ok) return;
-    MODEL_PAYROLL = d.models || [];
-  }catch(e){
-    console.warn("loadModelPayroll failed", e);
-  }
-}
-
-async function loadPayroll(){
-  if(!S.isAdmin) return;
-  if(S.__payrollLoadingPromise) return S.__payrollLoadingPromise;
-  S.__payrollLoadingPromise = (async ()=>{
-    await Promise.resolve(
-      typeof loadPeopleDomain === "function" ? loadPeopleDomain(false) : loadRealData?.()
-    ).catch(()=>null);
-    await Promise.all([loadOperatorPayroll(), loadModelPayroll()]);
-    S.__payrollLoadedAt = Date.now();
-    if(typeof prefetchBulkPayrollData==="function") prefetchBulkPayrollData();
-  })();
-  try{
-    return await S.__payrollLoadingPromise;
-  }finally{
-    S.__payrollLoadingPromise = null;
   }
 }
 
