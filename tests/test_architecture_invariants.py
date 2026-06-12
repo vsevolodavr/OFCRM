@@ -49,8 +49,33 @@ class ArchitectureInvariantTests(unittest.TestCase):
 
     def test_bootstrap_payload_contains_planned_sections(self):
         text = (ROOT / "app" / "services" / "bootstrap_service.py").read_text(encoding="utf-8")
-        for needle in ['"people"', '"teams"', '"goals"', '"notifications"', '"server_time"', '"updated_at"', '"versions"']:
+        for needle in [
+            '"people"',
+            '"teams"',
+            '"goals"',
+            '"notifications"',
+            '"server_time"',
+            '"updated_at"',
+            '"versions"',
+            "team_progress",
+        ]:
             self.assertIn(needle, text)
+
+    def test_snapshot_cache_supports_prefix_invalidation(self):
+        text = (ROOT / "app" / "web" / "snapshot_cache.py").read_text(encoding="utf-8")
+        for needle in [
+            "invalidate_snapshots_by_prefixes",
+            "_prefixes_for_write_path",
+            '"/api/miniapp/screens/"',
+        ]:
+            self.assertIn(needle, text)
+
+    def test_perf_tracks_stats_content_and_server_timing(self):
+        perf = (ROOT / "app" / "web" / "static" / "miniapp" / "services" / "perf.js").read_text(encoding="utf-8")
+        for needle in ["markStatsContent", "timeToStatsContent", "parseServerTiming", "criticalApiCount"]:
+            self.assertIn(needle, perf)
+        timing = (ROOT / "app" / "web" / "common" / "timing.py").read_text(encoding="utf-8")
+        self.assertIn("Server-Timing", timing)
 
     def test_page_summary_routes_are_registered(self):
         route_needles = {
@@ -70,16 +95,75 @@ class ArchitectureInvariantTests(unittest.TestCase):
         self.assertIn("status='pending_admin'", repo)
         self.assertNotIn("status='new'),0) AS pending_amount", repo)
 
-    def test_router_first_render_uses_page_summaries(self):
+    def test_router_uses_screen_data_for_all_primary_pages(self):
         router = (ROOT / "app" / "web" / "static" / "miniapp" / "router.js").read_text(encoding="utf-8")
-        for needle in ['queryReady("incomeSummary")', 'queryReady("payrollSummary")', 'queryReady("analyticsSummary")']:
+        for needle in [
+            '"stats", "salary", "analytics", "income", "profile", "project"',
+            'screenReady("income")',
+            'screenReady("profile")',
+            'screenReady("project")',
+            "loadScreenData",
+            "function screenReady",
+            "renderRouteOrLoading",
+        ]:
             self.assertIn(needle, router)
         self.assertIn("lazyJobs.push(global.loadIncomeHistoryDomain", router)
-        self.assertIn("jobs.push(global.loadAnalyticsSummaryDomain", router)
-        self.assertIn("jobs.push(global.loadProfileSummaryDomain", router)
-        self.assertIn("renderCached(page);", router)
-        self.assertNotIn("else renderRouteLoading(page);", router)
         self.assertNotIn("loadPayrollDomain?.", router)
+        self.assertNotIn('queryReady("incomeSummary")', router)
+
+    def test_analytics_uses_single_screen_source(self):
+        analytics = (ROOT / "app" / "web" / "static" / "miniapp" / "views" / "admin" / "AdminAnalyticsView.js").read_text(encoding="utf-8")
+        actions = (ROOT / "app" / "web" / "static" / "miniapp" / "actions" / "dataActions.js").read_text(encoding="utf-8")
+        runtime = (ROOT / "app" / "web" / "static" / "miniapp" / "components" / "NotificationsRuntime.js").read_text(encoding="utf-8")
+        for needle in ["refreshAnalyticsPageSoft", "analyticsVmMatchesPeriod", "getAnalyticsPayrollTotal"]:
+            self.assertIn(needle, analytics if needle != "analyticsVmMatchesPeriod" else actions)
+        self.assertIn("refreshAnalyticsPageSoft", runtime)
+        self.assertIn("vm.finance", analytics)
+        self.assertNotIn('"screen:analytics"', runtime)
+
+    def test_salary_screen_waits_for_payroll_ready(self):
+        screen_routes = (ROOT / "app" / "web" / "routes" / "screen_routes.py").read_text(encoding="utf-8")
+        for needle in ["_payroll_payload_ready", "payroll_ready", "_admin_payroll_pair_for_screen"]:
+            self.assertIn(needle, screen_routes)
+        actions = (ROOT / "app" / "web" / "static" / "miniapp" / "actions" / "dataActions.js").read_text(encoding="utf-8")
+        self.assertIn("function salaryScreenReady", actions)
+        self.assertIn("salary_not_ready", actions)
+        router = (ROOT / "app" / "web" / "static" / "miniapp" / "router.js").read_text(encoding="utf-8")
+        for needle in [
+            'if (page === "salary") return screenReady("salary");',
+            "scheduleScreenRetry",
+            "finishRouteRender",
+            'credentials: "same-origin"',
+        ]:
+            self.assertIn(needle, router if "credentials" not in needle else (ROOT / "app" / "web" / "static" / "miniapp" / "api" / "client.js").read_text(encoding="utf-8"))
+        self.assertIn("DOMContentLoaded", (ROOT / "app" / "web" / "static" / "miniapp" / "bootstrap" / "init.js").read_text(encoding="utf-8"))
+
+    def test_screen_routes_are_registered(self):
+        api_text = (ROOT / "app" / "web" / "api_miniapp.py").read_text(encoding="utf-8")
+        self.assertIn("register_screen_routes", api_text)
+        screen_routes = (ROOT / "app" / "web" / "routes" / "screen_routes.py").read_text(encoding="utf-8")
+        for needle in [
+            '"/screens/stats"',
+            '"/screens/salary"',
+            '"/screens/analytics"',
+            '"/screens/income"',
+            '"/screens/profile"',
+            '"/screens/project"',
+        ]:
+            self.assertIn(needle, screen_routes)
+        view_models = (ROOT / "app" / "services" / "miniapp_view_models.py").read_text(encoding="utf-8")
+        for needle in [
+            "income_screen_payload",
+            "profile_screen_payload",
+            "project_screen_payload",
+            "finance",
+        ]:
+            self.assertIn(needle, view_models)
+
+    def test_store_has_screen_data(self):
+        store = (ROOT / "app" / "web" / "static" / "miniapp" / "state" / "store.js").read_text(encoding="utf-8")
+        for needle in ["screenData", "setScreenData", "getScreenVm"]:
+            self.assertIn(needle, store)
 
     def test_frontend_has_real_teams_domain_loader(self):
         actions = (ROOT / "app" / "web" / "static" / "miniapp" / "actions" / "dataActions.js").read_text(encoding="utf-8")
@@ -87,6 +171,9 @@ class ArchitectureInvariantTests(unittest.TestCase):
         self.assertIn("async function loadTeamsDomain", actions)
         self.assertIn('loadQuery("teams"', actions)
         self.assertIn("setQueryData", query_client)
+        self.assertIn("getTeamProgressFromVm", actions)
+        self.assertIn("getIncomeScreenVm", actions)
+        self.assertIn("getProfileScreenVm", actions)
 
     def test_views_do_not_force_team_dashboard_directly(self):
         views_dir = ROOT / "app" / "web" / "static" / "miniapp" / "views"
@@ -97,7 +184,10 @@ class ArchitectureInvariantTests(unittest.TestCase):
                 offenders.append(js_file.relative_to(ROOT).as_posix())
         self.assertEqual(offenders, [], f"Views bypass teams domain loader: {offenders}")
 
+    def test_payroll_view_does_not_fallback_to_legacy_arrays(self):
+        payroll = (ROOT / "app" / "web" / "static" / "miniapp" / "views" / "admin" / "AdminPayrollView.js").read_text(encoding="utf-8")
+        self.assertNotIn("OPERATOR_PAYROLL || []", payroll)
+
 
 if __name__ == "__main__":
     unittest.main()
-
