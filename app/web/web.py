@@ -29,14 +29,13 @@ app.register_blueprint(api_miniapp)
 
 def _mini_app_version() -> str:
     base = os.getenv("MINI_APP_VERSION", "").strip()
-    root = Path(__file__).resolve().parents[2]
-    candidates = [
-        root / "app" / "web" / "static" / "miniapp" / "actions" / "dataActions.js",
-        root / "app" / "web" / "static" / "miniapp" / "views" / "admin" / "AdminAnalyticsView.js",
-        root / "app" / "web" / "static" / "miniapp" / "router.js",
-    ]
+    static_root = Path(__file__).resolve().parent / "static" / "miniapp"
     try:
-        stamp = max(int(p.stat().st_mtime) for p in candidates if p.exists())
+        stamp = max(
+            int(p.stat().st_mtime)
+            for p in static_root.rglob("*")
+            if p.suffix in {".js", ".css"}
+        )
     except ValueError:
         stamp = 0
     return f"{base}-{stamp}" if base and stamp else (base or str(stamp or ""))
