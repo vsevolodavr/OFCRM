@@ -69,8 +69,11 @@
       return entry.data;
     }
 
-    if (entry.inFlight) {
+    if (entry.inFlight && !options.force) {
       return entry.inFlight;
+    }
+    if (entry.inFlight && options.force) {
+      entry.inFlight = null;
     }
 
     entry.status = "loading";

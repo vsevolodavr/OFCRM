@@ -1,26 +1,72 @@
 // ═══════════════════════════════════════════════════════════════
 // SALARY PAGE
 // ═══════════════════════════════════════════════════════════════
+function getSalaryScreenVm(){
+  const entry = window.MiniAppStore?.getScreenData?.("salary");
+  if(entry && entry.status === "ready" && entry.vm && entry.vm.ok) return entry.vm;
+  return null;
+}
+
+function getPayrollArrays(){
+  const vm = getSalaryScreenVm();
+  return {
+    ops: Array.isArray(vm?.operators) ? vm.operators : [],
+    mods: Array.isArray(vm?.models) ? vm.models : [],
+  };
+}
+
+function findOperatorPayroll(op){
+  const { ops } = getPayrollArrays();
+  return ops.find((p) => String(p.operator_id) === String(op?._uuid)) || {};
+}
+
+function findModelPayroll(modelId){
+  const { mods } = getPayrollArrays();
+  return mods.find((p) => String(p.model_id) === String(modelId)) || {};
+}
+
 function renderSalary(){
   const el=document.getElementById("page-salary");
+  if(!el) return;
+  const vm = getSalaryScreenVm();
+  const ready = vm && (typeof salaryScreenReady === "function" ? salaryScreenReady(vm) : !!vm.ok);
+  if(!ready){
+    el.innerHTML = `<div class="card" style="margin:12px"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка зарплат...</div></div>`;
+    if(typeof loadScreenData === "function"){
+      const force = !!(vm && !salaryScreenReady(vm));
+      loadScreenData("salary", { force })
+        .then(()=>renderSalary())
+        .catch(()=>{
+          if(S.page !== "salary" || typeof loadScreenData !== "function") return;
+          setTimeout(()=>{
+            loadScreenData("salary", { force: true })
+              .then(()=>renderSalary())
+              .catch(()=>{ if(S.page === "salary") setTimeout(()=>renderSalary(), 2000); });
+          }, 1200);
+        });
+    }
+    return;
+  }
+  const payrollOps = Array.isArray(vm.operators) ? vm.operators : [];
+  const payrollMods = Array.isArray(vm.models) ? vm.models : [];
   const t=S.salaryTab||"ops";
-  const currentOps=OPERATOR_PAYROLL.reduce((s,p)=>s+Number(p.base_amount ?? p.total_amount ?? 0),0);
-  const currentMods=MODEL_PAYROLL.reduce((s,m)=>s+Number(m.total_amount||0),0);
-  const currentOpsRevenue=OPERATOR_PAYROLL.reduce((s,p)=>s+Number(p.revenue_amount||0),0);
-  const currentModsRevenue=MODEL_PAYROLL.reduce((s,m)=>s+Number(m.revenue_amount||0),0);
-  const previousOpsRevenue=OPERATOR_PAYROLL.reduce((s,p)=>s+Number(p.previous_period_revenue||0),0);
-  const previousModsRevenue=MODEL_PAYROLL.reduce((s,m)=>s+Number(m.previous_period_revenue||0),0);
-  const previousOps=OPERATOR_PAYROLL.reduce((s,p)=>s+Number(p.previous_period_total||0),0);
-  const previousMods=MODEL_PAYROLL.reduce((s,m)=>s+Number(m.previous_period_total||0),0);
-  const previousPendingOps=OPERATOR_PAYROLL.reduce((s,p)=>s+Number(p.previous_period_pending_count||0),0);
-  const previousPendingMods=MODEL_PAYROLL.reduce((s,m)=>s+Number(m.previous_period_pending_count||0),0);
+  const currentOps=payrollOps.reduce((s,p)=>s+Number(p.base_amount ?? p.total_amount ?? 0),0);
+  const currentMods=payrollMods.reduce((s,m)=>s+Number(m.total_amount||0),0);
+  const currentOpsRevenue=payrollOps.reduce((s,p)=>s+Number(p.revenue_amount||0),0);
+  const currentModsRevenue=payrollMods.reduce((s,m)=>s+Number(m.revenue_amount||0),0);
+  const previousOpsRevenue=payrollOps.reduce((s,p)=>s+Number(p.previous_period_revenue||0),0);
+  const previousModsRevenue=payrollMods.reduce((s,m)=>s+Number(m.previous_period_revenue||0),0);
+  const previousOps=payrollOps.reduce((s,p)=>s+Number(p.previous_period_total||0),0);
+  const previousMods=payrollMods.reduce((s,m)=>s+Number(m.previous_period_total||0),0);
+  const previousPendingOps=payrollOps.reduce((s,p)=>s+Number(p.previous_period_pending_count||0),0);
+  const previousPendingMods=payrollMods.reduce((s,m)=>s+Number(m.previous_period_pending_count||0),0);
   const currentPeriodTotal=t==="mods"?currentMods:currentOps;
   const currentPeriodRevenue=t==="mods"?currentModsRevenue:currentOpsRevenue;
   const previousPeriodRevenue=t==="mods"?previousModsRevenue:previousOpsRevenue;
   const previousPeriodTotal=t==="mods"?previousMods:previousOps;
   const hasPreviousPending=(t==="mods"?previousPendingMods:previousPendingOps)>0;
-  const currentPeriodLabel=(t==="mods"?MODEL_PAYROLL:OPERATOR_PAYROLL).find(p=>p.period_label)?.period_label || "";
-  const previousPeriodLabel=(t==="mods"?MODEL_PAYROLL:OPERATOR_PAYROLL).find(p=>p.previous_period_label)?.previous_period_label || "";
+  const currentPeriodLabel=(t==="mods"?payrollMods:payrollOps).find(p=>p.period_label)?.period_label || "";
+  const previousPeriodLabel=(t==="mods"?payrollMods:payrollOps).find(p=>p.previous_period_label)?.previous_period_label || "";
   const shortPayrollPeriodLabel = (label) => (String(label||"").match(/\b\d{1,2}-\d{1,2}\b/) || [""])[0];
 
   const tabs=`<div class="salary-tabs-row">
@@ -70,11 +116,11 @@ function renderSalary(){
   let cards="";
   if(t==="ops"){
     const sortedOps = sortByAmountDir(OPS.slice(), (op) => {
-      const pay = OPERATOR_PAYROLL.find(p => String(p.operator_id) === String(op._uuid)) || {};
+      const pay = payrollOps.find(p => String(p.operator_id) === String(op._uuid)) || {};
       return Number(pay.revenue_amount ?? 0);
     }, "salaryOps");
     cards=sortedOps.map(op=>{
-      const pay = OPERATOR_PAYROLL.find(p=>String(p.operator_id)===String(op._uuid)) || {};
+      const pay = findOperatorPayroll(op);
       const revenue=Number(pay.revenue_amount ?? 0);
       const basePay=Number(pay.base_amount ?? pay.total_amount ?? 0);
       const baseTitle=revenue>0 && basePay<=0
@@ -120,11 +166,11 @@ function renderSalary(){
     }).join("");
   } else {
     const sortedModels = sortByAmountDir(MODELS.filter(m => m.active), (m) => {
-      const pay = MODEL_PAYROLL.find(p => String(p.model_id) === String(m._uuid)) || {};
+      const pay = findModelPayroll(m._uuid);
       return Number(pay.revenue_amount || 0);
     }, "salaryMods");
     cards=sortedModels.map(m=>{
-      const pay=MODEL_PAYROLL.find(p=>String(p.model_id)===String(m._uuid)) || {};
+      const pay = findModelPayroll(m._uuid);
       const revenue=Number(pay.revenue_amount||0);
       const pct=Number(pay.payout_percent||0);
       const owed=Number(pay.total_amount||0);
@@ -731,7 +777,7 @@ async function showPayHistory(tg){
 function markPaid(tg, payoutId="", payAmount=0){
   const op=OPS.find(o=>o.tg===tg);
   if(!op?._uuid) return;
-  const pay=OPERATOR_PAYROLL.find(p=>String(p.operator_id)===String(op?._uuid))||{};
+  const pay = findOperatorPayroll(op);
   const owedAmount=Number(payAmount||pay.pending_payouts_total||0);
   if(owedAmount<=0){ toast("Уже выплачено"); return; }
   showSheet(`<h3>Подтвердить выплату</h3>
@@ -838,7 +884,8 @@ async function confirmPay(tg, payoutId=""){
       toast("Ошибка: "+(d.error==="nothing_to_pay"?"нечего выплачивать":(d.error||"выплата не сохранена")));
       return;
     }
-    await loadOperatorPayroll();
+    if(typeof loadScreenData === "function") await loadScreenData("salary", { force: true });
+    else await loadOperatorPayroll();
     closeSheet();
     pushNotif(`Выплата ${operatorNameOnly(op)} подтверждена ✓`, "success", "💸");
     if(S.bulkPayrollSheetOpen) await refreshBulkPayrollAfterChange();
@@ -895,7 +942,7 @@ async function showModelPayHistory(modelId){
 
 function markModelPaid(modelId, payoutId=""){
   const model=MODELS.find(m=>String(m._uuid)===String(modelId));
-  const pay=MODEL_PAYROLL.find(p=>String(p.model_id)===String(modelId))||{};
+  const pay = findModelPayroll(modelId);
   if(!model) return;
   if(Number(pay.pending_payouts_total||0)<=0){ toast("Нет ожидающих выплат"); return; }
   showSheet(`<h3>Подтвердить выплату модели</h3>
@@ -916,7 +963,8 @@ async function confirmModelPay(modelId, payoutId=""){
       toast("Ошибка: "+(d.error==="nothing_to_pay"?"нечего выплачивать":(d.error||"выплата не сохранена")));
       return;
     }
-    await loadModelPayroll();
+    if(typeof loadScreenData === "function") await loadScreenData("salary", { force: true });
+    else await loadModelPayroll();
     closeSheet();
     pushNotif("Выплата модели подтверждена ✓", "success", "💸");
     if(S.bulkPayrollSheetOpen) await refreshBulkPayrollAfterChange();
@@ -928,7 +976,7 @@ async function confirmModelPay(modelId, payoutId=""){
 
 function showModelPctSheet(modelId){
   const model=MODELS.find(m=>String(m._uuid)===String(modelId));
-  const pay=MODEL_PAYROLL.find(p=>String(p.model_id)===String(modelId))||{};
+  const pay = findModelPayroll(modelId);
   if(!model) return;
   const cur=Math.round(Number(pay.payout_percent||0)*100);
   showSheet(`<h3>Процент модели — ${model.name}</h3>

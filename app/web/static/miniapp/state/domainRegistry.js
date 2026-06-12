@@ -17,6 +17,12 @@
     notifications: { key: "notifications", ttlMs: 10000 },
     requisites: { key: "requisites", ttlMs: 60000 },
     bootstrap: { key: "bootstrap", ttlMs: 15000 },
+    screenStats: { key: "screen:stats", ttlMs: 30000 },
+    screenSalary: { key: "screen:salary", ttlMs: 30000 },
+    screenAnalytics: { key: "screen:analytics", ttlMs: 30000 },
+    screenIncome: { key: "screen:income", ttlMs: 15000 },
+    screenProfile: { key: "screen:profile", ttlMs: 15000 },
+    screenProject: { key: "screen:project", ttlMs: 30000 },
   };
 
   global.MiniAppDomainRegistry = {

@@ -791,6 +791,230 @@ function _domainTtl(name){
   return spec ? spec.ttlMs : 15000;
 }
 
+function _domainFresh(name){
+  const qc = window.MiniAppQueryClient;
+  if(!qc || typeof qc.isFresh !== "function") return false;
+  return qc.isFresh(name, _domainTtl(name));
+}
+
+function _hydrateIfFreshSkip(domainName, loaderFn){
+  if(_domainFresh(domainName)){
+    return Promise.resolve(window.MiniAppQueryClient?.getData?.(domainName) ?? null);
+  }
+  return Promise.resolve(loaderFn()).catch(()=>null);
+}
+
+function applyTeamProgressPayload(progress, teamGoalRow){
+  if(!progress) return false;
+  const p = progress || {};
+  TEAM_TOTAL = Number(p.team_total || 0);
+  if(teamGoalRow === null || Number(p.team_goal) === 0){
+    TEAM_GOAL = Number(p.team_goal || 0);
+  }else{
+    TEAM_GOAL = Number(p.team_goal || TEAM_GOAL || 0);
+  }
+  TEAM_PCT = Number(p.team_pct || 0);
+  EXPECTED_BY_NOW = Number(p.expected_by_now || 0);
+  TEMPO_PCT = Number(p.tempo_pct || 0);
+  TEAM_DAILY = Array.isArray(p.daily) ? p.daily : [];
+  TEAM_BEST_DAY = p.best_day || null;
+  TEAM_WORST_DAY = p.worst_day || null;
+  TEAM_OPERATOR_PERIOD_TOTALS = Array.isArray(p.operators) ? p.operators : [];
+  syncTeamOperatorTargets(TEAM_OPERATOR_PERIOD_TOTALS);
+  if(teamGoalRow){
+    const tg = teamGoalRow;
+    const from = parseIsoDate(String(tg.date_from || ""));
+    const to = parseIsoDate(String(tg.date_to || ""));
+    if(from) TEAM_GOAL_FROM = from;
+    if(to) TEAM_GOAL_TO = to;
+  }
+  return true;
+}
+
+function buildStatsScreenVm(payload){
+  if(!payload || !payload.ok || !payload.teams) return null;
+  return {
+    ok: true,
+    screen: "stats",
+    role: payload.role || (payload.teams && payload.teams.role) || "operator",
+    teams: payload.teams,
+    team_progress: payload.goals?.team_progress || null,
+    team_goal: payload.goals?.team_goal || null,
+    meta: payload.meta || {},
+  };
+}
+
+function applyScreenPayload(route, payload){
+  if(!payload || !payload.ok) return false;
+  const page = String(route || "");
+  if(page === "stats"){
+    if(payload.teams){
+      S.teamDashboard = payload.teams;
+      S.teamDashboardLoaded = true;
+      window.MiniAppStore?.bindDomains?.({ teams: payload.teams });
+      window.MiniAppQueryClient?.setQueryData?.("teams", payload.teams);
+    }
+    if(payload.team_progress){
+      applyTeamProgressPayload(payload.team_progress, payload.team_goal || null);
+    }
+    return true;
+  }
+  if(page === "salary"){
+    return applyPayrollSummaryPayload(payload);
+  }
+  if(page === "analytics"){
+    S.analyticsScreen = payload;
+    if(payload.totals) S.analyticsSummary = payload.totals;
+    if(payload.finance) S.analyticsFinance = payload.finance;
+    if(Array.isArray(payload.entries) && payload.entries.length){
+      applyIncomeSummaryPayload(payload);
+    }
+    return true;
+  }
+  if(page === "income"){
+    if(payload.totals) S.incomeSummary = payload.totals;
+    if(Array.isArray(payload.entries)){
+      applyIncomeSummaryPayload(payload);
+    }
+    return true;
+  }
+  if(page === "profile"){
+    return applyProfileSummaryPayload(payload);
+  }
+  if(page === "project"){
+    if(payload.people){
+      if(Array.isArray(payload.people.operators)){
+        const mapped = payload.people.operators.map(apiOpToUi);
+        OPS.length = 0; DB_OPS.length = 0;
+        mapped.forEach(o => { OPS.push(o); DB_OPS.push(o); });
+      }
+      if(Array.isArray(payload.people.models)){
+        replaceModelsFromApi(payload.people.models);
+      }
+      window.MiniAppStore?.bindDomains?.({ people: payload.people });
+      window.MiniAppQueryClient?.setQueryData?.("people", payload.people);
+    }
+    if(payload.shifts) S.projectShiftSummary = payload.shifts;
+    return true;
+  }
+  return false;
+}
+
+function getTeamProgressFromVm(){
+  const statsVm = window.MiniAppStore?.getScreenVm?.("stats");
+  const p = statsVm?.team_progress;
+  if(!p) return null;
+  return {
+    teamTotal: Number(p.team_total || 0),
+    teamGoal: Number(p.team_goal || 0),
+    teamPct: Number(p.team_pct || 0),
+    expectedByNow: Number(p.expected_by_now || 0),
+    tempoPct: Number(p.tempo_pct || 0),
+    daily: Array.isArray(p.daily) ? p.daily : [],
+    bestDay: p.best_day || null,
+    worstDay: p.worst_day || null,
+    operatorTotals: Array.isArray(p.operators) ? p.operators : [],
+  };
+}
+window.getTeamProgressFromVm = getTeamProgressFromVm;
+
+function getIncomeScreenVm(){
+  const entry = window.MiniAppStore?.getScreenData?.("income");
+  if(entry && entry.status === "ready" && entry.vm && entry.vm.ok) return entry.vm;
+  return null;
+}
+window.getIncomeScreenVm = getIncomeScreenVm;
+
+function getProfileScreenVm(){
+  const entry = window.MiniAppStore?.getScreenData?.("profile");
+  if(entry && entry.status === "ready" && entry.vm && entry.vm.ok) return entry.vm;
+  return null;
+}
+window.getProfileScreenVm = getProfileScreenVm;
+
+function _screenQueryKey(route){
+  if(route === "stats") return "screen:stats";
+  if(route === "salary") return "screen:salary";
+  if(route === "analytics") return "screen:analytics:" + String(S.analyticsPeriod || "month");
+  if(route === "income") return "screen:income";
+  if(route === "profile") return "screen:profile";
+  if(route === "project") return "screen:project";
+  return "screen:" + String(route || "");
+}
+
+function _screenDomainName(route){
+  if(route === "stats") return "screenStats";
+  if(route === "salary") return "screenSalary";
+  if(route === "analytics") return "screenAnalytics";
+  if(route === "income") return "screenIncome";
+  if(route === "profile") return "screenProfile";
+  if(route === "project") return "screenProject";
+  return null;
+}
+
+function _analyticsVmPeriod(vm){
+  const kind = vm?.period?.kind;
+  if(kind) return String(kind);
+  return String(S.analyticsPeriod || "month");
+}
+
+function analyticsVmMatchesPeriod(vm, period){
+  if(!vm || !vm.ok) return false;
+  return _analyticsVmPeriod(vm) === String(period || S.analyticsPeriod || "month");
+}
+window.analyticsVmMatchesPeriod = analyticsVmMatchesPeriod;
+
+function salaryScreenReady(payload){
+  const vm = payload || {};
+  if(!vm.ok) return false;
+  if(vm.meta && vm.meta.payroll_ready === true) return true;
+  if(vm.payroll) return true;
+  const ops = Array.isArray(vm.operators) ? vm.operators : [];
+  const mods = Array.isArray(vm.models) ? vm.models : [];
+  if(!ops.length && !mods.length) return false;
+  const rowReady = (row) => {
+    if(!row) return false;
+    if(row.period_label || row.previous_period_label) return true;
+    return ["revenue_amount", "base_amount", "total_amount", "previous_period_revenue", "previous_period_total"]
+      .some((key) => Number(row[key] || 0) > 0);
+  };
+  return ops.some(rowReady) || mods.some(rowReady);
+}
+window.salaryScreenReady = salaryScreenReady;
+
+async function loadScreenData(route, opts){
+  const options = opts || {};
+  const page = String(route || "");
+  if(typeof ScreenApi === "undefined") return null;
+  const qc = _queryClient();
+  window.MiniAppStore?.markScreenLoading?.(page);
+  if(options.force && qc){
+    qc.invalidate(_screenQueryKey(page));
+  }
+  const loader = async () => {
+    const period = page === "analytics" ? (S.analyticsPeriod || "month") : "";
+    const r = await ScreenApi.load(page, { period, refresh: !!options.force });
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok) throw new Error(d.error || "screen_load_failed");
+    if(page === "salary" && !salaryScreenReady(d)){
+      throw new Error("salary_not_ready");
+    }
+    applyScreenPayload(page, d);
+    window.MiniAppStore?.setScreenData?.(page, d);
+    return d;
+  };
+  try{
+    if(!qc) return loader();
+    const key = _screenQueryKey(page);
+    const spec = window.MiniAppDomainRegistry && window.MiniAppDomainRegistry.get(_screenDomainName(page));
+    const ttl = spec ? spec.ttlMs : 30000;
+    return await qc.loadQuery(key, loader, { force: !!options.force, ttlMs: ttl });
+  }catch(e){
+    window.MiniAppStore?.markScreenError?.(page, e);
+    throw e;
+  }
+}
+
 function applyBootstrapPayload(payload){
   if(!payload || !payload.ok) return false;
   if(payload.people){
@@ -816,15 +1040,33 @@ function applyBootstrapPayload(payload){
     AGENCY_GOAL = Object.assign(AGENCY_GOAL || {}, g);
     AGENCY_GOAL_CAN_EDIT = !!g.can_edit;
     window.MiniAppStore?.bindDomains?.({ goals: payload.goals });
+    window.MiniAppQueryClient?.setQueryData?.("goals", {
+      agency: AGENCY_GOAL,
+      teamGoal: TEAM_GOAL || 0,
+      seededFromBootstrap: true,
+    });
+  }
+  if(payload.goals && payload.goals.team_progress){
+    applyTeamProgressPayload(payload.goals.team_progress, payload.goals.team_goal || null);
+  }
+  const statsVm = buildStatsScreenVm(payload);
+  if(statsVm){
+    window.MiniAppStore?.setScreenData?.("stats", statsVm);
+    window.MiniAppQueryClient?.setQueryData?.("screen:stats", statsVm);
   }
   if(payload.notifications){
     S.__bootstrapNotificationCounters = payload.notifications;
     window.MiniAppStore?.bindDomains?.({ notifications: payload.notifications });
+    window.MiniAppQueryClient?.setQueryData?.("bootstrapNotifications", payload.notifications);
   }
   window.MiniAppStore?.bindDomains?.({ bootstrap: payload });
   window.MiniAppQueryClient?.setQueryData?.("bootstrap", payload);
-  recalcAllData();
-  recalcTeamStats();
+  if(Array.isArray(INCOME_HISTORY) && INCOME_HISTORY.length){
+    recalcAllData();
+  }
+  if(!(payload.goals && payload.goals.team_progress)){
+    recalcTeamStats();
+  }
   return true;
 }
 
@@ -941,6 +1183,8 @@ async function loadShiftsDomain(force=false){
 
 async function loadGoalsDomain(force=false){
   const qc = _queryClient();
+  const needsTeamProgress = !(Number(TEAM_TOTAL) || Number(TEAM_DAILY));
+  const effectiveForce = !!force || needsTeamProgress;
   const loader = async () => {
     await Promise.all([
       Promise.resolve(loadAgencyGoal()).catch(()=>null),
@@ -953,7 +1197,7 @@ async function loadGoalsDomain(force=false){
     };
   };
   if(!qc) return loader();
-  return qc.loadQuery("goals", loader, { force, ttlMs: _domainTtl("goals") });
+  return qc.loadQuery("goals", loader, { force: effectiveForce, ttlMs: _domainTtl("goals") });
 }
 
 async function loadPayrollDomain(force=false){
@@ -972,10 +1216,12 @@ async function loadPayrollDomain(force=false){
 async function loadCriticalBootstrap(){
   if(S.__criticalBootstrapPromise) return S.__criticalBootstrapPromise;
   S.__criticalBootstrapPromise = (async ()=>{
+  if(window.MiniAppPerf) MiniAppPerf.mark("bootstrap:request:start");
   if(typeof BootstrapApi !== "undefined"){
     try{
       const data = await BootstrapApi.load();
       if(applyBootstrapPayload(data)){
+        if(window.MiniAppPerf) MiniAppPerf.measure("bootstrap:request", "bootstrap:request:start");
         return;
       }
     }catch(e){
@@ -988,6 +1234,7 @@ async function loadCriticalBootstrap(){
     Promise.resolve(loadGoalsDomain(true)).catch(()=>null),
   ]);
   recalcTeamStats();
+  if(window.MiniAppPerf) MiniAppPerf.measure("bootstrap:request", "bootstrap:request:start");
   })().finally(()=>{
     S.__criticalBootstrapPromise = null;
   });
@@ -997,24 +1244,34 @@ async function loadCriticalBootstrap(){
 function hydrateNonCriticalDomains(){
   const jobs = [
     Promise.resolve(loadKpiGoals()).catch(()=>null),
-    Promise.resolve(loadPaymentRequisites(S.isAdmin)).catch(()=>null),
-    Promise.resolve(loadIncomeSummaryDomain()).catch(()=>null),
-    Promise.resolve(loadProfileSummaryDomain()).catch(()=>null),
-    Promise.resolve(loadNotificationsDomain(true)).catch(()=>null),
+    _hydrateIfFreshSkip("requisites", ()=>loadPaymentRequisites(S.isAdmin)),
+    _hydrateIfFreshSkip("notifications", ()=>loadNotificationsDomain(false)),
   ];
+  if(!window.MiniAppStore?.getScreenVm?.("profile")){
+    jobs.push(_hydrateIfFreshSkip("profileSummary", ()=>loadProfileSummaryDomain()));
+  }
   if(typeof loadKpiSubtypes === "function"){
     jobs.push(Promise.resolve(loadKpiSubtypes(S.isAdmin)).catch(()=>null));
   }
   if(S.isAdmin) jobs.push(Promise.resolve(loadExpenses()).catch(()=>null));
-  if(!S.isAdmin) jobs.push(Promise.resolve(loadMyPayroll()).catch(()=>null));
+  if(!S.isAdmin) jobs.push(_hydrateIfFreshSkip("payroll", ()=>loadMyPayroll()));
   if(S.isAdmin && canManagePayroll()){
-    jobs.push(Promise.resolve(loadPayrollSummaryDomain()).catch(()=>null));
-    jobs.push(Promise.resolve(loadAnalyticsSummaryDomain()).catch(()=>null));
+    if(!window.MiniAppStore?.getScreenVm?.("salary")){
+      jobs.push(_hydrateIfFreshSkip("payrollSummary", ()=>loadPayrollSummaryDomain()));
+    }
+  }else if(!window.MiniAppStore?.getScreenVm?.("income")){
+    jobs.push(_hydrateIfFreshSkip("incomeSummary", ()=>loadIncomeSummaryDomain()));
   }
   S.__initialSecondaryLoads = Promise.all(jobs).then(()=>{
+    if(window.MiniAppPerf){
+      MiniAppPerf.mark("hydrate:done");
+      MiniAppPerf.measure("secondary hydration", "hydrate:start");
+    }
     if(__BOOTSTRAP_DONE && typeof buildNav === "function") buildNav();
     if(S.page && window.MiniAppPageController && window.MiniAppPageController.isCurrent(S.page, window.MiniAppPageController.version())){
-      window.MiniAppPageController.renderCached(S.page);
+      if(window.MiniAppPageController.hasRouteData(S.page)){
+        window.MiniAppPageController.renderCached(S.page);
+      }
     }
   }).catch(()=>null);
   return S.__initialSecondaryLoads;

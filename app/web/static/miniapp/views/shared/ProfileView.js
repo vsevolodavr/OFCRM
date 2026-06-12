@@ -2,6 +2,17 @@
 // PROFILE PAGE
 // ═══════════════════════════════════════════════════════════════
 function renderProfile(){
+  const profileVm = typeof getProfileScreenVm === "function" ? getProfileScreenVm() : null;
+  if(!profileVm){
+    const el=document.getElementById("page-profile");
+    if(el) el.innerHTML = `<div class="card" style="margin:12px"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка профиля...</div></div>`;
+    if(typeof loadScreenData === "function"){
+      loadScreenData("profile", { force: false })
+        .then(()=>renderProfile())
+        .catch(()=>null);
+    }
+    return;
+  }
   if(!S.isAdmin){ renderOpProfile(); return; }
 
   const profileNotifRows=getAdminProfileNotifications();

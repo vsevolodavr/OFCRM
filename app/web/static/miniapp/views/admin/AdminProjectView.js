@@ -3,6 +3,16 @@
 
 function renderProject(){
   const el=document.getElementById("page-project");
+  const projectVm = window.MiniAppStore?.getScreenVm?.("project");
+  if(!projectVm){
+    if(el) el.innerHTML = `<div class="card" style="margin:12px"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка проекта...</div></div>`;
+    if(typeof loadScreenData === "function"){
+      loadScreenData("project", { force: false })
+        .then(()=>renderProject())
+        .catch(()=>null);
+    }
+    return;
+  }
   if(!["shifts","ops","mods"].includes(S.projTab)) S.projTab="shifts";
   const t=S.projTab;
   const days=["Пн","Вт","Ср","Чт","Пт","Сб","Вс"];

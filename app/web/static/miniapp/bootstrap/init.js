@@ -11,6 +11,7 @@ function renderAuthMessage(icon, title, message, actionHtml) {
 }
 
 async function initAuth() {
+  if(window.MiniAppPerf) MiniAppPerf.mark("auth:start");
   if (window.MiniAppTelegram && typeof window.MiniAppTelegram.ready === "function") {
     window.MiniAppTelegram.ready();
   } else {
@@ -42,6 +43,10 @@ async function initAuth() {
     }
     if (!r.ok) throw new Error('server error ' + r.status);
     if (!applyAuthPayload(data)) throw new Error('auth payload invalid');
+    if(window.MiniAppPerf){
+      MiniAppPerf.mark("auth:done");
+      MiniAppPerf.measure("auth", "auth:start");
+    }
     return true;
   } catch(e) {
     console.error('Auth error', e);
@@ -50,32 +55,74 @@ async function initAuth() {
   }
 }
 
+const BOOTSTRAP_TIMEOUT_MS = 8000;
+
+function scheduleAppBackgroundInit(page){
+  const run = ()=>{
+    if(typeof AppBackground !== "undefined") AppBackground.init(page || "stats");
+  };
+  if(typeof requestAnimationFrame === "function"){
+    requestAnimationFrame(()=>requestAnimationFrame(run));
+  }else{
+    setTimeout(run, 0);
+  }
+}
+
 async function initApp(){
-  const criticalBootstrapPromise = loadCriticalBootstrap();
+  if(window.MiniAppPerf) MiniAppPerf.mark("initApp:start");
+
+  const bootstrapPromise = loadCriticalBootstrap();
+  const bootstrapOutcome = await Promise.race([
+    bootstrapPromise.then(()=>"ok").catch(()=>"error"),
+    new Promise((resolve)=>setTimeout(()=>resolve("timeout"), BOOTSTRAP_TIMEOUT_MS)),
+  ]);
+
+  if(window.MiniAppPerf){
+    MiniAppPerf.mark("bootstrap:" + bootstrapOutcome);
+    MiniAppPerf.measure("bootstrap total", "initApp:start");
+  }
+
   __BOOTSTRAP_DONE = true;
   document.getElementById("loader").style.display="none";
   document.getElementById("bnav").style.display="flex";
   buildNav();
-  if (typeof AppBackground !== "undefined") AppBackground.init("stats");
-  if (window.MiniAppPageController) {
-    window.MiniAppPageController.go("stats", { awaitLoad: false }).catch(()=>null);
-  } else {
-    goPage("stats");
-  }
-  criticalBootstrapPromise.then(()=>{
-    S.analyticsOpId = S.analyticsOpId || OPS[0]?.tg || 1;
-    hydrateNonCriticalDomains();
-    startLivePolling();
-    if(window.MiniAppPageController && window.MiniAppPageController.current() === "stats"){
-      window.MiniAppPageController.refreshCurrent({ force: false }).catch(()=>null);
+
+  const startRoute = "stats";
+  if(window.MiniAppPageController){
+    if(window.MiniAppPerf) MiniAppPerf.mark("firstRoute:start");
+    await window.MiniAppPageController.go(startRoute, { awaitLoad: true, skipIntermediateRerender: true });
+    if(window.MiniAppPerf){
+      MiniAppPerf.mark("firstRoute:done");
+      MiniAppPerf.measure("first route critical", "firstRoute:start");
     }
-  }).catch(()=>{
-    hydrateNonCriticalDomains();
-    startLivePolling();
-  });
+    scheduleAppBackgroundInit(startRoute);
+  }else{
+    goPage(startRoute);
+    scheduleAppBackgroundInit(startRoute);
+  }
+
+  S.__insightsIdleBypass = true;
+  S.analyticsOpId = S.analyticsOpId || OPS[0]?.tg || 1;
+  if(window.MiniAppPerf) MiniAppPerf.mark("hydrate:start");
+  hydrateNonCriticalDomains();
+  if(S.isAdmin && typeof canManagePayroll === "function" && canManagePayroll()){
+    setTimeout(()=>{
+      if(typeof loadScreenData === "function"){
+        loadScreenData("salary").catch(()=>null);
+      }
+    }, 1500);
+  }
+  setTimeout(()=>{ if(typeof startLivePolling === "function") startLivePolling(); }, 3000);
 }
 
-initAuth().then(ok => { if(ok) initApp(); });
+function bootMiniapp(){
+  initAuth().then(ok => { if(ok) initApp(); });
+}
+if(document.readyState === "loading"){
+  document.addEventListener("DOMContentLoaded", bootMiniapp);
+}else{
+  bootMiniapp();
+}
 window.addEventListener("beforeunload", ()=>{
   if(__livePollTimer) clearInterval(__livePollTimer);
   persistStateNow();

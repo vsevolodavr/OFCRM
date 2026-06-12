@@ -26,7 +26,21 @@
   }
 
   function request(input, init) {
-    return nativeFetch(input, withTelegramHeader(input, init));
+    const started = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const url = getUrl(input);
+    const next = Object.assign({ credentials: "same-origin", cache: "no-store" }, withTelegramHeader(input, init || {}));
+    return nativeFetch(input, next).then((response) => {
+      if (global.MiniAppPerf && String(url).startsWith("/api/miniapp/")) {
+        const ms = (typeof performance !== "undefined" ? performance.now() : Date.now()) - started;
+        global.MiniAppPerf.trackApi(
+          String(url).split("?")[0],
+          ms,
+          response.headers.get("X-Miniapp-Snapshot") || "",
+          response.headers.get("Server-Timing") || ""
+        );
+      }
+      return response;
+    });
   }
 
   async function json(input, init) {

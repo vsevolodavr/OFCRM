@@ -516,6 +516,16 @@ function finalizeIncomeInsightBanners(el, savedBanners, hadCarousel){
 }
 
 function renderIncomeForm(el){
+  const incomeVm = typeof getIncomeScreenVm === "function" ? getIncomeScreenVm() : null;
+  if(!incomeVm){
+    el.innerHTML = `<div class="card" style="margin:12px"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка доходов...</div></div>`;
+    if(typeof loadScreenData === "function"){
+      loadScreenData("income", { force: false })
+        .then(()=>renderIncome())
+        .catch(()=>null);
+    }
+    return;
+  }
   const savedBanners=el.querySelector("#insight-banners-income");
   const hadCarousel=savedBanners && savedBanners.querySelector(".insight-carousel");
   if(savedBanners) savedBanners.remove();
@@ -611,7 +621,7 @@ function renderIncomeForm(el){
         </div>
       </div>`;
     }).join(""):""}
-    <div style="font-size:11px;color:var(--hint);text-align:center;padding:6px 0 0">Подтверждено сегодня: <b style="color:var(--green)">${fmtA(INCOME_HISTORY.filter(h=>h.status==='approved').reduce((s,h)=>s+(h.amt||0),0))}</b></div>
+    <div style="font-size:11px;color:var(--hint);text-align:center;padding:6px 0 0">Подтверждено сегодня: <b style="color:var(--green)">${fmtA(Number(incomeVm.totals?.today?.approved_amount || S.incomeSummary?.today?.approved_amount || 0))}</b></div>
   </div>`;
 
   const wizardFoot = S.incMod

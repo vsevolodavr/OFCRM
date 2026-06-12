@@ -24,21 +24,37 @@ function invalidateIncomeDependents(){
   window.MiniAppQueryClient?.invalidate?.("payroll");
   window.MiniAppQueryClient?.invalidate?.("teams");
   window.MiniAppQueryClient?.invalidate?.("goals");
+  ["screen:stats", "screen:salary", "screen:income", "screen:profile"].forEach((key) => {
+    window.MiniAppQueryClient?.invalidate?.(key);
+  });
+  const analyticsPeriod = String(S?.analyticsPeriod || "month");
+  window.MiniAppQueryClient?.invalidate?.("screen:analytics:" + analyticsPeriod);
+  window.MiniAppStore?.invalidateScreens?.(["stats", "salary", "income", "analytics", "profile"]);
 }
 
 function refreshIncomeDependentViews(){
   buildNav();
-  if(window.MiniAppPageController && typeof window.MiniAppPageController.refreshCurrent === "function"){
-    if(S.page==="income" && isIncomeDraftFocused()) return;
-    window.MiniAppPageController.refreshCurrent({ force: true }).catch(()=>null);
+  if(S.page==="income" && isIncomeDraftFocused()) return;
+  if(S.page==="stats"){
+    if(typeof refreshStatsPageSoft==="function") refreshStatsPageSoft();
+    else if(typeof renderStats==="function") renderStats();
     return;
   }
-  if(S.page==="stats"){ if(typeof refreshStatsPageSoft==="function") refreshStatsPageSoft(); else renderStats(); }
-  else if(S.page==="analytics") renderAnalytics();
-  else if(S.page==="salary" && canManagePayroll()) renderSalary();
-  else if(S.page==="profile") renderProfile();
-  else if(S.page==="project") renderProject();
-  else if(S.page==="income" && !isIncomeDraftFocused()) renderIncome();
+  if(S.page==="analytics"){
+    if(typeof refreshAnalyticsPageSoft === "function") refreshAnalyticsPageSoft();
+    else if(typeof renderAnalytics==="function") renderAnalytics();
+    return;
+  }
+  else if(S.page==="salary" && canManagePayroll() && typeof renderSalary==="function") renderSalary();
+  else if(S.page==="profile" && typeof renderProfile==="function") renderProfile();
+  else if(S.page==="project" && typeof renderProject==="function") renderProject();
+  else if(S.page==="income"){
+    if(typeof loadScreenData === "function"){
+      loadScreenData("income", { force: true })
+        .then(()=>{ if(S.page==="income" && typeof renderIncome==="function") renderIncome(); })
+        .catch(()=>null);
+    }else if(typeof renderIncome==="function") renderIncome();
+  }
 }
 function getAdminProfileNotifications(){
   return (S.adminPaymentApprovals||[])
@@ -238,7 +254,10 @@ async function startLivePolling(){
       }
       if((now - lastRequisitesRefreshAt) >= REQUISITES_REFRESH_MS){
         lastRequisitesRefreshAt = now;
-        window.MiniAppQueryClient?.invalidate?.("requisites");
+        const requisitesFresh = window.MiniAppQueryClient?.isFresh?.("requisites", 60000);
+        if(!requisitesFresh){
+          window.MiniAppQueryClient?.invalidate?.("requisites");
+        }
         const requisitesChanged = await loadPaymentRequisites(S.isAdmin);
         if(S.operatorRequisitesOpen && typeof repaintOperatorRequisitesOverlay === "function"){
           repaintOperatorRequisitesOverlay();
@@ -251,13 +270,16 @@ async function startLivePolling(){
       }
       if((S.page==="income" || S.page==="project" || S.page==="profile" || S.page==="stats") && (now - lastWorkDataRefreshAt) >= WORK_DATA_REFRESH_MS){
         lastWorkDataRefreshAt = now;
-        window.MiniAppQueryClient?.invalidate?.("shifts");
-        await loadShiftsDomain();
+        const shiftsFresh = window.MiniAppQueryClient?.isFresh?.("shifts", 20000);
+        if(!shiftsFresh){
+          window.MiniAppQueryClient?.invalidate?.("shifts");
+          await loadShiftsDomain(false);
+        }
         await loadKpiGoals();
       }
       if((now - lastIncomeRefreshAt) >= INCOME_REFRESH_MS){
         lastIncomeRefreshAt = now;
-        const incomeChanged = await loadIncomeHistoryDomain(true);
+        const incomeChanged = await loadIncomeHistoryDomain(false);
         if(incomeChanged){
           invalidateIncomeDependents();
           refreshIncomeDependentViews();
@@ -267,7 +289,7 @@ async function startLivePolling(){
         admin: S.adminPaymentApprovals || [],
         operator: S.operatorNotifications || [],
       });
-      await loadNotificationsDomain(true);
+      await loadNotificationsDomain(false);
       const nextNotifKey = JSON.stringify({
         admin: S.adminPaymentApprovals || [],
         operator: S.operatorNotifications || [],

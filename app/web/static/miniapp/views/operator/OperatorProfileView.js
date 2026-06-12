@@ -4,8 +4,18 @@
 let _opProfChart=null, _opProfStatsChart=null, _opProfDonut=null;
 
 function renderOpProfile(){
-  const op=getCurrentOperator();
+  const profileVm = typeof getProfileScreenVm === "function" ? getProfileScreenVm() : null;
   const el=document.getElementById("page-profile");
+  if(!profileVm){
+    if(el) el.innerHTML = `<div class="card" style="margin:12px"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка профиля...</div></div>`;
+    if(typeof loadScreenData === "function"){
+      loadScreenData("profile", { force: false })
+        .then(()=>renderProfile())
+        .catch(()=>null);
+    }
+    return;
+  }
+  const op=getCurrentOperator();
   const currentPay = MY_PAYROLL || {};
   const revenuePay = Number(currentPay.revenue_amount ?? op.earned ?? 0);
   const totalPay = Number(
@@ -206,9 +216,10 @@ function _renderOpTeamTab(op){
   const targetInfo=getTeamOperatorTarget(op);
   const { ownTeam, goalInfo } = getOperatorTeamContext(op);
   const dailySeries = buildOperatorGoalPeriodDailySeries(op, goalInfo);
-  const teamTotal = ownTeam ? Number(ownTeam.metrics?.total_amount || 0) : Number(TEAM_TOTAL || 0);
-  const teamGoal = ownTeam ? Number(ownTeam.goal?.goal_amount || 0) : Number(TEAM_GOAL || 0);
-  const teamPct = ownTeam ? Number(ownTeam.metrics?.goal_percent || 0) : Number(TEAM_PCT || 0);
+  const vmProgress = typeof getTeamProgressFromVm === "function" ? getTeamProgressFromVm() : null;
+  const teamTotal = ownTeam ? Number(ownTeam.metrics?.total_amount || 0) : Number(vmProgress?.teamTotal || 0);
+  const teamGoal = ownTeam ? Number(ownTeam.goal?.goal_amount || 0) : Number(vmProgress?.teamGoal || 0);
+  const teamPct = ownTeam ? Number(ownTeam.metrics?.goal_percent || 0) : Number(vmProgress?.teamPct || 0);
   const teamRemaining = Math.max(0, teamGoal - teamTotal);
   const opPeriodEarned=Number(targetInfo.total || dailySeries.totals.reduce((sum, value)=>sum + value, 0) || op.earned || 0);
   const opPersonalGoal=Number(targetInfo.targetAmount||op.goal||0);
@@ -218,7 +229,8 @@ function _renderOpTeamTab(op){
   const pct=opPersonalGoal>0?Math.min(Math.round(opPeriodEarned/opPersonalGoal*100),100):0;
   const opGoalReached=opPersonalGoal>0 && opPeriodEarned>=opPersonalGoal;
   const opGoalTargetColor=opGoalReached?"var(--green)":"var(--orange)";
-  const totalsByTg = new Map((TEAM_OPERATOR_PERIOD_TOTALS||[]).map(x=>[String(x.telegram_id||""), Number(x.total||0)]));
+  const operatorTotals = vmProgress?.operatorTotals || TEAM_OPERATOR_PERIOD_TOTALS || [];
+  const totalsByTg = new Map(operatorTotals.map(x=>[String(x.telegram_id||""), Number(x.total||0)]));
   const rankInfo = resolveOperatorTeamRank(op, ownTeam, totalsByTg);
   const rankBadge = renderOperatorTeamRankBadge(rankInfo.rank, rankInfo.total);
 

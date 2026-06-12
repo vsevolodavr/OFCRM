@@ -1780,13 +1780,17 @@ async function refreshStatsPageSoft(){
   if(S.page !== "stats") return;
   const role = String((S.teamDashboard && S.teamDashboard.role) || S.scopeRole || "operator");
   try{
-    const jobs = [typeof loadTeamsDomain === "function" ? loadTeamsDomain(true) : loadTeamDashboard(true)];
-    if(typeof loadGoalsDomain === "function") jobs.push(loadGoalsDomain(true));
-    else if(typeof loadAgencyGoal === "function") jobs.push(loadAgencyGoal());
-    if(role === "operator"){
-      if(typeof loadGoalsDomain !== "function" && typeof loadTeamGoalProgress === "function") jobs.push(loadTeamGoalProgress());
+    if(typeof loadScreenData === "function"){
+      await loadScreenData("stats", { force: true }).catch(()=>null);
+    }else{
+      const jobs = [typeof loadTeamsDomain === "function" ? loadTeamsDomain(true) : loadTeamDashboard(true)];
+      if(typeof loadGoalsDomain === "function") jobs.push(loadGoalsDomain(true));
+      else if(typeof loadAgencyGoal === "function") jobs.push(loadAgencyGoal());
+      if(role === "operator"){
+        if(typeof loadGoalsDomain !== "function" && typeof loadTeamGoalProgress === "function") jobs.push(loadTeamGoalProgress());
+      }
+      await Promise.all(jobs.map((p)=>Promise.resolve(p).catch(()=>null)));
     }
-    await Promise.all(jobs.map((p)=>Promise.resolve(p).catch(()=>null)));
   }catch(_e){}
   if(S.statsOp && !(typeof isSubpageStackActive==="function" && isSubpageStackActive())){
     renderOpStats();
@@ -1815,8 +1819,17 @@ async function refreshStatsPageSoft(){
   await renderOpGoalPage({ soft: true });
 }
 
+function markStatsContentReady(){
+  if(window.MiniAppPerf && S.page === "stats") MiniAppPerf.markStatsContent();
+}
+
 async function renderStats(){
-  if(S.statsOp && !(typeof isSubpageStackActive==="function" && isSubpageStackActive())) { renderOpStats(); return; }
+  if(S.statsOp && !(typeof isSubpageStackActive==="function" && isSubpageStackActive())) { renderOpStats(); markStatsContentReady(); return; }
+  const statsVm = window.MiniAppStore?.getScreenVm?.("stats");
+  if(statsVm && statsVm.teams && !S.teamDashboardLoaded){
+    S.teamDashboard = statsVm.teams;
+    S.teamDashboardLoaded = true;
+  }
   if(!S.teamDashboardLoaded){
     renderTeamRoleLoading();
     (typeof loadTeamsDomain === "function" ? loadTeamsDomain(true) : loadTeamDashboard(true))
@@ -1830,22 +1843,26 @@ async function renderStats(){
   const role = String((S.teamDashboard && S.teamDashboard.role) || S.scopeRole || "operator");
   if(role === "owner"){
     renderOwnerStatsPageV2();
+    markStatsContentReady();
     return;
   }
   if(role === "teamlead"){
     const d = S.teamDashboard || {};
     if(d.can_view_all_teams){
-      Promise.all([loadTeamRosterEvents(false), loadTeamArchive(false)]).finally(() => renderTeamleadStatsPage());
+      Promise.all([loadTeamRosterEvents(false), loadTeamArchive(false)]).finally(()=>{ renderTeamleadStatsPage(); markStatsContentReady(); });
       return;
     }
     renderTeamleadStatsPage();
+    markStatsContentReady();
     return;
   }
   if(S.isAdmin){
     renderAdminStats();
+    markStatsContentReady();
     return;
   }
   await renderOpGoalPage();
+  markStatsContentReady();
 }
 
 // OPERATOR: goals page
@@ -1855,15 +1872,31 @@ async function renderOpGoalPage(opts){
   const el=document.getElementById("page-stats");
   if(!el) return;
   const t=S.opGoalTab;
-  if(!soft){
+  const statsVm = window.MiniAppStore?.getScreenVm?.("stats");
+  const hasProgress = !!statsVm?.team_progress;
+  if(!soft && !hasProgress){
     el.innerHTML=`<div class="goal-cards-scope"><div class="card"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка целей...</div></div></div>`;
   }
+  const refreshJobs = [];
+  if(!S.teamDashboardLoaded){
+    refreshJobs.push(typeof loadTeamsDomain === "function" ? loadTeamsDomain(false) : loadTeamDashboard(false));
+  }
+  if(!hasProgress){
+    refreshJobs.push(
+      typeof loadGoalsDomain === "function"
+        ? loadGoalsDomain(false)
+        : Promise.all([loadAgencyGoal(), loadTeamGoalProgress()])
+    );
+  }
+  if(t === "kpi"){
+    refreshJobs.push(typeof loadIncomeHistoryDomain === "function" ? loadIncomeHistoryDomain(false) : loadIncomeHistory());
+  }
+  const runRefresh = () => Promise.all(refreshJobs.map((job) => Promise.resolve(job).catch(() => null)));
   try{
-    await Promise.all([
-      typeof loadTeamsDomain === "function" ? loadTeamsDomain(false) : loadTeamDashboard(false),
-      typeof loadGoalsDomain === "function" ? loadGoalsDomain(false) : Promise.all([loadAgencyGoal(), loadTeamGoalProgress()]),
-      typeof loadIncomeHistoryDomain === "function" ? loadIncomeHistoryDomain(false) : loadIncomeHistory(),
-    ]);
+    if(!soft && !hasProgress) await runRefresh();
+    else void runRefresh().then(() => {
+      if(S.page === "stats" && !S.isAdmin && !S.statsOp) renderOpGoalPage({ soft: true });
+    });
   }catch(_e){}
 
   const tabs=`<div class="tabs" style="margin-bottom:14px">
@@ -1880,44 +1913,58 @@ async function renderOpGoalPage(opts){
   requestAnimationFrame(()=>{
     if(t==="team") _drawOpTeamChart(op);
   });
+  if(!soft && hasProgress) markStatsContentReady();
 }
 
 function renderAdminStats(){
   const el=document.getElementById("page-stats");
+  const progress = typeof getTeamProgressFromVm === "function" ? getTeamProgressFromVm() : null;
+  if(!progress){
+    if(el) el.innerHTML = `<div class="card" style="margin:12px"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка статистики...</div></div>`;
+    if(typeof loadScreenData === "function") loadScreenData("stats", { force: false }).then(()=>renderStats()).catch(()=>null);
+    return;
+  }
+  const teamTotal = progress.teamTotal;
+  const teamGoal = progress.teamGoal;
+  const teamPct = progress.teamPct;
+  const tempoPct = progress.tempoPct;
+  const teamDaily = progress.daily;
+  const teamBestDay = progress.bestDay;
+  const teamWorstDay = progress.worstDay;
   const sorted=[...OPS]
     .map(o=>({...o, earned:getTeamOperatorTarget(o).total}))
     .sort((a,b)=>b.earned-a.earned);
 
   // Темп
   let tempoClass="ontrack", tempoIcon="⚡", tempoText="";
-  if(TEMPO_PCT>=10){ tempoClass="ahead"; tempoIcon="📈"; tempoText=`Опережение на ${TEMPO_PCT}%`; }
-  else if(TEMPO_PCT<=-10){ tempoClass="behind"; tempoIcon="⚠️"; tempoText=`Отстаёте от плана на ${Math.abs(TEMPO_PCT)}%`; }
-  else { tempoText=`Идёте по плану (${TEMPO_PCT>=0?"+":""}${TEMPO_PCT}%)`; }
+  if(tempoPct>=10){ tempoClass="ahead"; tempoIcon="📈"; tempoText=`Опережение на ${tempoPct}%`; }
+  else if(tempoPct<=-10){ tempoClass="behind"; tempoIcon="⚠️"; tempoText=`Отстаёте от плана на ${Math.abs(tempoPct)}%`; }
+  else { tempoText=`Идёте по плану (${tempoPct>=0?"+":""}${tempoPct}%)`; }
 
   const goalInfo = getTeamGoalPeriodInfo();
-  const dailySeries = TEAM_DAILY.length
+  const dailySeries = teamDaily.length
     ? {
-        labels: TEAM_DAILY.map(x=>{
+        labels: teamDaily.map(x=>{
           const d = parseIsoDate(String(x.date || ""));
           return d ? d.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit"}) : "—";
         }),
-        totals: TEAM_DAILY.map(x=>Math.round(Number(x.amount||0))),
+        totals: teamDaily.map(x=>Math.round(Number(x.amount||0))),
       }
     : buildTeamGoalDailySeries();
   const dailyTotals = dailySeries.totals;
-  const avgDay = Math.round(TEAM_TOTAL / Math.max(goalInfo.daysElapsed, 1));
-  const bestDay = TEAM_BEST_DAY ? {
-    date: parseIsoDate(String(TEAM_BEST_DAY.date || "")),
-    total: Math.round(Number(TEAM_BEST_DAY.amount || 0)),
+  const avgDay = Math.round(teamTotal / Math.max(goalInfo.daysElapsed, 1));
+  const bestDay = teamBestDay ? {
+    date: parseIsoDate(String(teamBestDay.date || "")),
+    total: Math.round(Number(teamBestDay.amount || 0)),
   } : (() => {
     const bestIdx = dailyTotals.length ? dailyTotals.indexOf(Math.max(...dailyTotals, 0)) : -1;
     const fromBase = new Date(goalInfo.from);
     const bestDate = bestIdx>=0 ? new Date(fromBase.getFullYear(), fromBase.getMonth(), fromBase.getDate()+bestIdx) : null;
     return { date: bestDate, total: bestIdx>=0 ? dailyTotals[bestIdx] : 0 };
   })();
-  const worstDay = TEAM_WORST_DAY ? {
-    date: parseIsoDate(String(TEAM_WORST_DAY.date || "")),
-    total: Math.round(Number(TEAM_WORST_DAY.amount || 0)),
+  const worstDay = teamWorstDay ? {
+    date: parseIsoDate(String(teamWorstDay.date || "")),
+    total: Math.round(Number(teamWorstDay.amount || 0)),
   } : (() => {
     const worstCandidate = dailyTotals.filter(v=>v>0);
     const worstVal = worstCandidate.length ? Math.min(...worstCandidate) : 0;
@@ -1926,12 +1973,12 @@ function renderAdminStats(){
     const worstDate = worstIdx>=0 ? new Date(fromBase.getFullYear(), fromBase.getMonth(), fromBase.getDate()+worstIdx) : null;
     return { date: worstDate, total: worstIdx>=0 ? dailyTotals[worstIdx] : 0 };
   })();
-  const avgPerOp = Math.round(TEAM_TOTAL / OPS.length);
+  const avgPerOp = Math.round(teamTotal / OPS.length);
   const onlineCount = OPS.filter(o=>o.online).length;
   const monthName = NOW.toLocaleString("ru",{month:"long"});
 
   // Командная цель
-  const goalReached = TEAM_GOAL > 0 && TEAM_TOTAL >= TEAM_GOAL;
+  const goalReached = teamGoal > 0 && teamTotal >= teamGoal;
   const _todayD = new Date(); _todayD.setHours(0,0,0,0);
   const _goalEndD = TEAM_GOAL_TO ? new Date(TEAM_GOAL_TO) : null;
   if(_goalEndD) _goalEndD.setHours(0,0,0,0);
@@ -1961,13 +2008,13 @@ function renderAdminStats(){
         <button onclick="showGoalEditSheet()" style="background:rgba(37,99,235,.25);border:1px solid rgba(37,99,235,.5);color:var(--blue);font-size:11px;font-weight:700;padding:3px 10px;border-radius:8px;cursor:pointer">✏️ Изменить</button>
       </div>
     </div>
-    <div style="font-size:26px;font-weight:800;color:var(--green);margin-bottom:8px">${fmtA(TEAM_TOTAL)} <span style="font-size:14px;color:var(--gold);font-weight:400">/ ${fmtA(TEAM_GOAL)}</span></div>
+    <div style="font-size:26px;font-weight:800;color:var(--green);margin-bottom:8px">${fmtA(teamTotal)} <span style="font-size:14px;color:var(--gold);font-weight:400">/ ${fmtA(teamGoal)}</span></div>
     <div style="height:8px;background:rgba(255,255,255,.08);border-radius:4px;overflow:hidden;margin-bottom:6px">
-      <div style="height:100%;width:${TEAM_PCT}%;background:linear-gradient(90deg,#2563eb,#60a5fa);border-radius:4px;transition:width .6s"></div>
+      <div style="height:100%;width:${teamPct}%;background:linear-gradient(90deg,#2563eb,#60a5fa);border-radius:4px;transition:width .6s"></div>
     </div>
     <div style="display:flex;justify-content:space-between">
-      <span style="font-size:12px;color:var(--hint)">Осталось ${fmtA(Math.max(0, TEAM_GOAL-TEAM_TOTAL))}</span>
-      <span style="font-size:13px;font-weight:700;color:var(--gold)">${TEAM_PCT}%</span>
+      <span style="font-size:12px;color:var(--hint)">Осталось ${fmtA(Math.max(0, teamGoal-teamTotal))}</span>
+      <span style="font-size:13px;font-weight:700;color:var(--gold)">${teamPct}%</span>
     </div>
     ${fixButtonHtml}
   </div>${teamTempoHtml}`;
@@ -1998,7 +2045,7 @@ function renderAdminStats(){
 
   // График — сроки задачи
   const dLabels=dailySeries.labels;
-  const planData=dLabels.map(()=>Math.round(TEAM_GOAL/Math.max(goalInfo.daysTotal,1)));
+  const planData=dLabels.map(()=>Math.round(teamGoal/Math.max(goalInfo.daysTotal,1)));
 
   const chartHtml=`<div class="card">
     <div class="ct">Временная линия ${fmtGoalDate(goalInfo.from)} — ${fmtGoalDate(goalInfo.to)}</div>
@@ -2075,6 +2122,7 @@ function renderAdminStats(){
   if(_dailyChartInst){ _dailyChartInst.destroy(); _dailyChartInst=null; }
   const ctx=document.getElementById("daily-chart");
   if(ctx){
+    const drawDailyChart = () => {
     _dailyChartInst=new Chart(ctx,{
       type:"bar",
       data:{
@@ -2099,6 +2147,12 @@ function renderAdminStats(){
         }
       }
     });
+    };
+    if(window.MiniAppChartLoader){
+      MiniAppChartLoader.ensureChartJs().then(drawDailyChart).catch(()=>{});
+    } else {
+      drawDailyChart();
+    }
   }
 }
 

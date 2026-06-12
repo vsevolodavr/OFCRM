@@ -2,6 +2,9 @@
 // ANALYTICS PAGE
 // ═══════════════════════════════════════════════════════════════
 let _aChartInst=null, _aOpChartInst=null, _aModChartInst=null;
+let __renderAnalyticsTimer=null;
+let __renderAnalyticsToken=0;
+let __analyticsSoftRefreshPromise=null;
 
 function getPeriodLabel(){
   const p=S.analyticsPeriod;
@@ -58,8 +61,66 @@ function getPeriodDays(){
   return Array.from({length:DAY_OF_MONTH},(_,i)=>i);
 }
 
+function getAnalyticsScreenVm(){
+  const entry = window.MiniAppStore?.getScreenData?.("analytics");
+  const vm = (entry && entry.status === "ready" && entry.vm && entry.vm.ok)
+    ? entry.vm
+    : (S.analyticsScreen && S.analyticsScreen.ok ? S.analyticsScreen : null);
+  if(!vm || !analyticsVmMatchesPeriod(vm, S.analyticsPeriod || "month")) return null;
+  return vm;
+}
+
+function analyticsNeedsIncomeEntries(){
+  const tab = S.analyticsTab || "finance";
+  return tab === "operators" || tab === "models" || !!S.analyticsDetailOpen;
+}
+
+function ensureAnalyticsIncomeEntries(){
+  if(!analyticsNeedsIncomeEntries()) return Promise.resolve(null);
+  if(Array.isArray(INCOME_HISTORY) && INCOME_HISTORY.length) return Promise.resolve(INCOME_HISTORY);
+  if(typeof loadIncomeHistoryDomain !== "function") return Promise.resolve(null);
+  return Promise.resolve(loadIncomeHistoryDomain(false)).catch(()=>null);
+}
+
+async function reloadAnalyticsScreen(force){
+  if(typeof loadScreenData !== "function") return null;
+  window.MiniAppQueryClient?.invalidate?.("screen:analytics:" + String(S.analyticsPeriod || "month"));
+  return loadScreenData("analytics", { force: !!force });
+}
+
+async function refreshAnalyticsPageSoft(){
+  if(S.page !== "analytics") return;
+  if(__analyticsSoftRefreshPromise) return __analyticsSoftRefreshPromise;
+  __analyticsSoftRefreshPromise = reloadAnalyticsScreen(true)
+    .then(()=>{ renderAnalytics(); })
+    .catch(()=>null)
+    .finally(()=>{ __analyticsSoftRefreshPromise = null; });
+  return __analyticsSoftRefreshPromise;
+}
+
 function renderAnalytics(){
+  const token = ++__renderAnalyticsToken;
+  clearTimeout(__renderAnalyticsTimer);
+  __renderAnalyticsTimer = setTimeout(()=>_renderAnalyticsNow(token), 40);
+}
+
+function _renderAnalyticsNow(token){
+  if(token !== __renderAnalyticsToken || S.page !== "analytics") return;
   const el=document.getElementById("page-analytics");
+  if(!el) return;
+  const vm = getAnalyticsScreenVm();
+  if(!vm && typeof loadScreenData === "function"){
+    el.innerHTML = `<div class="card" style="margin:12px"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка аналитики...</div></div>`;
+    reloadAnalyticsScreen(false).then(()=>renderAnalytics()).catch(()=>null);
+    return;
+  }
+  void ensureAnalyticsIncomeEntries().then(()=>{
+    if(token !== __renderAnalyticsToken || S.page !== "analytics") return;
+    _paintAnalyticsPage(el);
+  });
+}
+
+function _paintAnalyticsPage(el){
   const t=S.analyticsTab;
   const periodLabel=getPeriodLabel();
 
@@ -568,50 +629,45 @@ async function showExpensesListSheet(offset=null){
   openJournalSubpage(`expenses-list-${S.expensesMonthOffset}`, () => `<div class="journal-shell">${html}</div>`);
 }
 
+function getAnalyticsPayrollTotal(){
+  const vm = getAnalyticsScreenVm();
+  if(vm?.finance && vm.finance.payroll_total != null){
+    return Number(vm.finance.payroll_total || 0);
+  }
+  const salaryVm = window.MiniAppStore?.getScreenVm?.("salary");
+  if(salaryVm?.totals){
+    return Number(salaryVm.totals.operators_current || 0) + Number(salaryVm.totals.models_current || 0);
+  }
+  return 0;
+}
+
 function renderAnalyticsFinance(){
+  const vm = getAnalyticsScreenVm();
+  if(!vm || !vm.totals){
+    return `<div class="card" style="margin:12px"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка финансов...</div></div>`;
+  }
   const approvedEntries = getApprovedEntries();
-  const { from: periodFrom, to: periodTo } = getAnalyticsRange();
-  const totalRev=approvedEntries.reduce((s,e)=>s+Math.max(0,Number(e.amt||0)),0);
-
-  const byDay = new Map();
-  approvedEntries.forEach(e=>{
-    const d = _entryDate(e);
-    if(!d) return;
-    const key = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
-    byDay.set(key, (byDay.get(key) || 0) + Math.max(0, Number(e.amt||0)));
-  });
-  const daysSpan = (() => {
-    if(!periodFrom || !periodTo) return Math.max(1, byDay.size);
-    const ms = _endOfDay(periodTo).getTime() - _startOfDay(periodFrom).getTime();
-    return Math.max(1, Math.floor(ms / 86400000) + 1);
-  })();
-  const avgDay=Math.round(totalRev / daysSpan);
-
-  const dayRows = Array.from(byDay.entries())
-    .map(([k,v])=>({ key:k, value:v, date:new Date(`${k}T00:00:00`) }))
-    .sort((a,b)=>a.date-b.date);
+  const totalRev = Number(vm.totals.approved_amount || 0);
+  const avgDay = Number(vm.totals.avg_per_day || 0);
+  const monthTotal = totalRev;
+  const dayRows = (Array.isArray(vm.daily) ? vm.daily : []).map((row)=>({
+    key: String(row.day || row.date || row.d || ""),
+    value: Number(row.amount || row.total || 0),
+    date: new Date(String(row.day || row.date || row.d || "") + "T00:00:00"),
+  })).filter((x)=>x.key && !isNaN(x.date.getTime())).sort((a,b)=>a.date-b.date);
   const bestDay = dayRows.length ? dayRows.reduce((a,b)=>b.value>a.value?b:a, dayRows[0]) : null;
-  const positiveRows = dayRows.filter(x=>x.value>0);
+  const positiveRows = dayRows.filter((x)=>x.value>0);
   const worstDay = positiveRows.length ? positiveRows.reduce((a,b)=>b.value<a.value?b:a, positiveRows[0]) : null;
-
-  const monthStart = new Date(NOW.getFullYear(), NOW.getMonth(), 1);
-  const monthEntries = (INCOME_HISTORY||[]).filter(h=>{
-    if((h.status||"")!=="approved") return false;
-    const d = _entryDate(h);
-    if(!d) return false;
-    return d >= _startOfDay(monthStart) && d <= _endOfDay(NOW);
-  });
-  const monthTotal = monthEntries.reduce((s,e)=>s+Math.max(0,Number(e.amt||0)),0);
   const f = _financeForecast(monthTotal, NOW.getDate(), DAYS_IN_MONTH);
 
-  const totalSalaries = OPERATOR_PAYROLL.reduce((s,p)=>s+Number(p.total_amount||0),0);
-  const periodExpenses = getExpensesForCurrentPeriod();
-  const totalExpenses=periodExpenses.reduce((s,e)=>s+(Number(e.amount)||0),0);
-  const adExpenses=periodExpenses.filter(e=>(e.type||"")==="Реклама").reduce((s,e)=>s+(Number(e.amount)||0),0);
-  const netProfit=Math.round(totalRev-totalSalaries-totalExpenses);
+  const finance = vm.finance || S.analyticsFinance || {};
+  const totalSalaries = Number(finance.payroll_total != null ? finance.payroll_total : getAnalyticsPayrollTotal());
+  const totalExpenses = Number(finance.expense_total || 0);
+  const adExpenses = Number(finance.ad_expense_total || 0);
+  const netProfit = Number(finance.net_profit != null ? finance.net_profit : Math.round(totalRev - totalSalaries - totalExpenses));
 
-  const margin=totalRev>0?Math.round(netProfit/totalRev*100):0;
-  const expRatio=totalRev>0?Math.round(totalExpenses/totalRev*100):0;
+  const margin = Number(finance.margin_percent != null ? finance.margin_percent : (totalRev > 0 ? Math.round(netProfit / totalRev * 100) : 0));
+  const expRatio = Number(finance.expense_ratio_percent != null ? finance.expense_ratio_percent : (totalRev > 0 ? Math.round(totalExpenses / totalRev * 100) : 0));
 
   const revNoKpiEntries = approvedEntries.filter(e=>(e.typeId||"")!=="kpi");
   const revNoKpiTotal = revNoKpiEntries.reduce((s,e)=>s+Math.max(0, Number(e.amt||0)),0);
@@ -1002,24 +1058,41 @@ function renderAnalyticsModels(){
 
 function drawAnalyticsFinanceChart(){
   if(_aChartInst){ _aChartInst.destroy(); _aChartInst=null; }
-  const approvedEntries = getApprovedEntries();
-  const map = new Map();
-  approvedEntries.forEach(e=>{
-    const d = _entryDate(e);
-    if(!d) return;
-    const k = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
-    map.set(k, (map.get(k)||0) + Math.max(0, Number(e.amt||0)));
-  });
-  const points = Array.from(map.entries())
-    .map(([k,v])=>({k, v, d:new Date(`${k}T00:00:00`)}))
-    .sort((a,b)=>a.d-b.d);
+  const vm = getAnalyticsScreenVm();
+  let points = [];
+  if(vm && Array.isArray(vm.daily) && vm.daily.length){
+    points = vm.daily.map((row)=>({
+      k: String(row.day || row.date || row.d || ""),
+      v: Number(row.amount || row.total || 0),
+      d: new Date(String(row.day || row.date || row.d || "") + "T00:00:00"),
+    })).filter((p)=>p.k && !isNaN(p.d.getTime())).sort((a,b)=>a.d-b.d);
+  }else{
+    const approvedEntries = getApprovedEntries();
+    const map = new Map();
+    approvedEntries.forEach(e=>{
+      const d = _entryDate(e);
+      if(!d) return;
+      const k = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+      map.set(k, (map.get(k)||0) + Math.max(0, Number(e.amt||0)));
+    });
+    points = Array.from(map.entries())
+      .map(([k,v])=>({k, v, d:new Date(`${k}T00:00:00`)}))
+      .sort((a,b)=>a.d-b.d);
+  }
   const labels = points.map(p=>p.d.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit"}));
   const dt = points.map(p=>Math.round(p.v));
   const ctx=document.getElementById("a-finance-chart"); if(!ctx) return;
+  const drawFinanceChart = () => {
   _aChartInst=new Chart(ctx,{type:"bar",
     data:{labels,datasets:[{data:dt,backgroundColor:"rgba(96,165,250,.5)",borderColor:"#60a5fa",borderWidth:1,borderRadius:3}]},
     options:{responsive:true,maintainAspectRatio:false,animation:{duration:300},plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>fmtA(c.raw)},backgroundColor:"rgba(0,0,0,.85)",titleColor:"#fff",bodyColor:"#94a3b8"}},
       scales:{x:{grid:{display:false},ticks:{color:"rgba(255,255,255,.3)",font:{size:9},maxTicksLimit:10}},y:{grid:{color:"rgba(255,255,255,.04)"},ticks:{color:"rgba(255,255,255,.3)",font:{size:9},callback:v=>"$"+v}}}}});
+  };
+  if(window.MiniAppChartLoader){
+    MiniAppChartLoader.ensureChartJs().then(drawFinanceChart).catch(()=>{});
+  } else {
+    drawFinanceChart();
+  }
 }
 
 function drawAnalyticsOpChart(){
@@ -1152,7 +1225,13 @@ function showAnalyticsFilterSheet(){
     <button class="sheetbtn cancel" onclick="closeSheet()">Закрыть</button>`);
 }
 
-function setAnalyticsPeriod(p){ S.analyticsPeriod=p; if(p!=="custom"){ S.analyticsCustomFrom=""; S.analyticsCustomTo=""; } closeSheet(); renderAnalytics(); }
+function setAnalyticsPeriod(p){
+  S.analyticsPeriod=p;
+  if(p!=="custom"){ S.analyticsCustomFrom=""; S.analyticsCustomTo=""; }
+  closeSheet();
+  window.MiniAppStore?.invalidateScreens?.(["analytics"]);
+  reloadAnalyticsScreen(true).then(()=>renderAnalytics()).catch(()=>renderAnalytics());
+}
 function toggleAnalyticsModelIncomeSort(){
   S.analyticsModelIncomeSort = S.analyticsModelIncomeSort === "asc" ? "desc" : "asc";
   renderAnalytics();
@@ -1162,7 +1241,9 @@ function applyCustomPeriod(){
   const to=S.analyticsCustomTo||"";
   if(!from){ toast("Укажите начало периода"); return; }
   S.analyticsPeriod="custom"; S.analyticsCustomFrom=from; S.analyticsCustomTo=to||from;
-  closeSheet(); renderAnalytics();
+  closeSheet();
+  window.MiniAppStore?.invalidateScreens?.(["analytics"]);
+  reloadAnalyticsScreen(true).then(()=>renderAnalytics()).catch(()=>renderAnalytics());
 }
 function toggleOpDropdown(){
   const dd=document.getElementById("op-dropdown");

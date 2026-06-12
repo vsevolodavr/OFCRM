@@ -4,6 +4,7 @@
 
   let current = "stats";
   let routeVersion = 0;
+  const SCREEN_ROUTES = new Set(["stats", "salary", "analytics", "income", "profile", "project"]);
 
   function bumpVersion() {
     routeVersion += 1;
@@ -59,19 +60,44 @@
     return !!(entry && entry.status === "ready");
   }
 
-  function hasRouteData(route) {
+  function screenReady(route) {
     const page = String(route || current);
-    if (page === "dashboard") return true;
-    if (page === "stats") return !!global.S?.teamDashboardLoaded;
-    if (page === "income") return queryReady("incomeSummary") || Array.isArray(global.INCOME_HISTORY);
+    const entry = global.MiniAppStore?.getScreenData?.(page);
+    if (!entry || entry.status !== "ready" || !entry.vm || !entry.vm.ok) return false;
+    if (page === "stats") return !!(entry.vm.teams);
     if (page === "salary") {
-      return queryReady("payrollSummary") || !!global.MY_PAYROLL || Array.isArray(global.OPERATOR_PAYROLL);
+      if (typeof global.salaryScreenReady === "function") {
+        return global.salaryScreenReady(entry.vm);
+      }
+      if (entry.vm.payroll) return true;
+      if (entry.vm.meta && entry.vm.meta.payroll_ready === true) return true;
+      return false;
     }
     if (page === "analytics") {
-      return queryReady("analyticsSummary") || Array.isArray(global.INCOME_HISTORY);
+      if (typeof global.analyticsVmMatchesPeriod === "function") {
+        return global.analyticsVmMatchesPeriod(entry.vm, global.S?.analyticsPeriod || "month");
+      }
+      return !!(entry.vm.totals);
     }
-    if (page === "profile") return true;
-    if (page === "project") return queryReady("people") || Array.isArray(global.OPS);
+    if (page === "income") return !!(entry.vm.totals);
+    if (page === "profile") {
+      if (global.S?.isAdmin) return !!(entry.vm.notifications);
+      return !!(entry.vm.notifications || entry.vm.payroll);
+    }
+    if (page === "project") return !!(entry.vm.people);
+    return true;
+  }
+
+  function hasRouteData(route) {
+    const page = String(route || current);
+    if (SCREEN_ROUTES.has(page) && screenReady(page)) return true;
+    if (page === "dashboard") return true;
+    if (page === "stats") return screenReady("stats") || !!global.S?.teamDashboardLoaded;
+    if (page === "income") return screenReady("income");
+    if (page === "salary") return screenReady("salary");
+    if (page === "analytics") return screenReady("analytics");
+    if (page === "profile") return screenReady("profile");
+    if (page === "project") return screenReady("project");
     return true;
   }
 
@@ -94,73 +120,117 @@
       .map((job) => Promise.resolve(job).catch(() => null));
   }
 
-  function rerenderWhenCurrent(page, promise) {
+  function routeTimeoutMs(route) {
+    const page = String(route || current);
+    if (page === "salary") return 90000;
+    if (SCREEN_ROUTES.has(page)) return 20000;
+    return 8000;
+  }
+
+  function finishRouteRender(route, version) {
+    const page = String(route || current);
+    if (!isCurrent(page, version)) return;
+    if (SCREEN_ROUTES.has(page)) {
+      renderCached(page);
+      return;
+    }
+    renderRouteOrLoading(page);
+  }
+
+  function renderRouteOrLoading(route) {
+    const page = String(route || current);
+    if (SCREEN_ROUTES.has(page)) {
+      renderCached(page);
+      return;
+    }
+    if (hasRouteData(page)) renderCached(page);
+    else renderRouteLoading(page);
+  }
+
+  function scheduleScreenRetry(route, version, attempt) {
+    const page = String(route || current);
+    const tries = Number(attempt || 0);
+    if (!SCREEN_ROUTES.has(page) || screenReady(page) || tries >= 4) return;
+    setTimeout(() => {
+      if (!isCurrent(page, version) || screenReady(page)) return;
+      global.MiniAppQueryClient?.invalidate?.("screen:" + page);
+      Promise.resolve(global.loadScreenData?.(page, { force: true }))
+        .then(() => finishRouteRender(page, version))
+        .catch(() => {
+          if (!isCurrent(page, version)) return;
+          scheduleScreenRetry(route, version, tries + 1);
+        });
+    }, tries === 0 ? 1200 : 2500);
+  }
+
+  function rerenderWhenCurrent(page, version, promise) {
     promise.then(() => {
-      if (global.MiniAppPageController?.current?.() === page) renderCached(page);
-    }).catch(() => null);
+      finishRouteRender(page, version);
+    }).catch(() => {
+      if (isCurrent(page, version)) finishRouteRender(page, version);
+    });
   }
 
   async function loadRoute(route, opts) {
     const options = opts || {};
     const page = String(route || current);
+    const version = options.routeVersion;
+    const skipIntermediateRerender = !!options.skipIntermediateRerender;
     const jobs = [];
     const lazyJobs = [];
 
-    if (page === "stats") {
-      jobs.push(global.loadTeamsDomain?.(!!options.force));
-      jobs.push(global.loadGoalsDomain?.(!!options.force));
+    if (SCREEN_ROUTES.has(page)) {
+      const screenForce = !!options.force || !screenReady(page);
+      jobs.push(global.loadScreenData?.(page, { force: screenForce }));
     }
     if (page === "income") {
-      jobs.push(global.loadIncomeSummaryDomain?.(!!options.force));
-      if (!global.S?.isAdmin) jobs.push(global.loadProfileSummaryDomain?.(!!options.force));
       jobs.push(global.loadPaymentRequisites?.(global.S?.isAdmin));
+      if (!global.S?.isAdmin) lazyJobs.push(global.loadShiftsDomain?.(!!options.force));
       lazyJobs.push(global.loadIncomeHistoryDomain?.(!!options.force));
-      lazyJobs.push(global.loadShiftsDomain?.(!!options.force));
     }
     if (page === "project") {
-      jobs.push(global.loadPeopleDomain?.(!!options.force));
       lazyJobs.push(global.loadShiftsDomain?.(!!options.force));
       lazyJobs.push(global.loadKpiGoals?.());
     }
-    if (page === "salary") {
-      jobs.push(global.loadPayrollSummaryDomain?.(!!options.force));
-      if (typeof global.canManagePayroll === "function" && global.canManagePayroll()) {
-        jobs.push(global.loadPeopleDomain?.(!!options.force));
-      } else {
-        lazyJobs.push(global.loadMyPayroll?.());
-      }
-    }
     if (page === "profile") {
-      jobs.push(global.loadProfileSummaryDomain?.(!!options.force));
       if (global.S?.isAdmin) {
         lazyJobs.push(global.loadIncomeHistoryDomain?.(!!options.force));
         lazyJobs.push(global.loadNotificationsDomain?.(!!options.force));
       } else {
-        lazyJobs.push(global.loadMyPayroll?.());
         lazyJobs.push(global.loadNotificationsDomain?.(!!options.force));
         lazyJobs.push(global.loadShiftsDomain?.(!!options.force));
       }
     }
     if (page === "analytics") {
-      jobs.push(global.loadAnalyticsSummaryDomain?.(!!options.force));
-      if (global.S?.isAdmin && typeof global.canManagePayroll === "function" && global.canManagePayroll()) {
-        jobs.push(global.loadPayrollSummaryDomain?.(!!options.force));
+      const tab = global.S?.analyticsTab || "finance";
+      const needsEntries = tab === "operators" || tab === "models" || !!global.S?.analyticsDetailOpen;
+      if (needsEntries) {
+        lazyJobs.push(global.loadIncomeHistoryDomain?.(!!options.force));
       }
-      lazyJobs.push(global.loadIncomeHistoryDomain?.(!!options.force));
     }
 
     const criticalPromise = Promise.all(normalizeJobs(jobs));
-    rerenderWhenCurrent(page, criticalPromise);
+    if (version != null && !skipIntermediateRerender) {
+      rerenderWhenCurrent(page, version, criticalPromise);
+    }
 
     criticalPromise.then(() => {
+      if (version != null && !isCurrent(page, version)) return;
       const lazyPromise = Promise.all(normalizeJobs(lazyJobs));
-      rerenderWhenCurrent(page, lazyPromise);
+      if (version != null) {
+        rerenderWhenCurrent(page, version, lazyPromise);
+      }
     }).catch(() => null);
 
     const result = await Promise.race([
       criticalPromise,
-      routeLoadTimeout(options.timeoutMs || 3500),
+      routeLoadTimeout(options.timeoutMs || routeTimeoutMs(page)),
     ]);
+
+    if (SCREEN_ROUTES.has(page) && version != null && isCurrent(page, version) && !screenReady(page)) {
+      scheduleScreenRetry(page, version);
+    }
+
     return result !== "__route_timeout__";
   }
 
@@ -187,16 +257,20 @@
     current = page;
     const version = bumpVersion();
     showRoute(page);
-    renderCached(page);
+    renderRouteOrLoading(page);
 
-    const loadPromise = loadRoute(page, options);
+    const loadPromise = loadRoute(page, { ...options, routeVersion: version });
     if (options.awaitLoad) {
-      await loadPromise;
-      if (isCurrent(page, version)) renderCached(page);
+      if (global.MiniAppPerf) global.MiniAppPerf.mark("route:" + page + ":critical:start");
+      await loadPromise.catch(() => null);
+      finishRouteRender(page, version);
+      if (global.MiniAppPerf) global.MiniAppPerf.measure("route:" + page + ":critical", "route:" + page + ":critical:start");
     } else {
-      loadPromise.then(() => {
-        if (isCurrent(page, version)) renderCached(page);
-      }).catch(() => null);
+      loadPromise
+        .then(() => finishRouteRender(page, version))
+        .catch(() => {
+          if (isCurrent(page, version)) finishRouteRender(page, version);
+        });
     }
 
     if (!global.S?.isAdmin && page === "profile" && typeof global.buildNav === "function") {
@@ -209,8 +283,8 @@
   async function refreshCurrent(opts) {
     const options = opts || {};
     const version = currentVersion();
-    await loadRoute(current, { force: true, ...options });
-    if (isCurrent(current, version)) renderCached(current);
+    await loadRoute(current, { force: true, routeVersion: version, ...options });
+    finishRouteRender(current, version);
   }
 
   global.MiniAppRouter = {
@@ -228,5 +302,6 @@
     loadRoute,
     refreshCurrent,
     hasRouteData,
+    screenReady,
   };
 })(window);

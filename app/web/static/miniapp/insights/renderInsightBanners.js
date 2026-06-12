@@ -260,6 +260,15 @@
     el.innerHTML = `<div class="insight-banners-loading"><div class="small muted">Загрузка…</div></div>`;
 
     try {
+      if(!opts.immediate && !global.S?.__insightsIdleBypass){
+        await new Promise((resolve)=>{
+          if(typeof requestIdleCallback === "function"){
+            requestIdleCallback(()=>resolve(), { timeout: 700 });
+          }else{
+            setTimeout(resolve, 200);
+          }
+        });
+      }
       const period = appState().insightLeaderboardPeriod || "day";
       const data = await global.loadInsightData(ctx, period);
       const slides = global.buildInsightSlides(data, ctx, period);
