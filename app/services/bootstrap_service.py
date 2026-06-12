@@ -5,7 +5,8 @@ from datetime import datetime, timezone
 from app.repositories import notifications_repo
 from app.services.model_service import get_models_payload
 from app.services.operator_service import get_operators_payload
-from app.services.goal_service import get_agency_goal_payload
+from app.services.goal_service import get_agency_goal_payload, get_team_goal_progress_payload
+from app.services.runtime_support_service import to_str
 from app.services.team_service import teams_overview_payload
 
 
@@ -37,6 +38,13 @@ def bootstrap_payload(scope):
     is_admin = bool(getattr(scope, "is_admin", False) or role in ("owner", "teamlead"))
     now = datetime.now(timezone.utc).isoformat()
 
+    progress_payload, progress_status = get_team_goal_progress_payload(to_str_fn=to_str)
+    team_progress = None
+    team_goal_row = None
+    if progress_status == 200 and isinstance(progress_payload, dict):
+        team_progress = progress_payload.get("progress")
+        team_goal_row = progress_payload.get("team_goal")
+
     return {
         "ok": True,
         "role": role,
@@ -48,12 +56,14 @@ def bootstrap_payload(scope):
         "teams": team_payload,
         "goals": {
             "agency_goal": agency_goal,
+            "team_progress": team_progress,
+            "team_goal": team_goal_row,
         },
         "notifications": _notification_counters(scope, is_admin),
         "meta": {
-            "bootstrap_version": 1,
+            "bootstrap_version": 2,
             "server_time": now,
             "updated_at": now,
-            "versions": {"bootstrap": 1},
+            "versions": {"bootstrap": 2},
         },
     }, 200

@@ -1,0 +1,160 @@
+from flask import g, request
+
+from app.services.miniapp_view_models import (
+    analytics_screen_payload,
+    income_screen_payload,
+    profile_screen_payload,
+    project_screen_payload,
+    salary_screen_payload,
+    stats_screen_payload,
+)
+from app.web.common.responses import jsonify_safe
+from app.web.common.timing import attach_server_timing
+from app.web.miniapp_auth import require_auth
+
+
+def _payroll_payload_ready(operator_payload: dict | None, model_payload: dict | None) -> bool:
+    ops = (operator_payload or {}).get("operators") or []
+    mods = (model_payload or {}).get("models") or []
+    if not ops and not mods:
+        return False
+
+    def _row_ready(row: dict) -> bool:
+        if not row:
+            return False
+        if row.get("period_label") or row.get("previous_period_label"):
+            return True
+        for key in (
+            "revenue_amount",
+            "base_amount",
+            "total_amount",
+            "previous_period_revenue",
+            "previous_period_total",
+        ):
+            if float(row.get(key) or 0) > 0:
+                return True
+        return False
+
+    return any(_row_ready(row) for row in ops) or any(_row_ready(row) for row in mods)
+
+
+def _admin_payroll_pair_for_screen(*, force_refresh: bool = False):
+    from app.web.routes.payroll_routes import (
+        _cached_admin_payroll_pair,
+        _cached_model_payroll_payload,
+        _cached_operator_payroll_payload,
+        warm_payroll_cache_background,
+    )
+
+    if force_refresh:
+        operator_payload, operator_status = _cached_operator_payroll_payload(refresh=True)
+        model_payload, model_status = _cached_model_payroll_payload(refresh=True)
+        return operator_payload, operator_status, model_payload, model_status, "refresh"
+
+    cached_pair = _cached_admin_payroll_pair(allow_stale=True)
+    if cached_pair is not None:
+        operator_cached, model_cached = cached_pair
+        operator_payload = operator_cached[0] if operator_cached[1] == 200 else None
+        model_payload = model_cached[0] if model_cached[1] == 200 else None
+        if _payroll_payload_ready(operator_payload, model_payload):
+            warm_payroll_cache_background(delay=0.1)
+            return operator_payload, operator_cached[1], model_payload, model_cached[1], "cache"
+
+    operator_payload, operator_status = _cached_operator_payroll_payload(refresh=True)
+    model_payload, model_status = _cached_model_payroll_payload(refresh=True)
+    return operator_payload, operator_status, model_payload, model_status, "build"
+
+
+def register_screen_routes(bp):
+    @bp.route("/screens/stats", methods=["GET"])
+    @require_auth
+    def stats_screen_route():
+        payload, status, phases = stats_screen_payload(g.scope)
+        resp, status_code = jsonify_safe(payload, status)
+        return attach_server_timing(resp, phases), status_code
+
+    @bp.route("/screens/salary", methods=["GET"])
+    @require_auth
+    def salary_screen_route():
+        operator_payload = None
+        model_payload = None
+        payroll_source = "none"
+        if bool(g.is_admin):
+            force_refresh = (request.args.get("refresh") or "").strip().lower() in ("1", "true", "yes")
+            (
+                operator_payload,
+                operator_status,
+                model_payload,
+                model_status,
+                payroll_source,
+            ) = _admin_payroll_pair_for_screen(force_refresh=force_refresh)
+            if operator_status != 200:
+                resp, status_code = jsonify_safe(operator_payload, operator_status)
+                return attach_server_timing(resp, {"payroll": 0.0}), status_code
+            if model_status != 200:
+                resp, status_code = jsonify_safe(model_payload, model_status)
+                return attach_server_timing(resp, {"payroll": 0.0}), status_code
+        payload, status, phases = salary_screen_payload(
+            g.scope,
+            operator_payload=operator_payload,
+            model_payload=model_payload,
+        )
+        if status == 200 and isinstance(payload, dict):
+            payload = dict(payload)
+            meta = dict(payload.get("meta") or {})
+            meta["payroll_ready"] = True
+            meta["payroll_source"] = payroll_source
+            payload["meta"] = meta
+        resp, status_code = jsonify_safe(payload, status)
+        return attach_server_timing(resp, phases), status_code
+
+    @bp.route("/screens/analytics", methods=["GET"])
+    @require_auth
+    def analytics_screen_route():
+        period = (request.args.get("period") or "month").strip() or "month"
+        operator_payload = None
+        model_payload = None
+        if bool(g.is_admin):
+            force_refresh = (request.args.get("refresh") or "").strip().lower() in ("1", "true", "yes")
+            (
+                operator_payload,
+                operator_status,
+                model_payload,
+                model_status,
+                _payroll_source,
+            ) = _admin_payroll_pair_for_screen(force_refresh=force_refresh)
+            if operator_status != 200:
+                resp, status_code = jsonify_safe(operator_payload, operator_status)
+                return attach_server_timing(resp, {"payroll": 0.0}), status_code
+            if model_status != 200:
+                resp, status_code = jsonify_safe(model_payload, model_status)
+                return attach_server_timing(resp, {"payroll": 0.0}), status_code
+        payload, status, phases = analytics_screen_payload(
+            g.scope,
+            period=period,
+            operator_payload=operator_payload,
+            model_payload=model_payload,
+        )
+        resp, status_code = jsonify_safe(payload, status)
+        return attach_server_timing(resp, phases), status_code
+
+    @bp.route("/screens/income", methods=["GET"])
+    @require_auth
+    def income_screen_route():
+        payload, status, phases = income_screen_payload(g.scope)
+        resp, status_code = jsonify_safe(payload, status)
+        return attach_server_timing(resp, phases), status_code
+
+    @bp.route("/screens/profile", methods=["GET"])
+    @require_auth
+    def profile_screen_route():
+        payload, status, phases = profile_screen_payload(g.scope, user_id=getattr(g, "user_id", None))
+        resp, status_code = jsonify_safe(payload, status)
+        return attach_server_timing(resp, phases), status_code
+
+    @bp.route("/screens/project", methods=["GET"])
+    @require_auth
+    def project_screen_route():
+        payload, status, phases = project_screen_payload(g.scope)
+        resp, status_code = jsonify_safe(payload, status)
+        return attach_server_timing(resp, phases), status_code

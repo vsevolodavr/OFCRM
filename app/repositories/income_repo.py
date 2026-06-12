@@ -98,6 +98,17 @@ def income_daily_totals(where_sql: str, params: tuple):
     )
 
 
+def expense_totals(where_sql: str, params: tuple):
+    return pg_one(
+        f"""SELECT COALESCE(SUM(amount),0) AS total_amount,
+                  COALESCE(SUM(amount) FILTER (WHERE expense_type='Реклама'),0) AS ad_amount,
+                  COUNT(*) AS count
+           FROM miniapp_expenses
+           {where_sql}""",
+        params,
+    )
+
+
 def list_expenses(where_sql: str, params: tuple):
     return pg_fetch(
         f"""SELECT id,

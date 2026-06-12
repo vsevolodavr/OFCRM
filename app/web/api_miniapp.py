@@ -15,6 +15,7 @@ from app.web.routes.notification_rule_routes import register_notification_rule_r
 from app.web.routes.operator_routes import register_operator_routes
 from app.web.routes.payroll_routes import register_payroll_routes
 from app.web.routes.profile_routes import register_profile_routes
+from app.web.routes.screen_routes import register_screen_routes
 from app.web.routes.requisite_routes import register_requisite_routes
 from app.web.routes.activity_routes import register_activity_routes
 from app.web.routes.insight_best_check_routes import register_insight_best_check_routes
@@ -27,6 +28,7 @@ api_miniapp = Blueprint("api_miniapp", __name__, url_prefix="/api/miniapp")
 
 register_auth_routes(api_miniapp)
 register_bootstrap_routes(api_miniapp)
+register_screen_routes(api_miniapp)
 register_operator_routes(api_miniapp)
 register_model_routes(api_miniapp)
 register_requisite_routes(api_miniapp)
