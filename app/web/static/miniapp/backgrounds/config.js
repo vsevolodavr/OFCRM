@@ -4,10 +4,13 @@
 //
 // Доступные пресеты: "classic" | "starsWarp"
 //
-// default  — единый фон для всего app (вкладки, журналы, subpage)
-// pages    — опционально переопределить только для вкладки (журналы наследуют default)
+// default  — фон для всех страниц
+// pages    — переопределение по id страницы (stats, dashboard, income, …)
 //
 const APP_BACKGROUND_CONFIG = {
   default: "starsWarp",
-  pages: {},
+  pages: {
+    // stats: "classic",
+    // dashboard: "starsWarp",
+  },
 };

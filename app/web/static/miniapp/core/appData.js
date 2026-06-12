@@ -465,6 +465,7 @@ function buildRequisitesTreeClient(groups, requisites){
       name: String(g.name || ""),
       sort_order: parseInt(g.sort_order || 100, 10) || 100,
       is_active: g.is_active !== false,
+      is_protected: g.is_protected === true,
       match_kind: String(g.match_kind || ""),
       match_value: String(g.match_value || ""),
       children: [],
@@ -491,6 +492,7 @@ function buildRequisitesTreeClient(groups, requisites){
           name: path.length ? path[path.length - 1] : reqGroupLabel(pt, net),
           sort_order: parseInt(r.sort_order || 100, 10) || 100,
           is_active: true,
+          is_protected: match_kind === "paypal" || match_kind === "card",
           match_kind,
           match_value,
           children: [],
@@ -814,9 +816,24 @@ function getCryptoIncomePickGroups(){
   const bucket = (PAYMENT_REQUISITES_TREE.buckets||[]).find(b=>b.id==="crypto")||{};
   return flattenCryptoLeafGroups(bucket.groups||[]);
 }
+function isProtectedReqGroup(g, groupId=""){
+  if(typeof _isProtectedReqGroup === "function") return _isProtectedReqGroup(g, groupId);
+  if(!g) return false;
+  if(g.is_protected === true) return true;
+  const kind = String(g.match_kind || "").trim();
+  if(kind === "paypal" || kind === "card") return true;
+  if(!g.parent_id){
+    const name = String(g.name || "").trim().toLowerCase();
+    if(name === "paypal" || name === "карта") return true;
+  }
+  return false;
+}
 function reqAdminErrorText(code, d, httpStatus){
   const cg = d?.child_groups||0;
   const cr = d?.child_reqs||0;
+  if(code==="system_group_protected"){
+    return "Системный тип PayPal / Карта: только кошельки, без изменения типа.";
+  }
   if(code==="group_has_active_children"){
     return `В типе ${cr} кошелёк(ов)${cg?` и ${cg} подтипов`:""}. Удалите их или подтвердите каскадное удаление.`;
   }

@@ -50,22 +50,3 @@ body.app-bg-managed .page {
 body.app-bg-stars-warp #page-dashboard .phone-wrap {
   background: none;
 }
-
-/* Subpages / journals — прозрачные, единый фон сквозь весь app */
-html.subpage-open body.app-bg-managed,
-body.app-bg-managed.subpage-open {
-  background: var(--app-bg-base, #0b0f14) !important;
-}
-
-body.app-bg-managed .subpage-layer,
-body.app-bg-managed .subpage-layer.open {
-  background: transparent !important;
-}
-
-body.app-bg-managed .subpage-panel {
-  background: transparent !important;
-}
-
-body.app-bg-managed .journal-shell {
-  background: transparent;
-}

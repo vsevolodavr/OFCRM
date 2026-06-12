@@ -185,6 +185,20 @@ function _reqAdminGroupPathLabel(groupId, fallback="—"){
   return fallback;
 }
 function showEditReqGroupSheet(id="", bucket="", parentId=""){
+  if(id && typeof _findReqGroupInTree === "function" && typeof isProtectedReqGroup === "function"){
+    const current = _findReqGroupInTree(id);
+    if(isProtectedReqGroup(current, id)){
+      toast("Системный тип PayPal / Карта нельзя изменять.");
+      return;
+    }
+  }
+  if(!id && parentId && typeof _findReqGroupInTree === "function" && typeof isProtectedReqGroup === "function"){
+    const parent = _findReqGroupInTree(parentId);
+    if(isProtectedReqGroup(parent, parentId)){
+      toast("В PayPal / Карта нельзя добавлять подтипы.");
+      return;
+    }
+  }
   const b = bucket || REQ_ADMIN_BUCKET;
   const groups = PAYMENT_REQUISITES_TREE.buckets || [];
   const found = id ? (function find(nodes){
@@ -204,6 +218,20 @@ function showEditReqGroupSheet(id="", bucket="", parentId=""){
     <button class="sheetbtn cancel" onclick="_closeReqAdminSheet('${escapeHtml(returnGroupId)}')">Назад</button>`);
 }
 async function saveReqGroup(id="", bucket="", parentId=""){
+  if(id && typeof _findReqGroupInTree === "function" && typeof isProtectedReqGroup === "function"){
+    const current = _findReqGroupInTree(id);
+    if(isProtectedReqGroup(current, id)){
+      toast("Системный тип PayPal / Карта нельзя изменять.");
+      return;
+    }
+  }
+  if(!id && parentId && typeof _findReqGroupInTree === "function" && typeof isProtectedReqGroup === "function"){
+    const parent = _findReqGroupInTree(parentId);
+    if(isProtectedReqGroup(parent, parentId)){
+      toast("В PayPal / Карта нельзя добавлять подтипы.");
+      return;
+    }
+  }
   const name = document.getElementById("req-grp-name")?.value?.trim() || "";
   if(!name){ toast("Введите название типа"); return; }
   const payload = { name, sort_order: 100 };
@@ -229,6 +257,10 @@ async function saveReqGroup(id="", bucket="", parentId=""){
 }
 async function deleteReqGroup(id){
   const g = typeof _findReqGroupInTree === "function" ? _findReqGroupInTree(id) : null;
+  if(typeof isProtectedReqGroup === "function" && isProtectedReqGroup(g, id)){
+    toast("Системный тип PayPal / Карта нельзя удалить.");
+    return;
+  }
   const parentId = typeof _reqGroupParentId === "function" ? _reqGroupParentId(id) : "";
   const reqs = (g?.requisites||[]).filter(r=>r.is_active).length || 0;
   const kids = (g?.children||[]).filter(c=>c.is_active!==false).length || 0;

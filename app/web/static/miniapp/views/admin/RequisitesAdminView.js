@@ -40,6 +40,30 @@ function _reqBucketTabHtml(){
     Показать удалённые
   </label>`;
 }
+function _isProtectedReqGroup(g, groupId=""){
+  if(!g) return false;
+  if(g.is_protected === true) return true;
+  const kind = String(g.match_kind || "").trim();
+  if(kind === "paypal" || kind === "card") return true;
+  const gid = String(groupId || g.id || "");
+  if(gid){
+    const req = (PAYMENT_REQUISITES || []).find(r => String(r.group_id || "") === gid);
+    const reqKind = String(req?.match_kind || "").trim();
+    if(reqKind === "paypal" || reqKind === "card") return true;
+  }
+  if(!g.parent_id){
+    const name = String(g.name || "").trim().toLowerCase();
+    if(name === "paypal" || name === "карта") return true;
+  }
+  return false;
+}
+function _renderReqGroupDeleteActions(g, groupIdArg){
+  if(_isProtectedReqGroup(g, g?.id)) return "";
+  if(g.is_active === false){
+    return _renderReqActionButton("Восстановить", `restoreReqGroup(${groupIdArg})`, "green");
+  }
+  return _renderReqActionButton("Удалить тип", `deleteReqGroup(${groupIdArg})`, "red");
+}
 function _reqGroupMatchHint(g){
   const kind = String(g.match_kind || "").trim();
   if(kind==="paypal") return "PayPal";
@@ -94,9 +118,32 @@ function _reqGroupMetaLine(g){
   const childCount = _reqGroupChildren(g).length;
   const branchReqCount = _reqGroupBranchReqCount(g);
   const parts = [`${reqCount} рекв.`];
-  if(childCount) parts.push(`${childCount} подтип.`);
-  if(branchReqCount !== reqCount) parts.push(`${branchReqCount} всего`);
+  if(!_isProtectedReqGroup(g, g?.id)){
+    if(childCount) parts.push(`${childCount} подтип.`);
+    if(branchReqCount !== reqCount) parts.push(`${branchReqCount} всего`);
+  }
   return parts.join(" · ");
+}
+function _renderReqGroupActions(g, groupIdArg){
+  if(_isProtectedReqGroup(g, g?.id)){
+    return _renderReqActionButton("+ Реквизит", `showEditPaymentRequisiteSheet("",${groupIdArg})`, "green");
+  }
+  return [
+    _renderReqActionButton("Изменить тип", `showEditReqGroupSheet(${groupIdArg})`, "blue"),
+    _renderReqGroupDeleteActions(g, groupIdArg),
+    _renderReqActionButton("+ Подтип", `showEditReqGroupSheet("",${jsArg("crypto")},${groupIdArg})`),
+    _renderReqActionButton("+ Реквизит", `showEditPaymentRequisiteSheet("",${groupIdArg})`, "green"),
+  ].join("");
+}
+function _renderReqGroupSubtypesSection(g, children){
+  if(_isProtectedReqGroup(g, g?.id)) return "";
+  const childHtml = children.length
+    ? children.map(ch=>_renderReqGroupCard(ch, {showPath:false})).join("")
+    : `<div class="req-admin-empty req-admin-empty--compact">Подтипов пока нет.</div>`;
+  return `<div class="req-admin-section">
+    <div class="req-admin-section-title">Подтипы</div>
+    <div class="req-admin-type-list">${childHtml}</div>
+  </div>`;
 }
 function _renderReqGroupCard(g, opts={}){
   const inactive = g.is_active === false;
@@ -172,9 +219,7 @@ function _renderReqGroupDetailSubpage(groupId){
   const path = _reqGroupPath(groupId);
   const children = _reqGroupChildren(g);
   const reqs = _reqGroupDirectReqs(g);
-  const childHtml = children.length
-    ? children.map(ch=>_renderReqGroupCard(ch, {showPath:false})).join("")
-    : `<div class="req-admin-empty req-admin-empty--compact">Подтипов пока нет.</div>`;
+  const protectedGroup = _isProtectedReqGroup(g, groupId);
   const reqHtml = reqs.length
     ? reqs.map((r,idx)=>_renderReqCard(r, idx, g.id)).join("")
     : `<div class="req-admin-empty req-admin-empty--compact">Реквизитов пока нет. Добавьте реквизит в эту ветку.</div>`;
@@ -184,20 +229,13 @@ function _renderReqGroupDetailSubpage(groupId){
       <div class="req-admin-detail-kicker">Crypto</div>
       <div class="req-admin-detail-title">${escapeHtml(g.name||"—")}${g.is_active===false?" · удалён":""}</div>
       <div class="req-admin-detail-path">${escapeHtml(path.join(" → ") || "Crypto")}</div>
+      ${protectedGroup?`<div class="req-admin-detail-path" style="margin-top:6px">Системный тип · только кошельки</div>`:""}
       <div class="req-admin-actions">
-        ${_renderReqActionButton("Изменить тип", `showEditReqGroupSheet(${groupIdArg})`, "blue")}
-        ${g.is_active===false
-          ? _renderReqActionButton("Восстановить", `restoreReqGroup(${groupIdArg})`, "green")
-          : _renderReqActionButton("Удалить тип", `deleteReqGroup(${groupIdArg})`, "red")}
-        ${_renderReqActionButton("+ Подтип", `showEditReqGroupSheet("",${jsArg("crypto")},${groupIdArg})`)}
-        ${_renderReqActionButton("+ Реквизит", `showEditPaymentRequisiteSheet("",${groupIdArg})`, "green")}
+        ${_renderReqGroupActions(g, groupIdArg)}
       </div>
     </div>
     <div class="journal-list">
-      <div class="req-admin-section">
-        <div class="req-admin-section-title">Подтипы</div>
-        <div class="req-admin-type-list">${childHtml}</div>
-      </div>
+      ${_renderReqGroupSubtypesSection(g, children)}
       <div class="req-admin-section">
         <div class="req-admin-section-title">Реквизиты</div>
         <div class="req-admin-wallet-list">${reqHtml}</div>

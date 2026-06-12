@@ -10,7 +10,6 @@ const AppBackground = (function () {
   let lastScroll = 0;
   let lastTime = performance.now();
   let scrollBound = false;
-  let lastScrollEl = null;
 
   function gradientEl() {
     return document.getElementById("app-backdrop-gradient");
@@ -20,46 +19,13 @@ const AppBackground = (function () {
     return document.getElementById("star-container");
   }
 
-  function isSubpageOpen() {
-    const layer = document.getElementById("subpage-layer");
-    return !!(layer && layer.classList.contains("open"));
-  }
-
-  function subpagePanel() {
-    return document.getElementById("subpage-panel");
-  }
-
-  function collectSubpageScroll(panel) {
-    if (!panel) return 0;
-    let total = panel.scrollTop || 0;
-    panel.querySelectorAll(".journal-list").forEach((el) => {
-      total += el.scrollTop || 0;
-    });
-    return total;
-  }
-
   function getScrollTop() {
-    const el = lastScrollEl;
-    if (el && el !== document && el !== document.documentElement) {
-      if (el.classList && el.classList.contains("journal-list")) {
-        const panel = subpagePanel();
-        return (panel ? panel.scrollTop || 0 : 0) + (el.scrollTop || 0);
-      }
-      if (typeof el.scrollTop === "number") return el.scrollTop;
-    }
-    if (isSubpageOpen()) {
-      return collectSubpageScroll(subpagePanel());
+    const layer = document.getElementById("subpage-layer");
+    const panel = document.getElementById("subpage-panel");
+    if (layer && layer.classList.contains("open") && panel) {
+      return panel.scrollTop;
     }
     return window.scrollY || document.documentElement.scrollTop || 0;
-  }
-
-  function rememberScrollTarget(e) {
-    const t = e.target;
-    if (!t || t === document) {
-      lastScrollEl = document.documentElement;
-      return;
-    }
-    if (t instanceof Element) lastScrollEl = t;
   }
 
   function resolveId(pageId) {
@@ -80,19 +46,15 @@ const AppBackground = (function () {
     }
   }
 
-  function emitScroll() {
-    if (!activePreset || typeof activePreset.onScroll !== "function") return;
+  function tick(now) {
     const scroll = getScrollTop();
-    const now = performance.now();
     const dt = Math.max(now - lastTime, 1);
     const velocity = ((scroll - lastScroll) / dt) * 16;
     lastScroll = scroll;
     lastTime = now;
-    activePreset.onScroll({ scroll, velocity });
-  }
-
-  function tick(now) {
-    emitScroll();
+    if (activePreset && typeof activePreset.onScroll === "function") {
+      activePreset.onScroll({ scroll, velocity });
+    }
     rafId = requestAnimationFrame(tick);
   }
 
@@ -106,12 +68,20 @@ const AppBackground = (function () {
   function bindScrollFallback() {
     if (scrollBound) return;
     scrollBound = true;
-    document.addEventListener("scroll", onNativeScroll, { passive: true, capture: true });
+    window.addEventListener("scroll", onNativeScroll, { passive: true });
+    const panel = document.getElementById("subpage-panel");
+    if (panel) panel.addEventListener("scroll", onNativeScroll, { passive: true });
   }
 
-  function onNativeScroll(e) {
-    if (e) rememberScrollTarget(e);
-    emitScroll();
+  function onNativeScroll() {
+    if (!activePreset || typeof activePreset.onScroll !== "function") return;
+    const scroll = getScrollTop();
+    const now = performance.now();
+    const dt = Math.max(now - lastTime, 1);
+    const velocity = ((scroll - lastScroll) / dt) * 16;
+    lastScroll = scroll;
+    lastTime = now;
+    activePreset.onScroll({ scroll, velocity });
   }
 
   function apply(id) {
@@ -141,9 +111,6 @@ const AppBackground = (function () {
 
     activeId = id;
     activePreset = preset;
-    lastScrollEl = null;
-    lastScroll = getScrollTop();
-    lastTime = performance.now();
 
     if (typeof preset.onScroll === "function") startLoop();
     else stopLoop();
@@ -167,14 +134,6 @@ const AppBackground = (function () {
 
     syncPage(pageId) {
       return apply(resolveId(pageId));
-    },
-
-    /** Called after subpage/journal open — keeps same preset, refreshes scroll baseline */
-    syncSubpage() {
-      lastScrollEl = subpagePanel();
-      lastScroll = getScrollTop();
-      lastTime = performance.now();
-      return true;
     },
 
     getActive() {
