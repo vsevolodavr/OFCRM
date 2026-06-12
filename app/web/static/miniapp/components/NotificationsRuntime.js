@@ -29,7 +29,7 @@ function invalidateIncomeDependents(){
   });
   const analyticsPeriod = String(S?.analyticsPeriod || "month");
   window.MiniAppQueryClient?.invalidate?.("screen:analytics:" + analyticsPeriod);
-  window.MiniAppStore?.invalidateScreens?.(["stats", "salary", "income", "analytics", "profile"]);
+  // Keep rendered screen VMs visible; incoming refreshes replace them when ready.
 }
 
 function refreshIncomeDependentViews(){
@@ -47,7 +47,7 @@ function refreshIncomeDependentViews(){
   }
   else if(S.page==="salary" && canManagePayroll()){
     if(typeof loadScreenData === "function"){
-      loadScreenData("salary", { force: true })
+      loadScreenData("salary", { force: true, keepStale: true })
         .then(()=>{
           if(window.MiniAppPageController?.screenReady?.("salary") && typeof renderSalary === "function") renderSalary();
         })
@@ -56,21 +56,21 @@ function refreshIncomeDependentViews(){
   }
   else if(S.page==="profile"){
     if(typeof loadScreenData === "function"){
-      loadScreenData("profile", { force: true })
+      loadScreenData("profile", { force: true, keepStale: true })
         .then(()=>{ if(typeof renderProfile === "function") renderProfile(); })
         .catch(()=>null);
     }else if(typeof renderProfile==="function") renderProfile();
   }
   else if(S.page==="project"){
     if(typeof loadScreenData === "function"){
-      loadScreenData("project", { force: true })
+      loadScreenData("project", { force: true, keepStale: true })
         .then(()=>{ if(typeof renderProject === "function") renderProject(); })
         .catch(()=>null);
     }else if(typeof renderProject==="function") renderProject();
   }
   else if(S.page==="income"){
     if(typeof loadScreenData === "function"){
-      loadScreenData("income", { force: true })
+      loadScreenData("income", { force: true, keepStale: true })
         .then(()=>{ if(S.page==="income" && typeof renderIncome==="function") renderIncome(); })
         .catch(()=>null);
     }else if(typeof renderIncome==="function") renderIncome();

@@ -8,7 +8,7 @@ function renderProject(){
     if(el) el.innerHTML = `<div class="card" style="margin:12px"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка проекта...</div></div>`;
     const loadProject = typeof ensureScreenLoaded === "function"
       ? ()=>ensureScreenLoaded("project", { tries: 4, delayMs: 1200 })
-      : (typeof loadScreenData === "function" ? ()=>loadScreenData("project", { force: true }) : null);
+      : (typeof loadScreenData === "function" ? ()=>loadScreenData("project", { force: true, keepStale: true }) : null);
     if(loadProject){
       loadProject()
         .then(()=>renderProject())

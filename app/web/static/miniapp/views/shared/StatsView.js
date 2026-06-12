@@ -1781,7 +1781,7 @@ async function refreshStatsPageSoft(){
   const role = String((S.teamDashboard && S.teamDashboard.role) || S.scopeRole || "operator");
   try{
     if(typeof loadScreenData === "function"){
-      await loadScreenData("stats", { force: true }).catch(()=>null);
+      await loadScreenData("stats", { force: true, keepStale: true }).catch(()=>null);
       if(!window.MiniAppPageController?.screenReady?.("stats")) return;
     }else{
       const jobs = [typeof loadTeamsDomain === "function" ? loadTeamsDomain(true) : loadTeamDashboard(true)];
@@ -1834,7 +1834,7 @@ async function renderStats(){
   if(!S.teamDashboardLoaded){
     renderTeamRoleLoading();
     const loadStats = typeof loadScreenData === "function"
-      ? ()=>loadScreenData("stats", { force: true })
+      ? ()=>loadScreenData("stats", { force: true, keepStale: true })
       : ()=>(typeof loadTeamsDomain === "function" ? loadTeamsDomain(true) : loadTeamDashboard(true));
     loadStats()
       .then(()=>renderStats())

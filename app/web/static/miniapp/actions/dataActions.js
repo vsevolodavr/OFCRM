@@ -1025,10 +1025,13 @@ async function loadScreenData(route, opts){
     }
   }
 
-  window.MiniAppStore?.markScreenLoading?.(page);
+  const existingEntry = window.MiniAppStore?.getScreenData?.(page);
+  if(!(existingEntry && existingEntry.status === "ready" && existingEntry.vm && options.keepStale !== false)){
+    window.MiniAppStore?.markScreenLoading?.(page);
+  }
   const loader = async () => {
     const period = page === "analytics" ? (S.analyticsPeriod || "month") : "";
-    const r = await ScreenApi.load(page, { period, refresh: !!options.force });
+    const r = await ScreenApi.load(page, { period, refresh: !!options.serverRefresh });
     const d = await r.json().catch(()=>({}));
     if(!r.ok || !d.ok) throw new Error(d.error || "screen_load_failed");
     return _storeScreenPayload(page, d);
@@ -1068,7 +1071,11 @@ async function ensureScreenLoaded(route, opts){
   let lastErr = null;
   for(let i = 0; i < tries; i++){
     try{
-      const data = await loadScreenData(page, { force: !!options.force || i > 0 });
+      const data = await loadScreenData(page, {
+        force: !!options.force || i > 0,
+        serverRefresh: !!options.serverRefresh && i === 0,
+        keepStale: options.keepStale !== false,
+      });
       if(data && _screenPayloadRenderable(page, data)) return data;
       if(data && data.ok) lastErr = new Error(page + "_not_ready");
     }catch(e){
@@ -1102,6 +1109,8 @@ async function refreshSalaryScreen(opts){
     tries: Number(options.tries || 4),
     delayMs: Number(options.delayMs || 1200),
     force: options.force !== false,
+    serverRefresh: !!options.serverRefresh,
+    keepStale: options.keepStale !== false,
   });
 }
 window.refreshSalaryScreen = refreshSalaryScreen;

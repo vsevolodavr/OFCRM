@@ -162,8 +162,8 @@
         global.MiniAppQueryClient?.invalidate?.("screen:" + page);
       }
       const reload = typeof global.ensureScreenLoaded === "function"
-        ? global.ensureScreenLoaded(page, { tries: 1, force: true })
-        : global.loadScreenData?.(page, { force: true });
+        ? global.ensureScreenLoaded(page, { tries: 1, force: true, keepStale: true })
+        : global.loadScreenData?.(page, { force: true, keepStale: true });
       Promise.resolve(reload)
         .then(() => finishRouteRender(page, version))
         .catch(() => {
@@ -192,7 +192,7 @@
     if (SCREEN_ROUTES.has(page)) {
       const screenForce = !!options.force || !screenReady(page);
       if (typeof global.ensureScreenLoaded === "function") {
-        jobs.push(global.ensureScreenLoaded(page, { tries: 2, force: screenForce, delayMs: 800 }));
+        jobs.push(global.ensureScreenLoaded(page, { tries: 1, force: screenForce, delayMs: 800, keepStale: true }));
       } else {
         jobs.push(global.loadScreenData?.(page, { force: screenForce }));
       }
@@ -217,7 +217,7 @@
     }
     if (page === "analytics") {
       const tab = global.S?.analyticsTab || "finance";
-      const needsEntries = tab === "operators" || tab === "models" || !!global.S?.analyticsDetailOpen;
+      const needsEntries = tab === "operators" || tab === "models";
       if (needsEntries) {
         lazyJobs.push(global.loadIncomeHistoryDomain?.(!!options.force));
       }

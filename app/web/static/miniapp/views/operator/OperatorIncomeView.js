@@ -521,7 +521,7 @@ function renderIncomeForm(el){
     el.innerHTML = `<div class="card" style="margin:12px"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка доходов...</div></div>`;
     const loadIncomeScreen = typeof ensureScreenLoaded === "function"
       ? ()=>ensureScreenLoaded("income", { tries: 4, delayMs: 1200 })
-      : (typeof loadScreenData === "function" ? ()=>loadScreenData("income", { force: true }) : null);
+      : (typeof loadScreenData === "function" ? ()=>loadScreenData("income", { force: true, keepStale: true }) : null);
     if(loadIncomeScreen){
       loadIncomeScreen()
         .then(()=>renderIncome())

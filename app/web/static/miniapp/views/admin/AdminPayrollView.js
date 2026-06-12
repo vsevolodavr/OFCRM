@@ -27,8 +27,8 @@ function renderSalary(){
   if(!ready){
     el.innerHTML = `<div class="card" style="margin:12px"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка зарплат...</div></div>`;
     const loadSalary = typeof ensureScreenLoaded === "function"
-      ? ()=>ensureScreenLoaded("salary", { tries: 6, delayMs: 1500, force: !!(vm && !salaryScreenReady(vm)) })
-      : (typeof loadScreenData === "function" ? ()=>loadScreenData("salary", { force: true }) : null);
+      ? ()=>ensureScreenLoaded("salary", { tries: 1, delayMs: 800, force: false, keepStale: true })
+      : (typeof loadScreenData === "function" ? ()=>loadScreenData("salary", { force: false, keepStale: true }) : null);
     if(loadSalary){
       loadSalary()
         .then(()=>renderSalary())

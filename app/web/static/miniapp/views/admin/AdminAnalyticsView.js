@@ -125,7 +125,7 @@ function getAnalyticsDetailEntriesForMonth(monthDate){
 async function reloadAnalyticsScreen(force){
   if(typeof loadScreenData !== "function") return null;
   window.MiniAppQueryClient?.invalidate?.("screen:analytics:" + String(S.analyticsPeriod || "month"));
-  return loadScreenData("analytics", { force: !!force });
+  return loadScreenData("analytics", { force: !!force, keepStale: true });
 }
 
 async function refreshAnalyticsPageSoft(){
@@ -157,8 +157,8 @@ function _renderAnalyticsNow(token){
   if(!analyticsReady){
     el.innerHTML = `<div class="card" style="margin:12px"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка аналитики...</div></div>`;
     const loadAnalytics = typeof ensureScreenLoaded === "function"
-      ? ()=>ensureScreenLoaded("analytics", { tries: 6, delayMs: 1500, force: true })
-      : (typeof reloadAnalyticsScreen === "function" ? ()=>reloadAnalyticsScreen(true) : null);
+      ? ()=>ensureScreenLoaded("analytics", { tries: 1, delayMs: 800, force: false, keepStale: true })
+      : (typeof reloadAnalyticsScreen === "function" ? ()=>reloadAnalyticsScreen(false) : null);
     if(loadAnalytics){
       loadAnalytics()
         .then(()=>renderAnalytics())
