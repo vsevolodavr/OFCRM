@@ -998,6 +998,26 @@ function salaryScreenReady(payload){
 }
 window.salaryScreenReady = salaryScreenReady;
 
+function screenLoadError(route){
+  const entry = window.MiniAppStore?.getScreenData?.(route);
+  return entry && entry.status === "error" ? entry.error : null;
+}
+window.screenLoadError = screenLoadError;
+
+function screenErrorHtml(route, title, err){
+  const status = Number(err?.status || 0);
+  const code = String(err?.code || err?.message || "");
+  if(status === 401 || code === "unauthorized"){
+    return `<div class="card" style="margin:12px;text-align:center"><div style="font-size:14px;font-weight:900;color:var(--red)">Сессия истекла</div><div style="font-size:12px;color:var(--hint);margin-top:6px">Откройте приложение заново или войдите через Telegram.</div><button class="btn" style="margin-top:10px" onclick="window.location.href=AuthApi.browserLoginUrl()">Войти</button></div>`;
+  }
+  if(status === 403 || code === "forbidden" || code.includes("_disabled")){
+    return `<div class="card" style="margin:12px;text-align:center"><div style="font-size:14px;font-weight:900;color:var(--red)">Нет доступа</div><div style="font-size:12px;color:var(--hint);margin-top:6px">${title} недоступна для этого аккаунта.</div></div>`;
+  }
+  const safeCode = typeof escapeHtml === "function" ? escapeHtml(code || "Ошибка соединения") : String(code || "Ошибка соединения");
+  return `<div class="card" style="margin:12px;text-align:center"><div style="font-size:14px;font-weight:900;color:var(--red)">Не удалось загрузить</div><div style="font-size:12px;color:var(--hint);margin-top:6px">${safeCode}</div><button class="btn" style="margin-top:10px" onclick="loadScreenData('${String(route).replace(/'/g,"")}', { force:true, keepStale:true }).then(()=>MiniAppPageController.renderCached('${String(route).replace(/'/g,"")}')).catch(()=>null)">Повторить</button></div>`;
+}
+window.screenErrorHtml = screenErrorHtml;
+
 function _storeScreenPayload(page, payload){
   if(!payload || !payload.ok) throw new Error(payload?.error || "screen_load_failed");
   applyScreenPayload(page, payload);
@@ -1033,7 +1053,15 @@ async function loadScreenData(route, opts){
     const period = page === "analytics" ? (S.analyticsPeriod || "month") : "";
     const r = await ScreenApi.load(page, { period, refresh: !!options.serverRefresh });
     const d = await r.json().catch(()=>({}));
-    if(!r.ok || !d.ok) throw new Error(d.error || "screen_load_failed");
+    if(!r.ok || !d.ok){
+      const err = new Error(d.error || "screen_load_failed");
+      err.status = r.status;
+      err.code = d.error || "";
+      if(r.status === 401 && !String(window.Telegram?.WebApp?.initData || "").trim() && typeof AuthApi !== "undefined"){
+        setTimeout(()=>{ window.location.href = AuthApi.browserLoginUrl(); }, 0);
+      }
+      throw err;
+    }
     return _storeScreenPayload(page, d);
   };
   try{
@@ -1047,8 +1075,7 @@ async function loadScreenData(route, opts){
   }catch(e){
     const entry = window.MiniAppStore?.getScreenData?.(page);
     if(entry){
-      entry.status = "idle";
-      entry.vm = null;
+      entry.status = "error";
       entry.error = e;
     }
     throw e;

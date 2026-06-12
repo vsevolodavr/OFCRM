@@ -25,6 +25,11 @@ function renderSalary(){
   const vm = getSalaryScreenVm();
   const ready = vm && (typeof salaryScreenReady === "function" ? salaryScreenReady(vm) : !!vm.ok);
   if(!ready){
+    const err = typeof screenLoadError === "function" ? screenLoadError("salary") : null;
+    if(err && typeof screenErrorHtml === "function"){
+      el.innerHTML = screenErrorHtml("salary", "Зарплаты", err);
+      return;
+    }
     el.innerHTML = `<div class="card" style="margin:12px"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка зарплат...</div></div>`;
     const loadSalary = typeof ensureScreenLoaded === "function"
       ? ()=>ensureScreenLoaded("salary", { tries: 1, delayMs: 800, force: false, keepStale: true })
