@@ -581,7 +581,11 @@ function renderOwnerDashboard() {
     }
     el.innerHTML = `<div class="card" style="margin:12px"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка dashboard...</div></div>`;
     if (typeof ensureScreenLoaded === "function") {
-      ensureScreenLoaded("dashboard", { tries: 2, force: false, keepStale: true })
+      ensureScreenLoaded("dashboard", { tries: 3, force: false, keepStale: true })
+        .then(() => renderOwnerDashboard())
+        .catch(() => renderOwnerDashboard());
+    } else if (typeof loadScreenData === "function") {
+      loadScreenData("dashboard", { force: true })
         .then(() => renderOwnerDashboard())
         .catch(() => renderOwnerDashboard());
     }

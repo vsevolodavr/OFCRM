@@ -26,7 +26,7 @@ from app.services.screen_view_cache import get_cached, make_scope_key, set_cache
 from app.services.kpi_subtype_service import get_kpi_subtypes_payload
 from app.services.requisite_service import get_payment_requisites_tree_payload
 from app.services.shift_service import get_shift_session_payload, list_shifts_payload
-from app.services.team_service import teams_overview_payload
+from app.services.team_service import teams_overview_payload, _is_owner as _team_is_owner
 
 
 def _period_bounds(period: str) -> tuple[str, str, str]:
@@ -765,7 +765,7 @@ def dashboard_screen_payload(
     use_cache: bool = True,
 ):
     t0 = time.perf_counter()
-    if not bool(getattr(scope, "is_owner", False)):
+    if not _team_is_owner(scope):
         return {"ok": False, "error": "forbidden"}, 403, {"dashboard": (time.perf_counter() - t0) * 1000}
     if not bool(getattr(scope, "is_admin", False)):
         return {"ok": False, "error": "forbidden"}, 403, {"dashboard": (time.perf_counter() - t0) * 1000}
@@ -774,20 +774,22 @@ def dashboard_screen_payload(
     if use_cache:
         cached = get_cached(cache_key)
         if cached:
-            finance_ready = bool((cached.get("meta") or {}).get("finance_ready"))
-            waterfall = cached.get("waterfall") or {}
-            if not finance_ready and not waterfall.get("revenue"):
-                cached = None
-        if cached:
             cached = dict(cached)
             cached.setdefault("meta", {})["cache"] = "hit"
             return cached, 200, {"cache": 0.0, "total": (time.perf_counter() - t0) * 1000}
 
-    payload = _build_dashboard_payload(
-        scope,
-        operator_payload=operator_payload,
-        model_payload=model_payload,
-    )
+    try:
+        payload = _build_dashboard_payload(
+            scope,
+            operator_payload=operator_payload,
+            model_payload=model_payload,
+        )
+    except Exception:
+        return (
+            {"ok": False, "error": "dashboard_build_failed"},
+            500,
+            {"dashboard": (time.perf_counter() - t0) * 1000},
+        )
     if not payload.get("ok"):
         status = 403 if payload.get("error") == "forbidden" else 500
         return payload, status, {"dashboard": (time.perf_counter() - t0) * 1000}

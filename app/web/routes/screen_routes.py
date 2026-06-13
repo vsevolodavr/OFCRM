@@ -171,11 +171,9 @@ def register_screen_routes(bp):
                 _payroll_source,
             ) = _admin_payroll_pair_for_screen(force_refresh=force_refresh)
             if operator_status != 200:
-                resp, status_code = jsonify_safe(operator_payload, operator_status)
-                return attach_server_timing(resp, {"payroll": 0.0}), status_code
+                operator_payload = None
             if model_status != 200:
-                resp, status_code = jsonify_safe(model_payload, model_status)
-                return attach_server_timing(resp, {"payroll": 0.0}), status_code
+                model_payload = None
         payload, status, phases = dashboard_screen_payload(
             g.scope,
             operator_payload=operator_payload,
