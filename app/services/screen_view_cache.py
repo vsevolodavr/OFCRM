@@ -62,12 +62,12 @@ def invalidate_routes(routes: list[str] | tuple[str, ...] | None = None) -> None
 def invalidate_for_write_path(path: str) -> None:
     p = str(path or "")
     if "/income" in p:
-        invalidate_routes(["stats", "income", "analytics", "salary"])
+        invalidate_routes(["stats", "income", "analytics", "salary", "dashboard"])
     elif "/payroll" in p:
-        invalidate_routes(["salary", "analytics"])
+        invalidate_routes(["salary", "analytics", "dashboard"])
     elif "/team" in p or "/goal" in p or "/agency-goal" in p:
-        invalidate_routes(["stats", "project"])
+        invalidate_routes(["stats", "project", "dashboard"])
     elif "/expenses" in p:
-        invalidate_routes(["analytics", "salary"])
+        invalidate_routes(["analytics", "salary", "dashboard"])
     elif "/operators" in p or "/models" in p:
         invalidate_routes(["stats", "project", "salary", "income"])

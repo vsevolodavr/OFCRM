@@ -2,6 +2,7 @@ from flask import g, request
 
 from app.services.miniapp_view_models import (
     analytics_screen_payload,
+    dashboard_screen_payload,
     income_screen_payload,
     profile_screen_payload,
     project_screen_payload,
@@ -152,5 +153,41 @@ def register_screen_routes(bp):
     @require_auth
     def project_screen_route():
         payload, status, phases = project_screen_payload(g.scope)
+        resp, status_code = jsonify_safe(payload, status)
+        return attach_server_timing(resp, phases), status_code
+
+    @bp.route("/screens/dashboard", methods=["GET"])
+    @require_auth
+    def dashboard_screen_route():
+        operator_payload = None
+        model_payload = None
+        if bool(g.is_admin):
+            force_refresh = (request.args.get("refresh") or "").strip().lower() in ("1", "true", "yes")
+            (
+                operator_payload,
+                operator_status,
+                model_payload,
+                model_status,
+                _payroll_source,
+            ) = _admin_payroll_pair_for_screen(force_refresh=force_refresh)
+            if operator_status != 200:
+                resp, status_code = jsonify_safe(operator_payload, operator_status)
+                return attach_server_timing(resp, {"payroll": 0.0}), status_code
+            if model_status != 200:
+                resp, status_code = jsonify_safe(model_payload, model_status)
+                return attach_server_timing(resp, {"payroll": 0.0}), status_code
+        payload, status, phases = dashboard_screen_payload(
+            g.scope,
+            operator_payload=operator_payload,
+            model_payload=model_payload,
+        )
+        if status == 200 and isinstance(payload, dict) and bool(g.is_admin):
+            payload = dict(payload)
+            meta = dict(payload.get("meta") or {})
+            meta["finance_ready"] = bool(
+                _payroll_payload_ready(operator_payload, model_payload)
+                and (payload.get("snapshot") or {}).get("net_profit") is not None
+            )
+            payload["meta"] = meta
         resp, status_code = jsonify_safe(payload, status)
         return attach_server_timing(resp, phases), status_code

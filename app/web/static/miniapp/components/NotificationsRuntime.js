@@ -25,7 +25,7 @@ function invalidateIncomeDependents(){
   window.MiniAppQueryClient?.invalidate?.("payroll");
   window.MiniAppQueryClient?.invalidate?.("teams");
   window.MiniAppQueryClient?.invalidate?.("goals");
-  ["screen:stats", "screen:salary", "screen:income", "screen:profile"].forEach((key) => {
+  ["screen:stats", "screen:salary", "screen:income", "screen:profile", "screen:dashboard"].forEach((key) => {
     window.MiniAppQueryClient?.invalidate?.(key);
   });
   const analyticsPeriod = String(S?.analyticsPeriod || "month");
@@ -44,6 +44,16 @@ function refreshIncomeDependentViews(){
   if(S.page==="analytics"){
     if(typeof refreshAnalyticsPageSoft === "function") refreshAnalyticsPageSoft();
     else if(typeof renderAnalytics==="function") renderAnalytics();
+    return;
+  }
+  if(S.page==="dashboard"){
+    if(typeof loadScreenData === "function"){
+      loadScreenData("dashboard", { force: true, keepStale: true })
+        .then(()=>{
+          if(window.MiniAppPageController?.screenReady?.("dashboard") && typeof renderOwnerDashboard === "function") renderOwnerDashboard();
+        })
+        .catch(()=>null);
+    }
     return;
   }
   else if(S.page==="salary" && canManagePayroll()){

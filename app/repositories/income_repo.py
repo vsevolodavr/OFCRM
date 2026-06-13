@@ -142,6 +142,66 @@ def income_kpi_counts_by_subtype(where_sql: str, params: tuple):
     )
 
 
+def income_totals_by_payment_channel(where_sql: str, params: tuple):
+    standard_row = pg_one(
+        f"""SELECT COALESCE(SUM(ie.amount), 0) AS amount,
+                  COUNT(*) AS count
+           FROM income_entries ie
+           {where_sql}
+             AND ie.status='approved'
+             AND ie.entry_type='standard'""",
+        params,
+    ) or {}
+    alt_rows = pg_fetch(
+        f"""SELECT LOWER(
+                   COALESCE(
+                       NULLIF(TRIM(ie.meta_json->'requisite'->>'payment_type'), ''),
+                       NULLIF(TRIM(ie.entry_subtype), ''),
+                       'alt'
+                   )
+               ) AS channel_key,
+               COALESCE(
+                   NULLIF(TRIM(ie.meta_json->'requisite'->>'network'), ''),
+                   NULLIF(TRIM(ie.meta_json->'requisite'->>'title'), ''),
+                   NULLIF(TRIM(ie.entry_subtype), ''),
+                   'Alt'
+               ) AS label,
+               COALESCE(SUM(ie.amount), 0) AS amount,
+               COUNT(*) AS count
+           FROM income_entries ie
+           {where_sql}
+             AND ie.status='approved'
+             AND ie.entry_type='alt'
+           GROUP BY 1, 2
+           ORDER BY amount DESC, label ASC""",
+        params,
+    )
+    rows = []
+    standard_amount = float(standard_row.get("amount") or 0)
+    if standard_amount > 0 or int(standard_row.get("count") or 0) > 0:
+        rows.append(
+            {
+                "channel_key": "standard",
+                "label": "OnlyFans",
+                "amount": standard_amount,
+                "count": int(standard_row.get("count") or 0),
+            }
+        )
+    for row in alt_rows or []:
+        amount = float(row.get("amount") or 0)
+        if amount <= 0 and int(row.get("count") or 0) <= 0:
+            continue
+        rows.append(
+            {
+                "channel_key": str(row.get("channel_key") or "alt"),
+                "label": str(row.get("label") or "Alt"),
+                "amount": amount,
+                "count": int(row.get("count") or 0),
+            }
+        )
+    return rows
+
+
 def expense_totals(where_sql: str, params: tuple):
     return pg_one(
         f"""SELECT COALESCE(SUM(amount),0) AS total_amount,

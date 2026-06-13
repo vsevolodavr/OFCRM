@@ -1196,6 +1196,9 @@ function applyScreenPayload(route, payload){
     if(payload.shifts) S.projectShiftSummary = payload.shifts;
     return true;
   }
+  if(page === "dashboard"){
+    return true;
+  }
   return false;
 }
 
@@ -1402,6 +1405,11 @@ function getAnalyticsScreenVm(){
 }
 window.getAnalyticsScreenVm = getAnalyticsScreenVm;
 
+function getDashboardScreenVm(){
+  return getScreenVmOrNull("dashboard");
+}
+window.getDashboardScreenVm = getDashboardScreenVm;
+
 function _screenQueryKey(route){
   if(route === "stats") return "screen:stats";
   if(route === "salary") return "screen:salary";
@@ -1409,6 +1417,7 @@ function _screenQueryKey(route){
   if(route === "income") return "screen:income";
   if(route === "profile") return "screen:profile";
   if(route === "project") return "screen:project";
+  if(route === "dashboard") return "screen:dashboard";
   return "screen:" + String(route || "");
 }
 window._screenQueryKey = _screenQueryKey;
@@ -1420,6 +1429,7 @@ function _screenDomainName(route){
   if(route === "income") return "screenIncome";
   if(route === "profile") return "screenProfile";
   if(route === "project") return "screenProject";
+  if(route === "dashboard") return "screenDashboard";
   return null;
 }
 
@@ -1442,6 +1452,12 @@ function analyticsScreenReady(payload){
   return true;
 }
 window.analyticsScreenReady = analyticsScreenReady;
+
+function dashboardScreenReady(payload){
+  const vm = payload || {};
+  return !!(vm.ok && vm.radar && vm.snapshot && vm.waterfall);
+}
+window.dashboardScreenReady = dashboardScreenReady;
 
 function salaryScreenReady(payload){
   const vm = payload || {};
@@ -1565,6 +1581,7 @@ function _screenPayloadRenderable(page, payload){
   if(page === "analytics" && typeof analyticsScreenReady === "function") return analyticsScreenReady(payload);
   if(page === "income" && typeof incomeScreenReady === "function") return incomeScreenReady(payload);
   if(page === "profile" && typeof profileScreenReady === "function") return profileScreenReady(payload);
+  if(page === "dashboard" && typeof dashboardScreenReady === "function") return dashboardScreenReady(payload);
   return true;
 }
 
@@ -1617,6 +1634,7 @@ function prefetchScreenRoutes(){
     if(canManagePayroll()) routes.push("salary");
     if(canViewAnalytics()) routes.push("analytics");
   }
+  if(typeof isCurrentOwner === "function" && isCurrentOwner()) routes.push("dashboard");
   return Promise.all(
     routes.map((route) => Promise.resolve(loadScreenData(route)).catch(()=>null))
   );

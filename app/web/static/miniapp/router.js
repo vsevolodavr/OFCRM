@@ -4,7 +4,7 @@
 
   let current = "stats";
   let routeVersion = 0;
-  const SCREEN_ROUTES = new Set(["stats", "salary", "analytics", "income", "profile", "project"]);
+  const SCREEN_ROUTES = new Set(["stats", "salary", "analytics", "income", "profile", "project", "dashboard"]);
 
   function bumpVersion() {
     routeVersion += 1;
@@ -109,13 +109,18 @@
       return !!(entry.vm.notifications || entry.vm.payroll);
     }
     if (page === "project") return !!(entry.vm.people);
+    if (page === "dashboard") {
+      if (typeof global.dashboardScreenReady === "function") {
+        return global.dashboardScreenReady(entry.vm);
+      }
+      return !!(entry.vm.radar && entry.vm.snapshot && entry.vm.waterfall);
+    }
     return true;
   }
 
   function hasRouteData(route) {
     const page = String(route || current);
     if (SCREEN_ROUTES.has(page) && screenReady(page)) return true;
-    if (page === "dashboard") return true;
     if (page === "stats") return screenReady("stats");
     if (page === "income") return screenReady("income");
     if (page === "salary") return screenReady("salary");

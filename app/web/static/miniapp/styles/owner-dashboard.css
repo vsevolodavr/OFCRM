@@ -276,7 +276,7 @@
 
   /* ── AGENCY SNAPSHOT ────────────────── */
   #page-dashboard .snapshot-wrap { padding: 0; }
-  #page-dashboard .snapshot-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--app-gap, 6px); }
+  #page-dashboard .snapshot-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--app-gap, 6px); }
 
   #page-dashboard .snap-card {
     background: var(--card);
@@ -332,6 +332,35 @@
   }
   #page-dashboard .wf-total .wf-label { font-weight: 700; color: var(--text); font-size: 14px; }
   #page-dashboard .wf-total .wf-value { font-size: 16px; color: var(--green); }
+
+  #page-dashboard .wf-row.expandable .wf-arrow {
+    transition: transform 0.2s ease;
+  }
+  #page-dashboard .wf-row.expandable.open .wf-arrow {
+    transform: rotate(90deg);
+  }
+  #page-dashboard .wf-children {
+    max-height: 0;
+    overflow: hidden;
+    opacity: 0;
+    transition: max-height 0.25s ease, opacity 0.2s ease;
+    background: rgba(255,255,255,0.02);
+  }
+  #page-dashboard .wf-children.open {
+    max-height: 320px;
+    opacity: 1;
+  }
+  #page-dashboard .wf-child-row {
+    display: flex;
+    align-items: center;
+    padding: 10px 16px 10px 40px;
+    border-bottom: 1px solid var(--border);
+    gap: 10px;
+  }
+  #page-dashboard .wf-child-row:last-child { border-bottom: none; }
+  #page-dashboard .wf-child-label { flex: 1; font-size: 12px; color: var(--text3); }
+  #page-dashboard .wf-child-bar-wrap { flex: 1; height: 3px; background: var(--bg3); border-radius: 2px; overflow: hidden; }
+  #page-dashboard .wf-child-value { font-family: var(--mono); font-size: 12px; font-weight: 700; min-width: 72px; text-align: right; }
 
   #page-dashboard .margin-chip {
     background: var(--green-dim);

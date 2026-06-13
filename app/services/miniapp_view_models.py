@@ -9,7 +9,7 @@ from app.db.date_range import inclusive_date_range_bounds
 from app.db.pg import pg_one
 from app.repositories import income_repo, teams_repo
 from app.services.access import primary_team_id
-from app.services.goal_service import get_team_goal_progress_payload
+from app.services.goal_service import _build_agency_goal_progress, get_team_goal_progress_payload
 from app.services.miniapp_summary_service import (
     _operator_card_payload,
     _operator_income_analytics,
@@ -525,3 +525,271 @@ def project_screen_payload(scope, *, use_cache: bool = True):
     }
     set_cached(cache_key, payload, ttl=30.0)
     return payload, 200, {"project": (time.perf_counter() - t0) * 1000, "total": (time.perf_counter() - t0) * 1000}
+
+
+_MONTHS_RU = (
+    "",
+    "Январь",
+    "Февраль",
+    "Март",
+    "Апрель",
+    "Май",
+    "Июнь",
+    "Июль",
+    "Август",
+    "Сентябрь",
+    "Октябрь",
+    "Ноябрь",
+    "Декабрь",
+)
+
+
+def _approved_income_where():
+    return (
+        "WHERE COALESCE(ie.occurred_at, ie.created_at) >= %s "
+        "AND COALESCE(ie.occurred_at, ie.created_at) < %s AND ie.status='approved'"
+    )
+
+
+def _income_amount_between(date_from: str, date_to: str) -> float:
+    start_ts, end_ts = inclusive_date_range_bounds(date_from, date_to)
+    totals = income_repo.income_totals(_approved_income_where(), (start_ts, end_ts)) or {}
+    return float(totals.get("approved_amount") or 0)
+
+
+def _delta_percent(current: float, previous: float) -> int | None:
+    if previous <= 0:
+        return None
+    return int(round((current - previous) / previous * 100))
+
+
+def _period_label_ru(date_from: str, date_to: str) -> str:
+    try:
+        dt_from = datetime.strptime(str(date_from), "%Y-%m-%d").date()
+        dt_to = datetime.strptime(str(date_to), "%Y-%m-%d").date()
+    except Exception:
+        return "Период"
+    if dt_from.year == dt_to.year and dt_from.month == dt_to.month:
+        return f"{_MONTHS_RU[dt_from.month]} {dt_from.year}"
+    return f"{dt_from.strftime('%d.%m.%Y')} – {dt_to.strftime('%d.%m.%Y')}"
+
+
+def _pace_operator_buckets(scope, agency_goal: dict) -> dict:
+    teams_payload, status = teams_overview_payload(scope)
+    if status != 200:
+        return {"ahead": [], "on_track": [], "behind": []}
+    days_total = max(1, int(agency_goal.get("days_total") or 1))
+    days_elapsed = max(1, int(agency_goal.get("days_elapsed") or 1))
+    ahead: list[dict] = []
+    on_track: list[dict] = []
+    behind: list[dict] = []
+    seen: set[str] = set()
+    for team in (teams_payload or {}).get("teams") or []:
+        for member in team.get("members") or []:
+            op_id = to_str(member.get("operator_id"))
+            if not op_id or op_id in seen:
+                continue
+            seen.add(op_id)
+            target = float(member.get("target_amount") or 0)
+            metrics = member.get("metrics") or {}
+            total = float(metrics.get("standard_amount") or 0) + float(metrics.get("alt_amount") or 0)
+            if target <= 0:
+                continue
+            pct = int(round(total / target * 100))
+            expected = target * (days_elapsed / days_total)
+            pace_ratio = (total / expected) if expected > 0 else 0
+            item = {
+                "name": member.get("name") or "Оператор",
+                "target": round(target, 2),
+                "total": round(total, 2),
+                "pct": pct,
+            }
+            if pace_ratio >= 1.0 or pct >= 100:
+                ahead.append(item)
+            elif pace_ratio >= 0.85:
+                on_track.append(item)
+            else:
+                behind.append(item)
+    ahead.sort(key=lambda x: x.get("pct") or 0, reverse=True)
+    on_track.sort(key=lambda x: x.get("pct") or 0, reverse=True)
+    behind.sort(key=lambda x: x.get("pct") or 0)
+    return {"ahead": ahead[:8], "on_track": on_track[:8], "behind": behind[:8]}
+
+
+def _dashboard_forecast(month_total: float, agency_goal: dict, *, margin_percent: float) -> dict:
+    goal_amount = float(agency_goal.get("goal_amount") or 0)
+    days_total = max(1, int(agency_goal.get("days_total") or 1))
+    days_elapsed = max(1, int(agency_goal.get("days_elapsed") or 1))
+    days_left = max(0, int(agency_goal.get("days_left") or 0))
+    avg = month_total / days_elapsed if days_elapsed > 0 else 0
+    projected = round(avg * days_total)
+    progress_pct = int(round(month_total / goal_amount * 100)) if goal_amount > 0 else 0
+    gap = max(0, round(goal_amount - month_total)) if goal_amount > 0 else 0
+    daily_needed = round(gap / days_left) if days_left > 0 and gap > 0 else 0
+    margin = float(margin_percent or 0)
+    net_profit_projected = round(projected * margin / 100) if projected > 0 else 0
+    return {
+        "projected": projected,
+        "net_profit_projected": net_profit_projected,
+        "progress_pct": progress_pct,
+        "gap": gap,
+        "days_left": days_left,
+        "daily_needed": daily_needed,
+    }
+
+
+def _build_dashboard_payload(scope, *, operator_payload=None, model_payload=None) -> dict:
+    agency_goal = _build_agency_goal_progress()
+    date_from = str(agency_goal.get("date_from") or _period_bounds("month")[0])
+    date_to = str(agency_goal.get("date_to") or _period_bounds("month")[1])
+    month_analytics, month_status = _analytics_period_payload(
+        scope,
+        "month",
+        operator_payload=operator_payload,
+        model_payload=model_payload,
+    )
+    if month_status != 200:
+        return month_analytics
+    approved_amount = float((month_analytics.get("totals") or {}).get("approved_amount") or 0)
+    finance = dict(month_analytics.get("finance") or {})
+    margin_percent = float(finance.get("margin_percent") or 0)
+    payroll_total = float(finance.get("payroll_total") or 0)
+    expense_total = float(finance.get("expense_total") or 0)
+    net_profit = float(finance.get("net_profit") or 0)
+
+    today = datetime.now(timezone.utc).date()
+    today_str = today.isoformat()
+    yesterday_str = (today - timedelta(days=1)).isoformat()
+    day_before_str = (today - timedelta(days=2)).isoformat()
+    today_amount = _income_amount_between(today_str, today_str)
+    yesterday_amount = _income_amount_between(yesterday_str, yesterday_str)
+    day_before_amount = _income_amount_between(day_before_str, day_before_str)
+
+    prev_from, prev_to, _ = _period_bounds("prevmonth")
+    prev_amount = _income_amount_between(prev_from, prev_to)
+
+    goal_amount = float(agency_goal.get("goal_amount") or 0)
+    done_amount = float(agency_goal.get("total") or 0)
+    expected_by_now = float(agency_goal.get("expected_by_now") or 0)
+    progress_pct = int(agency_goal.get("pct") or 0)
+    pace_pct = int(round(done_amount / expected_by_now * 100)) if expected_by_now > 0 else 0
+
+    start_ts, end_ts = inclusive_date_range_bounds(date_from, date_to)
+    channel_rows = income_repo.income_totals_by_payment_channel(
+        _approved_income_where(),
+        (start_ts, end_ts),
+    )
+    channel_total = sum(float(row.get("amount") or 0) for row in channel_rows) or approved_amount or 1
+    channels = []
+    for row in channel_rows:
+        amount = round(float(row.get("amount") or 0))
+        channels.append(
+            {
+                "key": str(row.get("channel_key") or ""),
+                "label": str(row.get("label") or "—"),
+                "amount": amount,
+                "pct": int(round(amount / channel_total * 100)) if channel_total > 0 else 0,
+            }
+        )
+
+    now = datetime.now(timezone.utc).isoformat()
+    return {
+        "ok": True,
+        "screen": "dashboard",
+        "period": {
+            "label": _period_label_ru(date_from, date_to),
+            "from": date_from,
+            "to": date_to,
+        },
+        "radar": {
+            "today": {
+                "amount": round(today_amount),
+                "delta_pct": _delta_percent(today_amount, yesterday_amount),
+            },
+            "yesterday": {
+                "amount": round(yesterday_amount),
+                "delta_pct": _delta_percent(yesterday_amount, day_before_amount),
+            },
+            "pace": {
+                "progress_pct": progress_pct,
+                "pace_pct": pace_pct,
+                "goal_amount": round(goal_amount),
+                "done_amount": round(done_amount),
+                "operators": _pace_operator_buckets(scope, agency_goal),
+            },
+            "forecast": _dashboard_forecast(approved_amount, agency_goal, margin_percent=margin_percent),
+        },
+        "snapshot": {
+            "revenue": {
+                "amount": round(approved_amount),
+                "delta_pct": _delta_percent(approved_amount, prev_amount),
+            },
+            "net_profit": {
+                "amount": round(net_profit),
+                "margin_pct": int(margin_percent),
+            },
+            "expenses": {
+                "total": round(payroll_total + expense_total),
+                "payroll": round(payroll_total),
+                "operating": round(expense_total),
+            },
+        },
+        "waterfall": {
+            "revenue": {
+                "amount": round(approved_amount),
+                "children": [
+                    {"key": "payroll", "label": "Зарплаты", "amount": -round(payroll_total)},
+                    {"key": "expenses", "label": "Расходы", "amount": -round(expense_total)},
+                ],
+            },
+            "net_profit": {
+                "amount": round(net_profit),
+                "margin_pct": int(margin_percent),
+                "channels": channels,
+            },
+        },
+        "meta": {
+            "view_model": True,
+            "updated_at": now,
+            "cache": "miss",
+            "finance_ready": finance.get("net_profit") is not None and finance.get("payroll_total") is not None,
+        },
+    }
+
+
+def dashboard_screen_payload(
+    scope,
+    *,
+    operator_payload=None,
+    model_payload=None,
+    use_cache: bool = True,
+):
+    t0 = time.perf_counter()
+    if not bool(getattr(scope, "is_owner", False)):
+        return {"ok": False, "error": "forbidden"}, 403, {"dashboard": (time.perf_counter() - t0) * 1000}
+    if not bool(getattr(scope, "is_admin", False)):
+        return {"ok": False, "error": "forbidden"}, 403, {"dashboard": (time.perf_counter() - t0) * 1000}
+
+    cache_key = make_scope_key(scope, "dashboard")
+    if use_cache:
+        cached = get_cached(cache_key)
+        if cached:
+            finance_ready = bool((cached.get("meta") or {}).get("finance_ready"))
+            waterfall = cached.get("waterfall") or {}
+            if not finance_ready and not waterfall.get("revenue"):
+                cached = None
+        if cached:
+            cached = dict(cached)
+            cached.setdefault("meta", {})["cache"] = "hit"
+            return cached, 200, {"cache": 0.0, "total": (time.perf_counter() - t0) * 1000}
+
+    payload = _build_dashboard_payload(
+        scope,
+        operator_payload=operator_payload,
+        model_payload=model_payload,
+    )
+    if not payload.get("ok"):
+        status = 403 if payload.get("error") == "forbidden" else 500
+        return payload, status, {"dashboard": (time.perf_counter() - t0) * 1000}
+    set_cached(cache_key, payload, ttl=30.0)
+    return payload, 200, {"dashboard": (time.perf_counter() - t0) * 1000, "total": (time.perf_counter() - t0) * 1000}

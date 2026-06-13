@@ -19,6 +19,7 @@
     screenIncome: { key: "screen:income", ttlMs: 30000 },
     screenProfile: { key: "screen:profile", ttlMs: 15000 },
     screenProject: { key: "screen:project", ttlMs: 30000 },
+    screenDashboard: { key: "screen:dashboard", ttlMs: 30000 },
   };
 
   global.MiniAppDomainRegistry = {

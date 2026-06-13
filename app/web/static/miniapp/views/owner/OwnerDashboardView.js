@@ -1,28 +1,145 @@
-// Owner Dashboard v2 — static UI mock (design from owner dashboard v2.html)
+// Owner Dashboard — VM-driven live sections + static mock blocks
 let __ownerDashActiveRadar = null;
+let __ownerDashActiveWaterfall = null;
 
-const OWNER_DASHBOARD_HTML = `<div class="phone-wrap"><div class="phone">
-<!-- HEADER -->
+function _odEsc(v) {
+  return typeof escapeHtml === "function" ? escapeHtml(String(v ?? "")) : String(v ?? "");
+}
+function _odFmt(n) {
+  return typeof fmtA === "function" ? fmtA(Number(n) || 0) : ("$" + Math.round(Number(n) || 0));
+}
+function _odFmtCompact(n) {
+  const v = Math.round(Number(n) || 0);
+  if (Math.abs(v) >= 1000000) return "$" + (v / 1000000).toFixed(1).replace(".", ",") + "M";
+  if (Math.abs(v) >= 1000) return "$" + (v / 1000).toFixed(1).replace(".", ",") + "K";
+  return _odFmt(v);
+}
+function _odDeltaBadge(pct, suffix) {
+  if (pct == null || pct === "") return `<span class="dim">${suffix || "—"}</span>`;
+  const n = Number(pct);
+  if (n >= 0) return `<span class="badge-up">↑ +${n}%</span> <span class="dim">${suffix || ""}</span>`;
+  return `<span class="badge-down">↓ ${n}%</span> <span class="dim">${suffix || ""}</span>`;
+}
+function _odInitials(name) {
+  const parts = String(name || "?").trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
+function _odBarWidth(value, maxValue) {
+  const max = Math.max(Number(maxValue) || 0, 1);
+  return Math.max(4, Math.min(100, Math.round((Math.abs(Number(value) || 0) / max) * 100)));
+}
+
+function _buildPaceOperatorsHtml(operators) {
+  const ops = operators || {};
+  const sections = [
+    { key: "ahead", title: "🏃 Обгоняют план", color: "var(--green)", valClass: "green", pctClass: "badge-up" },
+    { key: "on_track", title: "⚡ Идут в темп", color: "var(--gold)", valClass: "", pctClass: "" },
+    { key: "behind", title: "⚠️ Отстают", color: "var(--red)", valClass: "red", pctClass: "badge-down" },
+  ];
+  let html = "";
+  sections.forEach((sec, idx) => {
+    const rows = Array.isArray(ops[sec.key]) ? ops[sec.key] : [];
+    if (!rows.length) return;
+    html += `<div style="font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:${sec.color};margin:${idx === 0 ? "0 0 10px" : "12px 0 10px"}">${sec.title}</div>`;
+    rows.forEach((row) => {
+      const valStyle = sec.valClass === "" ? 'style="color:var(--blue)"' : `class="chatter-val ${sec.valClass}"`;
+      const pctStyle = sec.pctClass ? `class="chatter-pct ${sec.pctClass}"` : 'style="color:var(--blue)"';
+      html += `<div class="chatter-row">
+        <div class="chatter-avatar" style="background:rgba(99,102,241,0.15);color:var(--blue)">${_odEsc(_odInitials(row.name))}</div>
+        <div><div class="chatter-name">${_odEsc(row.name)}</div><div class="chatter-meta">Цель ${_odFmt(row.target)}</div></div>
+        <div class="chatter-right"><div ${valStyle}>${_odFmt(row.total)}</div><div ${pctStyle}>${Number(row.pct || 0)}%</div></div>
+      </div>`;
+    });
+  });
+  return html || `<div style="font-size:12px;color:var(--text3)">Нет операторов с целями</div>`;
+}
+
+function _buildWaterfallHtml(waterfall) {
+  const wf = waterfall || {};
+  const revenue = wf.revenue || {};
+  const net = wf.net_profit || {};
+  const revAmount = Number(revenue.amount || 0);
+  const childRows = Array.isArray(revenue.children) ? revenue.children : [];
+  const channelRows = Array.isArray(net.channels) ? net.channels : [];
+  const maxChild = Math.max(revAmount, ...childRows.map((c) => Math.abs(Number(c.amount) || 0)), 1);
+  const maxChannel = Math.max(...channelRows.map((c) => Number(c.amount) || 0), 1);
+
+  const revenueChildren = childRows.map((row) => {
+    const amt = Number(row.amount) || 0;
+    return `<div class="wf-child-row">
+      <div class="wf-child-label">${_odEsc(row.label || row.key)}</div>
+      <div class="wf-child-bar-wrap"><div class="wf-bar" style="width:${_odBarWidth(amt, maxChild)}%;background:var(--red)"></div></div>
+      <div class="wf-child-value red">${amt < 0 ? "−" : ""}${_odFmt(Math.abs(amt))}</div>
+    </div>`;
+  }).join("");
+
+  const channelChildren = channelRows.map((row) => {
+    const amt = Number(row.amount) || 0;
+    return `<div class="wf-child-row">
+      <div class="wf-child-label">${_odEsc(row.label || row.key)} <span class="dim">${Number(row.pct || 0)}%</span></div>
+      <div class="wf-child-bar-wrap"><div class="wf-bar" style="width:${_odBarWidth(amt, maxChannel)}%;background:var(--green)"></div></div>
+      <div class="wf-child-value green">${_odFmt(amt)}</div>
+    </div>`;
+  }).join("");
+
+  const netAmount = Number(net.amount || 0);
+  const margin = Number(net.margin_pct || 0);
+
+  return `<div class="waterfall-wrap"><div class="waterfall-card">
+    <div class="wf-row wf-total expandable" onclick="toggleWaterfall('revenue')">
+      <div class="wf-arrow">▶</div>
+      <div class="wf-label">Выручка</div>
+      <div class="wf-bar-wrap"><div class="wf-bar" style="width:100%;background:var(--green)"></div></div>
+      <div class="wf-value green">${_odFmt(revAmount)}</div>
+    </div>
+    <div class="wf-children" id="wf-revenue">${revenueChildren}</div>
+    <div class="wf-row wf-total expandable" onclick="toggleWaterfall('net_profit')">
+      <div class="wf-arrow">★</div>
+      <div class="wf-label">Чистая прибыль</div>
+      <div class="wf-bar-wrap"><div class="wf-bar" style="width:${_odBarWidth(netAmount, revAmount)}%;background:var(--green)"></div></div>
+      <div class="wf-value">${_odFmt(netAmount)} <span class="margin-chip">${margin}%</span></div>
+    </div>
+    <div class="wf-children" id="wf-net_profit">${channelChildren || `<div class="wf-child-row"><div class="wf-child-label dim">Нет данных по каналам</div></div>`}</div>
+  </div></div>`;
+}
+
+function buildDashboardHtml(vm) {
+  const period = vm.period || {};
+  const radar = vm.radar || {};
+  const today = radar.today || {};
+  const yesterday = radar.yesterday || {};
+  const pace = radar.pace || {};
+  const forecast = radar.forecast || {};
+  const snapshot = vm.snapshot || {};
+  const revenue = snapshot.revenue || {};
+  const netProfit = snapshot.net_profit || {};
+  const expenses = snapshot.expenses || {};
+  const goalAmount = Number(pace.goal_amount || 0);
+  const progressPct = Number(pace.progress_pct || 0);
+  const doneAmount = Number(pace.done_amount || 0);
+  const projected = Number(forecast.projected || 0);
+
+  return `<div class="phone-wrap"><div class="phone">
   <div class="header">
     <div class="header-left">
       <div class="logo-dot">M</div>
       <div>
         <div class="header-title">Owner Dashboard</div>
-        <div class="header-sub">Июнь 2026</div>
+        <div class="header-sub">${_odEsc(period.label || "Период")}</div>
       </div>
     </div>
     <div class="header-right">
-      <div class="period-badge">Июнь ▾</div>
+      <div class="period-badge">${_odEsc((period.label || "Период").split(" ")[0] || "Период")} ▾</div>
       <div class="alert-btn" onclick="scrollToAlerts()">
         🔔
         <div class="alert-dot"></div>
       </div>
     </div>
   </div>
-
   <div class="scroll-area">
-
-    <!-- ── AGENCY HEALTH ── -->
+<!-- ── AGENCY HEALTH ── -->
     <div class="section-label">Agency Health</div>
     <div class="health-wrap">
       <div class="health-card">
@@ -45,42 +162,36 @@ const OWNER_DASHBOARD_HTML = `<div class="phone-wrap"><div class="phone">
       </div>
     </div>
 
-    <!-- ── RADAR ── -->
+    
     <div class="section-label">Radar</div>
     <div class="radar-wrap">
       <div class="radar-grid">
-
         <div class="radar-card" style="--accent-color: var(--blue)" onclick="toggleRadar('today')">
           <div class="radar-card-icon">📅</div>
           <div class="radar-card-label">Сегодня</div>
-          <div class="radar-card-value">$3 420</div>
-          <div class="radar-card-sub"><span class="badge-up">↑ +12%</span> vs вчера</div>
+          <div class="radar-card-value">${_odFmt(today.amount)}</div>
+          <div class="radar-card-sub">${_odDeltaBadge(today.delta_pct, "vs вчера")}</div>
         </div>
-
         <div class="radar-card" style="--accent-color: var(--text3)" onclick="toggleRadar('yesterday')">
           <div class="radar-card-icon">📆</div>
           <div class="radar-card-label">Вчера</div>
-          <div class="radar-card-value">$3 051</div>
-          <div class="radar-card-sub"><span class="badge-down">↓ −3%</span> vs позавчера</div>
+          <div class="radar-card-value">${_odFmt(yesterday.amount)}</div>
+          <div class="radar-card-sub">${_odDeltaBadge(yesterday.delta_pct, "vs позавчера")}</div>
         </div>
-
         <div class="radar-card" style="--accent-color: var(--gold)" onclick="toggleRadar('pace')">
           <div class="radar-card-icon">⚡</div>
           <div class="radar-card-label">Темп</div>
-          <div class="radar-card-value gold">87%</div>
-          <div class="radar-card-sub">плана месяца</div>
+          <div class="radar-card-value gold">${goalAmount > 0 ? progressPct + "%" : "—"}</div>
+          <div class="radar-card-sub">${goalAmount > 0 ? `${_odFmt(doneAmount)} из ${_odFmt(goalAmount)}` : "план не задан"}</div>
         </div>
-
         <div class="radar-card" style="--accent-color: var(--green)" onclick="toggleRadar('forecast')">
           <div class="radar-card-icon">🎯</div>
           <div class="radar-card-label">Прогноз</div>
-          <div class="radar-card-value green">$78.2K</div>
-          <div class="radar-card-sub">из $90K цели</div>
+          <div class="radar-card-value green">${_odFmtCompact(projected)}</div>
+          <div class="radar-card-sub">${goalAmount > 0 ? `из ${_odFmtCompact(goalAmount)} цели` : "цель не задана"}</div>
         </div>
-
       </div>
-
-      <!-- Expand panels -->
+<!-- Expand panels -->
       <div class="radar-expand" id="radar-today">
         <div class="radar-expand-inner">
           <div style="font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:var(--text3);margin-bottom:12px">Чатеры сегодня</div>
@@ -156,111 +267,53 @@ const OWNER_DASHBOARD_HTML = `<div class="phone-wrap"><div class="phone">
         </div>
       </div>
 
+      
       <div class="radar-expand" id="radar-pace">
-        <div class="radar-expand-inner">
-          <div style="font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:var(--green);margin-bottom:10px">🏃 Обгоняют план</div>
-          <div class="chatter-row">
-            <div class="chatter-avatar" style="background:rgba(34,197,94,0.15);color:var(--green)">АМ</div>
-            <div><div class="chatter-name">Alex M.</div><div class="chatter-meta">Цель $22 000</div></div>
-            <div class="chatter-right"><div class="chatter-val green">$19 800</div><div class="chatter-pct badge-up">118%</div></div>
-          </div>
-          <div style="font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:var(--gold);margin:12px 0 10px">⚡ Идут в темп</div>
-          <div class="chatter-row">
-            <div class="chatter-avatar" style="background:rgba(99,102,241,0.15);color:var(--blue)">МК</div>
-            <div><div class="chatter-name">Maria K.</div><div class="chatter-meta">Цель $20 000</div></div>
-            <div class="chatter-right"><div class="chatter-val" style="color:var(--blue)">$18 200</div><div class="chatter-pct" style="color:var(--blue)">91%</div></div>
-          </div>
-          <div style="font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:var(--red);margin:12px 0 10px">⚠️ Отстают</div>
-          <div class="chatter-row">
-            <div class="chatter-avatar" style="background:var(--red-dim);color:var(--red)">ВС</div>
-            <div><div class="chatter-name">Влад С.</div><div class="chatter-meta">Цель $18 000</div></div>
-            <div class="chatter-right"><div class="chatter-val red">$13 320</div><div class="chatter-pct badge-down">74%  −$4 680</div></div>
-          </div>
-        </div>
+        <div class="radar-expand-inner">${_buildPaceOperatorsHtml(pace.operators)}</div>
       </div>
-
       <div class="radar-expand" id="radar-forecast">
         <div class="radar-expand-inner">
           <div class="forecast-block">
             <div class="forecast-label">Если ничего не менять</div>
-            <div class="forecast-row"><span class="forecast-key">Доход месяца</span><span class="forecast-val">$78 200</span></div>
-            <div class="forecast-row"><span class="forecast-key">Чистая прибыль</span><span class="forecast-val">$31 400</span></div>
-            <div class="forecast-row"><span class="forecast-key">Выполнение плана</span><span class="forecast-val">87%</span></div>
+            <div class="forecast-row"><span class="forecast-key">Доход месяца</span><span class="forecast-val">${_odFmt(projected)}</span></div>
+            <div class="forecast-row"><span class="forecast-key">Чистая прибыль</span><span class="forecast-val">${_odFmt(forecast.net_profit_projected)}</span></div>
+            <div class="forecast-row"><span class="forecast-key">Выполнение плана</span><span class="forecast-val">${Number(forecast.progress_pct || 0)}%</span></div>
             <div class="forecast-need">
               <div class="forecast-need-title">Чтобы выполнить план</div>
-              <div class="forecast-need-row"><span class="dim">Ещё нужно</span><span class="fval">$11 800</span></div>
-              <div class="forecast-need-row"><span class="dim">Дней осталось</span><span class="fval">18</span></div>
-              <div class="forecast-need-row"><span class="dim">Нужно в день</span><span class="fval">$655</span></div>
+              <div class="forecast-need-row"><span class="dim">Ещё нужно</span><span class="fval">${_odFmt(forecast.gap)}</span></div>
+              <div class="forecast-need-row"><span class="dim">Дней осталось</span><span class="fval">${Number(forecast.days_left || 0)}</span></div>
+              <div class="forecast-need-row"><span class="dim">Нужно в день</span><span class="fval">${_odFmt(forecast.daily_needed)}</span></div>
             </div>
           </div>
         </div>
       </div>
-
-    </div><!-- /radar-wrap -->
-
-    <!-- ── AGENCY SNAPSHOT ── -->
+    </div>
     <div class="section-label">Финансовый снимок</div>
     <div class="snapshot-wrap">
       <div class="snapshot-grid">
         <div class="snap-card" style="--snap-color: var(--green)">
           <div class="snap-icon">💰</div>
           <div class="snap-label">Выручка</div>
-          <div class="snap-value">$54K</div>
-          <div class="snap-sub"><span class="badge-up">↑ +14%</span> <span class="dim">vs май</span></div>
+          <div class="snap-value">${_odFmtCompact(revenue.amount)}</div>
+          <div class="snap-sub">${_odDeltaBadge(revenue.delta_pct, "vs прошл. мес")}</div>
         </div>
         <div class="snap-card" style="--snap-color: var(--blue)">
           <div class="snap-icon">📈</div>
           <div class="snap-label">Чистая прибыль</div>
-          <div class="snap-value green">$21.8K</div>
-          <div class="snap-sub"><span class="margin-chip">40.4%</span></div>
+          <div class="snap-value green">${_odFmtCompact(netProfit.amount)}</div>
+          <div class="snap-sub"><span class="margin-chip">${Number(netProfit.margin_pct || 0)}%</span></div>
         </div>
         <div class="snap-card" style="--snap-color: var(--gold)">
-          <div class="snap-icon">🏦</div>
-          <div class="snap-label">Ликвидность</div>
-          <div class="snap-value gold">$38.4K</div>
-          <div class="snap-sub"><span class="dim">все кошельки</span></div>
-        </div>
-        <div class="snap-card" style="--snap-color: var(--gold)">
-          <div class="snap-icon">🎯</div>
-          <div class="snap-label">Выполнение</div>
-          <div class="snap-value">87%</div>
-          <div class="snap-sub"><span class="dim">из $90 000</span></div>
+          <div class="snap-icon">💸</div>
+          <div class="snap-label">Расходы</div>
+          <div class="snap-value gold">${_odFmtCompact(expenses.total)}</div>
+          <div class="snap-sub"><span class="dim">зарплата + расходы</span></div>
         </div>
       </div>
     </div>
-
-    <!-- ── PROFIT WATERFALL ── -->
     <div class="section-label">Profit Waterfall</div>
-    <div class="waterfall-wrap">
-      <div class="waterfall-card">
-        <div class="wf-row">
-          <div class="wf-arrow">▶</div>
-          <div class="wf-label">Выручка</div>
-          <div class="wf-bar-wrap"><div class="wf-bar" style="width:100%;background:var(--green)"></div></div>
-          <div class="wf-value green">$54 000</div>
-        </div>
-        <div class="wf-row">
-          <div class="wf-arrow">↓</div>
-          <div class="wf-label">Зарплаты</div>
-          <div class="wf-bar-wrap"><div class="wf-bar" style="width:48%;background:var(--red)"></div></div>
-          <div class="wf-value red">−$18 500</div>
-        </div>
-        <div class="wf-row">
-          <div class="wf-arrow">↓</div>
-          <div class="wf-label">Расходы</div>
-          <div class="wf-bar-wrap"><div class="wf-bar" style="width:22%;background:var(--red)"></div></div>
-          <div class="wf-value red">−$13 700</div>
-        </div>
-        <div class="wf-row wf-total">
-          <div class="wf-arrow">★</div>
-          <div class="wf-label">Чистая прибыль</div>
-          <div class="wf-bar-wrap"><div class="wf-bar" style="width:40%;background:var(--green)"></div></div>
-          <div class="wf-value">$21 800 <span class="margin-chip">40%</span></div>
-        </div>
-      </div>
-    </div>
-
-    <!-- ── MONEY MAP ── -->
+    ${_buildWaterfallHtml(vm.waterfall)}
+<!-- ── MONEY MAP ── -->
     <div class="section-label">Money Map</div>
     <div class="money-wrap">
       <div class="money-total">
@@ -507,9 +560,9 @@ const OWNER_DASHBOARD_HTML = `<div class="phone-wrap"><div class="phone">
     </div>
 
     <div class="spacer" style="height:40px"></div>
-  </div><!-- /scroll-area -->
-
+  </div>
 </div></div>`;
+}
 
 function renderOwnerDashboard() {
   if (!isCurrentOwner()) {
@@ -518,8 +571,46 @@ function renderOwnerDashboard() {
   }
   const el = document.getElementById("page-dashboard");
   if (!el) return;
-  el.innerHTML = OWNER_DASHBOARD_HTML;
+  const vm = typeof getDashboardScreenVm === "function" ? getDashboardScreenVm() : null;
+  const ready = vm && (typeof dashboardScreenReady === "function" ? dashboardScreenReady(vm) : !!vm.ok);
+  if (!ready) {
+    const err = typeof screenLoadError === "function" ? screenLoadError("dashboard") : null;
+    if (err && typeof screenErrorHtml === "function") {
+      el.innerHTML = screenErrorHtml("dashboard", "Dashboard", err);
+      return;
+    }
+    el.innerHTML = `<div class="card" style="margin:12px"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка dashboard...</div></div>`;
+    if (typeof ensureScreenLoaded === "function") {
+      ensureScreenLoaded("dashboard", { tries: 2, force: false, keepStale: true })
+        .then(() => renderOwnerDashboard())
+        .catch(() => renderOwnerDashboard());
+    }
+    return;
+  }
+  el.innerHTML = buildDashboardHtml(vm);
   __ownerDashActiveRadar = null;
+  __ownerDashActiveWaterfall = null;
+}
+
+
+function toggleWaterfall(id) {
+  const root = document.getElementById("page-dashboard");
+  if (!root) return;
+  const panel = root.querySelector("#wf-" + id);
+  const rows = root.querySelectorAll(".wf-row.expandable");
+  if (!panel) return;
+  if (__ownerDashActiveWaterfall === id) {
+    panel.classList.remove("open");
+    rows.forEach((r) => r.classList.remove("open"));
+    __ownerDashActiveWaterfall = null;
+    return;
+  }
+  root.querySelectorAll(".wf-children").forEach((p) => p.classList.remove("open"));
+  rows.forEach((r) => r.classList.remove("open"));
+  panel.classList.add("open");
+  const row = root.querySelector(`.wf-row.expandable[onclick*="${id}"]`);
+  if (row) row.classList.add("open");
+  __ownerDashActiveWaterfall = id;
 }
 
 function toggleRadar(id) {
