@@ -216,13 +216,14 @@ function renderOperatorTeamRankBadge(rank, total){
 }
 
 function _renderOpTeamTab(op){
+  const hasTeam = typeof operatorHasTeam === "function" ? operatorHasTeam(op) : false;
   const targetInfo=getTeamOperatorTarget(op);
   const { ownTeam, goalInfo } = getOperatorTeamContext(op);
   const dailySeries = buildOperatorGoalPeriodDailySeries(op, goalInfo);
   const vmProgress = typeof getTeamProgressFromVm === "function" ? getTeamProgressFromVm() : null;
-  const teamTotal = ownTeam ? Number(ownTeam.metrics?.total_amount || 0) : Number(vmProgress?.teamTotal || 0);
-  const teamGoal = ownTeam ? Number(ownTeam.goal?.goal_amount || 0) : Number(vmProgress?.teamGoal || 0);
-  const teamPct = ownTeam ? Number(ownTeam.metrics?.goal_percent || 0) : Number(vmProgress?.teamPct || 0);
+  const teamTotal = hasTeam && ownTeam ? Number(ownTeam.metrics?.total_amount || 0) : 0;
+  const teamGoal = hasTeam && ownTeam ? Number(ownTeam.goal?.goal_amount || 0) : 0;
+  const teamPct = hasTeam && ownTeam ? Number(ownTeam.metrics?.goal_percent || 0) : 0;
   const teamRemaining = Math.max(0, teamGoal - teamTotal);
   const opPeriodEarned=Number(targetInfo.total || dailySeries.totals.reduce((sum, value)=>sum + value, 0) || op.earned || 0);
   const opPersonalGoal=Number(targetInfo.targetAmount||op.goal||0);
@@ -232,12 +233,18 @@ function _renderOpTeamTab(op){
   const pct=opPersonalGoal>0?Math.min(Math.round(opPeriodEarned/opPersonalGoal*100),100):0;
   const opGoalReached=opPersonalGoal>0 && opPeriodEarned>=opPersonalGoal;
   const opGoalTargetColor=opGoalReached?"var(--green)":"var(--orange)";
-  const operatorTotals = vmProgress?.operatorTotals || TEAM_OPERATOR_PERIOD_TOTALS || [];
+  const operatorTotals = hasTeam ? (vmProgress?.operatorTotals || TEAM_OPERATOR_PERIOD_TOTALS || []) : [];
   const totalsByTg = new Map(operatorTotals.map(x=>[String(x.telegram_id||""), Number(x.total||0)]));
-  const rankInfo = resolveOperatorTeamRank(op, ownTeam, totalsByTg);
-  const rankBadge = renderOperatorTeamRankBadge(rankInfo.rank, rankInfo.total);
+  const rankInfo = hasTeam ? resolveOperatorTeamRank(op, ownTeam, totalsByTg) : { rank: 0, total: 0 };
+  const rankBadge = hasTeam ? renderOperatorTeamRankBadge(rankInfo.rank, rankInfo.total) : "";
 
-  const teamCard=ownTeam
+  const teamCard=!hasTeam
+    ? `<div class="card" style="padding:16px 14px;text-align:center;border-color:rgba(248,113,113,.28);background:rgba(248,113,113,.08);margin-bottom:10px">
+      <div style="font-size:28px;margin-bottom:8px">👥</div>
+      <div style="font-size:14px;font-weight:800;margin-bottom:6px">Вы не в команде</div>
+      <div style="font-size:12px;color:var(--hint);line-height:1.45">Командная цель и рейтинг появятся после добавления в состав команды.</div>
+    </div>`
+    : ownTeam
     ? renderTeamGoalCardV3(ownTeam, { canEdit:false, showEdit:false, showClose:false, hideWarn:true, hideMetrics:true, headExtra:rankBadge, hideRing:true, headTitle:"Моя команда", goalLabel:"Цель команды" })
     : `<div class="goal-card-v3 team" style="--team-color:var(--blue)">
       <div class="goal-v3-head"><div class="goal-v3-head-main"><div class="goal-v3-head-text"><div class="goal-v3-title">Моя команда</div></div></div><div class="goal-v3-actions">${rankBadge}<div class="goal-v3-period">${goalInfo.daysLeft} дн. осталось</div></div></div>

@@ -468,8 +468,28 @@ function setPaymentRequisites(rows, version){
   })));
   PAYMENT_REQUISITES_VERSION = String(version||"");
   const after = JSON.stringify(PAYMENT_REQUISITES.map(r=>[r.id,r.group_id,r.payment_type,r.network,r.value,r.is_active,r.updated_at]));
-  return before !== after;
+  const changed = before !== after;
+  if(changed && typeof syncIncomeVmRequisites === "function") syncIncomeVmRequisites();
+  return changed;
 }
+function syncIncomeVmRequisites(){
+  const full = typeof getIncomeScreenVmFull === "function" ? getIncomeScreenVmFull() : null;
+  if(!full) return;
+  const next = {
+    ...full,
+    requisites: {
+      ...(full.requisites || {}),
+      requisites: PAYMENT_REQUISITES.slice(),
+      version: PAYMENT_REQUISITES_VERSION,
+      tree: PAYMENT_REQUISITES_TREE,
+      groups: full.requisites?.groups || [],
+    },
+  };
+  window.MiniAppStore?.setScreenData?.("income", next);
+  window.MiniAppQueryClient?.setQueryData?.("screen:income", next);
+}
+window.syncIncomeVmRequisites = syncIncomeVmRequisites;
+window.replacePaymentRequisites = setPaymentRequisites;
 function setPaymentRequisitesTree(tree){
   PAYMENT_REQUISITES_TREE = tree && tree.buckets ? tree : { buckets: [] };
 }
@@ -577,6 +597,7 @@ async function loadPaymentRequisites(includeInactive=false){
     } else {
       setPaymentRequisitesTree(buildRequisitesTreeClient(d.groups || [], rows));
     }
+    if(typeof syncIncomeVmRequisites === "function") syncIncomeVmRequisites();
     return changed;
   }catch(e){
     console.warn("loadPaymentRequisites failed", e);
@@ -615,14 +636,10 @@ function _requisiteMatchesIncomeSub(r, subtype){
 function activeRequisitesForCurrentIncome(){
   if(S.incType?.id!=="alt" || !S.incSub) return [];
   const subtype = S.incSub.id;
-  const vmRows = window.MiniAppStore?.getScreenVm?.("income")?.requisites?.requisites;
-  const source = Array.isArray(vmRows) ? vmRows : PAYMENT_REQUISITES;
-  return source.filter(r=>r.is_active && _requisiteMatchesIncomeSub(r, subtype));
+  return PAYMENT_REQUISITES.filter(r=>r.is_active && _requisiteMatchesIncomeSub(r, subtype));
 }
 function selectedIncomeRequisite(){
-  const vmRows = window.MiniAppStore?.getScreenVm?.("income")?.requisites?.requisites;
-  const source = Array.isArray(vmRows) ? vmRows : PAYMENT_REQUISITES;
-  return source.find(r=>String(r.id)===String(S.incMeta.requisiteId||"")) || null;
+  return PAYMENT_REQUISITES.find(r=>String(r.id)===String(S.incMeta.requisiteId||"")) || null;
 }
 function setIncomeRequisite(id){
   S.incMeta.requisiteId=String(id||"");

@@ -286,6 +286,7 @@ async function startLivePolling(){
         }
         if(requisitesChanged && S.page==="income"){
           syncIncomeDraftMeta();
+          if(typeof syncIncomeVmRequisites === "function") syncIncomeVmRequisites();
           if(window.MiniAppPageController) window.MiniAppPageController.renderCached("income");
           else renderIncome();
         }

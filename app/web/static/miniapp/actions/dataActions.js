@@ -1146,14 +1146,15 @@ function applyScreenPayload(route, payload){
       window.MiniAppQueryClient?.setQueryData?.("people", nextPeople);
     }
     if(payload.requisites){
-      if(Array.isArray(payload.requisites.requisites) && typeof replacePaymentRequisites === "function"){
-        replacePaymentRequisites(payload.requisites.requisites, payload.requisites.version || "");
+      if(Array.isArray(payload.requisites.requisites) && typeof setPaymentRequisites === "function"){
+        setPaymentRequisites(payload.requisites.requisites, payload.requisites.version || "");
       }
       if(payload.requisites.tree && typeof setPaymentRequisitesTree === "function"){
         setPaymentRequisitesTree(payload.requisites.tree);
       }else if(Array.isArray(payload.requisites.groups) && typeof buildRequisitesTreeClient === "function" && typeof setPaymentRequisitesTree === "function"){
         setPaymentRequisitesTree(buildRequisitesTreeClient(payload.requisites.groups || [], payload.requisites.requisites || []));
       }
+      if(typeof syncIncomeVmRequisites === "function") syncIncomeVmRequisites();
     }
     if(Array.isArray(payload.kpi_subtypes)){
       KPI_SUBTYPES.splice(0, KPI_SUBTYPES.length, ...payload.kpi_subtypes.map(s=>({
