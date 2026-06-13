@@ -7,7 +7,8 @@ from datetime import date, datetime, timedelta, timezone
 
 from app.db.date_range import inclusive_date_range_bounds
 from app.db.pg import pg_one
-from app.repositories import income_repo
+from app.repositories import income_repo, teams_repo
+from app.services.access import primary_team_id
 from app.services.goal_service import get_team_goal_progress_payload
 from app.services.miniapp_summary_service import (
     _operator_card_payload,
@@ -100,6 +101,45 @@ def _operator_team_context(teams_payload: dict | None, operator_id: str | None) 
         "rank": rank,
         "member_metrics": metrics,
     }
+
+
+def _operator_income_team_context(scope, operator_id: str | None) -> dict:
+    if not operator_id:
+        return {"primary_team": None, "members": [], "rank": None}
+    visible = [str(x) for x in (getattr(scope, "visible_team_ids", ()) or ()) if x]
+    team_id = visible[0] if visible else primary_team_id(operator_id)
+    if not team_id:
+        return {"primary_team": None, "members": [], "rank": None}
+    team = teams_repo.get_team(team_id)
+    if not team:
+        return {"primary_team": None, "members": [], "rank": None}
+    members = []
+    for row in teams_repo.list_team_members([team_id]):
+        members.append(
+            {
+                "operator_id": row.get("operator_id"),
+                "telegram_id": row.get("telegram_id"),
+                "tg": row.get("telegram_id"),
+                "name": row.get("display_name") or "",
+                "is_active": row.get("is_active", True),
+            }
+        )
+    primary = {
+        "id": team_id,
+        "name": team.get("name") or "",
+        "members": members,
+    }
+    return {"primary_team": primary, "members": members, "rank": None}
+
+
+def _income_entries_today(rows: list[dict]) -> list[dict]:
+    today = datetime.now(timezone.utc).date().isoformat()
+    out = []
+    for row in rows or []:
+        day = str((row.get("occurred_at") or row.get("created_at") or ""))[:10]
+        if day == today:
+            out.append(row)
+    return out
 
 
 def _operator_progress_payload(teams_payload: dict | None, operator_id: str | None) -> dict:
@@ -366,16 +406,7 @@ def income_screen_payload(scope, *, use_cache: bool = True):
         payload["people"] = {
             "models": models_payload.get("models", []) if models_status == 200 else [],
         }
-        teams_payload, teams_status = teams_overview_payload(scope)
         shift_payload, shift_status = get_shift_session_payload(False, operator_id)
-        shifts_payload, shifts_status = list_shifts_payload(
-            is_admin=False,
-            operator_id=operator_id,
-            date_from="",
-            date_to="",
-            parse_iso_date_fn=parse_iso_date,
-            to_str_fn=to_str,
-        )
         requisites_payload, req_status = get_payment_requisites_tree_payload(
             is_admin=False,
             include_inactive_query=None,
@@ -385,13 +416,12 @@ def income_screen_payload(scope, *, use_cache: bool = True):
             include_inactive_query=None,
             to_str_fn=to_str,
         )
-        analytics = _operator_income_analytics(operator_id)
+        entries = list(payload.get("entries") or [])
         payload["operator"] = _operator_card_payload(operator_id)
-        payload["team"] = _operator_team_context(teams_payload if teams_status == 200 else {}, operator_id)
+        payload["team"] = _operator_income_team_context(scope, operator_id)
         payload["shift"] = {
             "session": (shift_payload or {}).get("session") if shift_status == 200 else None,
             "pending_close": (shift_payload or {}).get("pending_close") if shift_status == 200 else None,
-            "calendar": shifts_payload if shifts_status == 200 else _shift_calendar_payload(operator_id),
         }
         payload["requisites"] = requisites_payload if req_status == 200 else {
             "ok": False,
@@ -400,9 +430,8 @@ def income_screen_payload(scope, *, use_cache: bool = True):
             "tree": {"buckets": []},
         }
         payload["kpi_subtypes"] = kpi_payload.get("subtypes", []) if kpi_status == 200 else []
-        payload["entries_recent"] = analytics.get("entries_recent") or payload.get("entries") or []
-        payload["entries_today"] = analytics.get("entries_today") or []
-        payload["income_analytics"] = analytics
+        payload["entries_recent"] = entries[:40]
+        payload["entries_today"] = _income_entries_today(entries)
         now_d = datetime.now(timezone.utc).date()
         payload["late_income_bounds"] = {
             "min_date": (now_d - timedelta(days=7)).isoformat(),

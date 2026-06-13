@@ -15,12 +15,21 @@
     return global.MiniAppApi.request(`/api/miniapp/income?${params.toString()}`, { cache: "no-store" });
   }
 
-  function create(payload) {
-    return global.MiniAppApi.request("/api/miniapp/income", {
+  function create(payload, opts) {
+    const options = opts || {};
+    const init = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload || {}),
-    });
+    };
+    if (options.signal) init.signal = options.signal;
+    const timeoutMs = Number(options.timeoutMs || 0);
+    if (timeoutMs > 0 && typeof AbortController !== "undefined" && !init.signal) {
+      const controller = new AbortController();
+      init.signal = controller.signal;
+      setTimeout(() => controller.abort(), timeoutMs);
+    }
+    return global.MiniAppApi.request("/api/miniapp/income", init);
   }
 
   function remove(entryId) {

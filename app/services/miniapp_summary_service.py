@@ -212,14 +212,14 @@ def _income_entries_payload(scope, *, limit: int = 120) -> tuple[list[dict], dic
 
 
 def income_summary_payload(scope):
-    rows, totals = _income_entries_payload(scope, limit=120)
+    rows, totals = _income_entries_payload(scope, limit=50)
     if not getattr(scope, "is_admin", False) and not getattr(scope, "operator_id", None):
         return {"ok": False, "error": "not an operator"}, 403
     return {
         "ok": True,
         "entries": rows,
         "totals": totals,
-        "meta": {"summary": True, "limit": 120},
+        "meta": {"summary": True, "limit": 50},
     }, 200
 
 

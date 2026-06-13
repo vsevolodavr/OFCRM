@@ -819,9 +819,6 @@ canvas{max-width:100%;display:block;}
 .chart-wrap{position:relative;overflow:hidden;width:100%}
 
 
-#ptr{height:0;overflow:hidden;display:flex;align-items:center;justify-content:center;transition:height .2s;color:var(--hint);font-size:12px;gap:8px}
-#ptr.show{height:44px}
-
 
 
 /* Owner team page mock visual layer */

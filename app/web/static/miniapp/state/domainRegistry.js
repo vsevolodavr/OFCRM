@@ -16,7 +16,7 @@
     screenStats: { key: "screen:stats", ttlMs: 30000 },
     screenSalary: { key: "screen:salary", ttlMs: 30000 },
     screenAnalytics: { key: "screen:analytics", ttlMs: 30000 },
-    screenIncome: { key: "screen:income", ttlMs: 15000 },
+    screenIncome: { key: "screen:income", ttlMs: 30000 },
     screenProfile: { key: "screen:profile", ttlMs: 15000 },
     screenProject: { key: "screen:project", ttlMs: 30000 },
   };

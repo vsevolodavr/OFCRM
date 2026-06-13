@@ -4,15 +4,25 @@
 function renderIncome(){
   const el=document.getElementById("page-income");
   if(!el) return;
-  renderIncomeForm(el);
-  schedulePersist();
-  const incomeVm = typeof getIncomeScreenVm === "function" ? getIncomeScreenVm() : null;
+  try{
+    renderIncomeForm(el);
+    schedulePersist();
+  }catch(err){
+    console.error("renderIncome failed", err);
+    el.innerHTML = `<div class="card" style="margin:12px;padding:14px">
+      <div style="font-weight:800;color:var(--red)">Не удалось открыть доходы</div>
+      <div style="font-size:12px;color:var(--hint);margin-top:6px">${typeof escapeHtml==="function"?escapeHtml(err?.message||String(err)):(err?.message||"ошибка")}</div>
+      <button class="btn" style="margin-top:10px" onclick="renderIncome()">Повторить</button>
+    </div>`;
+  }
+  const incomeVm = typeof getIncomeRenderContext === "function" ? getIncomeRenderContext() : null;
   const hasKpi = !!((incomeVm?.kpi_subtypes || []).length || (KPI_SUBTYPES || []).length);
   if(!hasKpi && typeof loadKpiSubtypes === "function"){
     loadKpiSubtypes().finally(()=>{
       if(S.page === "income") renderIncome();
     });
   }
+  if(typeof _ensureIncomeScreenHydration === "function") _ensureIncomeScreenHydration();
 }
 
 const SUBTYPES = {
@@ -40,19 +50,18 @@ const SUBTYPES = {
 };
 
 function _incomeVmEntries(key){
-  const incomeVm = typeof getIncomeScreenVm === "function" ? getIncomeScreenVm() : null;
+  if(typeof readOperatorIncomeVm === "function") return readOperatorIncomeVm(key);
+  const incomeVm = typeof getIncomeScreenVmFull === "function" ? getIncomeScreenVmFull() : null;
   const rows = Array.isArray(incomeVm?.[key]) ? incomeVm[key] : [];
   return rows.map(e=>typeof mapIncomeEntryFromApi === "function" ? mapIncomeEntryFromApi(e) : e);
 }
 
 function _incomeRecentRows(){
-  const vmRows = _incomeVmEntries("entries_recent");
-  return vmRows.length ? vmRows : (INCOME_HISTORY || []);
+  return _incomeVmEntries("entries_recent");
 }
 
 function _incomeTodayRows(){
-  const vmRows = _incomeVmEntries("entries_today");
-  return vmRows.length ? vmRows : (INCOME_HISTORY || []);
+  return _incomeVmEntries("entries_today");
 }
 
 function _cryptoPickIcon(kind){
@@ -380,12 +389,25 @@ async function openOperatorCryptoRequisites(){
   mountOperatorRequisitesOverlay();
 }
 function _activeShiftStartMs(){
-  if(typeof normalizeShiftStartMs === "function") return normalizeShiftStartMs(S.shiftStart);
-  const raw = S.shiftStart;
-  if(raw == null || raw === "") return null;
-  if(typeof raw === "number" && !isNaN(raw)) return raw;
-  const ts = new Date(raw).getTime();
-  return isNaN(ts) ? null : ts;
+  if(typeof normalizeShiftStartMs === "function"){
+    const fromState = normalizeShiftStartMs(S.shiftStart);
+    if(fromState != null) return fromState;
+  }else{
+    const raw = S.shiftStart;
+    if(raw != null && raw !== ""){
+      if(typeof raw === "number" && !isNaN(raw)) return raw;
+      const ts = new Date(raw).getTime();
+      if(!isNaN(ts)) return ts;
+    }
+  }
+  const vm = typeof getIncomeScreenVmFull === "function" ? getIncomeScreenVmFull() : null;
+  const started = vm?.shift?.session?.started_at || S.shiftSession?.started_at;
+  if(started && typeof normalizeShiftStartMs === "function") return normalizeShiftStartMs(started);
+  if(started){
+    const ts = new Date(started).getTime();
+    return isNaN(ts) ? null : ts;
+  }
+  return null;
 }
 
 function renderShiftBanner(){
@@ -483,12 +505,17 @@ async function confirmShiftOpen(){
       }
       toast("Ошибка: "+(d.error||"не удалось начать смену")); return;
     }
-    S.shiftStart = d.session?.started_at ? new Date(d.session.started_at).getTime() : Date.now();
-    await Promise.all([
-      Promise.resolve(typeof loadShiftsDomain === "function" ? loadShiftsDomain(true) : loadShifts()).catch(()=>null),
-      Promise.resolve(typeof loadShiftSession === "function" ? loadShiftSession() : null).catch(()=>null),
-      Promise.resolve(typeof loadScreenData === "function" ? loadScreenData("income", { force: true, keepStale: true }) : null).catch(()=>null),
-    ]);
+    if(typeof patchIncomeScreenShift === "function"){
+      patchIncomeScreenShift(d.session || null, d.pending_close || null);
+    }else{
+      S.shiftStart = d.session?.started_at ? new Date(d.session.started_at).getTime() : Date.now();
+      if(typeof applyIncomeShiftSession === "function"){
+        applyIncomeShiftSession({
+          session: d.session || null,
+          pending_close: d.pending_close || null,
+        }, { force: true });
+      }
+    }
     closeSheet();
     toast(d.already_open ? "Смена уже идёт" : "Смена начата ✓");
     pushNotif("Смена начата — удачного дня!","success","🟢");
@@ -515,7 +542,12 @@ async function confirmShiftClose(){
     }
     const mins = parseInt(d.session?.duration_minutes || 0, 10) || 0;
     const h=Math.floor(mins/60), m=mins%60;
-    S.shiftStart=null;
+    if(typeof patchIncomeScreenShift === "function"){
+      patchIncomeScreenShift(null, null, { force: true, allowClear: true });
+    }else{
+      S.shiftStart=null;
+      S.shiftSession=null;
+    }
     S.shiftCloseLoading=false;
     S.shiftCloseDone=true;
     S.shiftCloseNotice={type:"success", text:`Смена закрыта (${h}ч ${String(m).padStart(2,"0")}м)`};
@@ -548,7 +580,7 @@ function mountIncomeInsightBanners(){
   if(!S.isAdmin && op && !operatorHasTeam(op)) return;
   const tm=getOperatorTeamMember(op);
   const teamId=tm && tm.team ? tm.team.id : null;
-  renderInsightBanners(el, { page:"income", teamId, mountId:"insight-banners-income" });
+  renderInsightBanners(el, { page:"income", teamId, mountId:"insight-banners-income", immediate:true });
 }
 
 function finalizeIncomeInsightBanners(el, savedBanners, hadCarousel){
@@ -560,27 +592,48 @@ function finalizeIncomeInsightBanners(el, savedBanners, hadCarousel){
   mountIncomeInsightBanners();
 }
 
+function _ensureIncomeScreenHydration(){
+  if(S.__incomeScreenHydratePromise) return S.__incomeScreenHydratePromise;
+  const hasFullVm = typeof getIncomeScreenVmFull === "function" && !!getIncomeScreenVmFull();
+  if(hasFullVm) return null;
+  const qc = window.MiniAppQueryClient;
+  const incomeTtl = window.MiniAppDomainRegistry?.get?.("screenIncome")?.ttlMs || 30000;
+  if(qc?.isFresh?.("screen:income", incomeTtl)){
+    const cached = qc.getData("screen:income");
+    if(cached?.ok){
+      window.MiniAppStore?.setScreenData?.("income", cached);
+      return null;
+    }
+  }
+  const loadIncomeScreen = typeof loadIncomeScreenFast === "function"
+    ? ()=>loadIncomeScreenFast({ force: false, keepStale: true })
+    : (typeof loadScreenData === "function" ? ()=>loadScreenData("income", { force: false, keepStale: true }) : null);
+  if(!loadIncomeScreen) return null;
+  S.__incomeScreenHydratePromise = loadIncomeScreen()
+    .then(()=>{
+      if(S.page === "income") renderIncome();
+    })
+    .catch(()=>{
+      if(S.page === "income") renderIncome();
+    })
+    .finally(()=>{
+      S.__incomeScreenHydratePromise = null;
+    });
+  return S.__incomeScreenHydratePromise;
+}
+
 function renderIncomeForm(el){
   if(!el) return;
-  const incomeVm = typeof getIncomeScreenVm === "function" ? getIncomeScreenVm() : null;
-  if(!incomeVm){
-    el.innerHTML = `<div class="card" style="margin:12px"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка доходов...</div></div>`;
-    const loadIncomeScreen = typeof ensureScreenLoaded === "function"
-      ? ()=>ensureScreenLoaded("income", { tries: 4, delayMs: 1200 })
-      : (typeof loadScreenData === "function" ? ()=>loadScreenData("income", { force: true, keepStale: true }) : null);
-    if(loadIncomeScreen){
-      loadIncomeScreen()
-        .then(()=>renderIncome())
-        .catch((err)=>{
-          if(S.page !== "income") return;
-          el.innerHTML = typeof screenErrorHtml === "function"
-            ? screenErrorHtml("income", "Страница доходов", err)
-            : `<div class="card" style="margin:12px;text-align:center;color:var(--hint)">Не удалось загрузить доходы</div>`;
-          setTimeout(()=>{ if(S.page==="income") renderIncome(); }, 3000);
-        });
-    }
+  const loadErr = typeof screenLoadError === "function" ? screenLoadError("income") : null;
+  if(loadErr){
+    el.innerHTML = typeof screenErrorHtml === "function"
+      ? screenErrorHtml("income", "Страница доходов", loadErr)
+      : `<div class="card" style="margin:12px;text-align:center;color:var(--hint)">Не удалось загрузить доходы</div>`;
     return;
   }
+  const incomeVm = typeof getIncomeRenderContext === "function"
+    ? getIncomeRenderContext()
+    : (typeof getIncomeScreenVm === "function" ? getIncomeScreenVm() : { ok: true, people: { models: [] }, totals: { today: {} } });
   const savedBanners=el.querySelector("#insight-banners-income");
   const hadCarousel=savedBanners && savedBanners.querySelector(".insight-carousel");
   if(savedBanners) savedBanners.remove();
@@ -597,10 +650,9 @@ function renderIncomeForm(el){
     return;
   }
 
-  const incomeToggle = !S.isAdmin ? renderIncomeEntryToggle() : "";
-  const incomeExpanded = isIncomeFormExpanded();
-
   const shiftStartMs = _activeShiftStartMs();
+  const incomeToggle = !S.isAdmin ? renderIncomeEntryToggle() : "";
+  const incomeExpanded = S.isAdmin || isIncomeFormExpanded();
   // Без открытой смены оператор может внести только долет.
   if(!S.isAdmin && !shiftStartMs && !S.lateIncomeMode){
     const noShiftCard = incomeExpanded ? `<div class="income-entry-panel"><div class="card" style="padding:14px;text-align:center">
@@ -700,20 +752,19 @@ function checkAmtWarn(inp){
 }
 
 async function startLateIncome(){
-  if(typeof ensureScreenLoaded === "function"){
-    try{
-      await ensureScreenLoaded("income", { tries: 3, force: false, keepStale: true });
-    }catch(_e){}
-  }
   S.incomeFormOpen = true;
   S.lateIncomeMode=true;
+  S.incMod=null; S.incType=null; S.incSub=null; S.incMeta={};
+  S.incScreenAttached=false; S.incScreenToken=""; S.incScreenViewUrl=""; S.incSaving=false;
+  S.incSplit=false; S.incSplitWith=""; S.incSplitWithName="";
+  renderIncome();
+  Promise.resolve(typeof loadIncomeScreenFast === "function"
+    ? loadIncomeScreenFast({ force: false, keepStale: true })
+    : null).catch(()=>null);
   await _loadLateIncomeBounds();
   const now = _lateIncomeBounds().now;
   S.lateIncomeDate = _dateToYmd(now);
   S.lateIncomeTime = _timeToHm(now);
-  S.incMod=null; S.incType=null; S.incSub=null; S.incMeta={};
-  S.incScreenAttached=false; S.incScreenToken=""; S.incScreenViewUrl=""; S.incSaving=false;
-  S.incSplit=false; S.incSplitWith=""; S.incSplitWithName="";
   renderIncome();
 }
 
@@ -751,6 +802,7 @@ function showCancelIncomeSheet(i){
     <button class="sheetbtn cancel" onclick="closeSheet()">Закрыть</button>`);
 }
 
+// Zone B — operator income UI (VM only for entry lists; Zone C for admin approve notifications).
 async function confirmCancelIncome(i){
   const comment=document.getElementById("cancel-income-comment")?.value?.trim()||"";
   if(!comment){ toast("Нужно указать комментарий"); return; }
@@ -761,8 +813,12 @@ async function confirmCancelIncome(i){
     const r = await IncomeApi.cancel(h._uuid, { comment });
     const d = await r.json();
     if(!r.ok || !d.ok){ toast("Ошибка: "+(d.error||"не удалось отменить")); return; }
-    await (typeof loadIncomeHistoryDomain === "function" ? loadIncomeHistoryDomain(true) : loadIncomeHistory());
-    if(S.isAdmin) await (typeof loadNotificationsDomain === "function" ? loadNotificationsDomain(true) : loadAdminNotifications());
+    if(S.isAdmin){
+      await (typeof loadIncomeHistoryDomain === "function" ? loadIncomeHistoryDomain(true) : loadIncomeHistory());
+      await (typeof loadNotificationsDomain === "function" ? loadNotificationsDomain(true) : loadAdminNotifications());
+    }else{
+      await (typeof refreshOperatorIncomeScreen === "function" ? refreshOperatorIncomeScreen() : null);
+    }
     closeSheet();
     pushNotif(`Отмена отправлена админу: ${h.model} · ${h.subtype?h.subtype+" · ":""}${h.type}`, "success", "🗑");
     toast("Запрос на отмену отправлен ✓");
@@ -1023,35 +1079,48 @@ async function iSave(submitForReview=false){
     meta.requisite_id = req.id;
     if(S.incSub.groupId) meta.group_id = S.incSub.groupId;
   }
+  const payload = {
+    model_name: S.incMod.name,
+    entry_type: S.incType.id,
+    entry_subtype: subtypeLabel || "",
+    amount: historyAmt,
+    screen_token: S.incScreenToken || "",
+    note: meta.note || "",
+    requisite_id: meta.requisite_id || "",
+    submit_for_review: !!submitForReview,
+    late_income: !!S.lateIncomeMode,
+    late_income_occurred_at: lateIncomeOccurredAt,
+    split: !!(S.incSplit && (S.incType.id === "standard" || S.incType.id === "alt")),
+    split_with_operator_id: S.incSplit ? (S.incSplitWith || "") : "",
+  };
+  if(payload.split && !payload.split_with_operator_id){ toast("Выберите оператора для разделения чека"); return; }
   try{
     S.incSaving=true;
     renderIncome();
-    const payload = {
-      model_name: S.incMod.name,
-      entry_type: S.incType.id,
-      entry_subtype: subtypeLabel || "",
-      amount: historyAmt,
-      screen_token: S.incScreenToken || "",
-      note: meta.note || "",
-      requisite_id: meta.requisite_id || "",
-      submit_for_review: !!submitForReview,
-      late_income: !!S.lateIncomeMode,
-      late_income_occurred_at: lateIncomeOccurredAt,
-      split: !!(S.incSplit && (S.incType.id === "standard" || S.incType.id === "alt")),
-      split_with_operator_id: S.incSplit ? (S.incSplitWith || "") : "",
-    };
-    if(payload.split && !payload.split_with_operator_id){ toast("Выберите оператора для разделения чека"); return; }
-    const r = await IncomeApi.create(payload);
+    const r = await IncomeApi.create(payload, { timeoutMs: 45000 });
     const d = await r.json();
     if(!r.ok || !d.ok){ toast("Ошибка: "+_lateIncomeValidationMessage(d.error, d.details)); return; }
     if(d.status==="review_required"){
-      S.incSaving=false;
-      renderIncome();
       showStandardOcrReview(d.review || {});
       return;
     }
-    await (typeof loadIncomeHistoryDomain === "function" ? loadIncomeHistoryDomain(true) : loadIncomeHistory());
-    if(S.isAdmin) await (typeof loadNotificationsDomain === "function" ? loadNotificationsDomain(true) : loadAdminNotifications());
+    if(d.entry && typeof mapIncomeEntryFromApi === "function"){
+      if(S.isAdmin){
+        const row = mapIncomeEntryFromApi(d.entry);
+        const dupIdx = (INCOME_HISTORY || []).findIndex(h=>String(h._uuid)===String(row._uuid));
+        if(dupIdx >= 0) INCOME_HISTORY.splice(dupIdx, 1);
+        INCOME_HISTORY.unshift(row);
+      }
+    }
+    S.incSaving = false;
+    if(S.isAdmin){
+      renderIncome();
+      Promise.resolve(typeof loadIncomeHistoryDomain === "function" ? loadIncomeHistoryDomain(true) : loadIncomeHistory()).catch(()=>null);
+      Promise.resolve(typeof loadNotificationsDomain === "function" ? loadNotificationsDomain(true) : loadAdminNotifications()).catch(()=>null);
+    }else{
+      await (typeof refreshOperatorIncomeScreen === "function" ? refreshOperatorIncomeScreen() : null);
+      Promise.resolve(typeof refreshOperatorStatsScreen === "function" ? refreshOperatorStatsScreen() : null).catch(()=>null);
+    }
     if(d.deduplicated){
       resetIncomeFlow();
       toast("Запись уже отправлена, дубликат не создан");
@@ -1065,7 +1134,8 @@ async function iSave(submitForReview=false){
     resetIncomeFlow();
     toast((d.entry?.status==="pending_admin" ? "Отправлено админу" : "Сохранено ✓") + lateInfo);
   }catch(e){
-    toast("Ошибка соединения");
+    const timedOut = String(e && e.name || "") === "AbortError";
+    toast(timedOut ? "Слишком долго (OCR). Попробуйте «на ручное подтверждение»." : "Ошибка соединения");
   }finally{
     if(S.incSaving){
       S.incSaving=false;
@@ -1073,4 +1143,15 @@ async function iSave(submitForReview=false){
     }
   }
 }
+
+window.renderIncome = renderIncome;
+window.toggleShift = toggleShift;
+window.confirmShiftOpen = confirmShiftOpen;
+window.startLateIncome = startLateIncome;
+window.toggleIncomeFormOpen = toggleIncomeFormOpen;
+window.iSetMod = iSetMod;
+window.iSetType = iSetType;
+window.iSetSub = iSetSub;
+window.iSave = iSave;
+window.resetIncomeFlow = resetIncomeFlow;
 

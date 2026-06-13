@@ -33,6 +33,9 @@
     document.querySelectorAll(".ni").forEach((el) => el.classList.remove("active"));
     document.getElementById("ni-" + page)?.classList.add("active");
     if (typeof global.AppBackground !== "undefined") global.AppBackground.syncPage(page);
+    if (page === "income" && typeof global.renderIncome === "function") {
+      try { global.renderIncome(); } catch (_e) {}
+    }
   }
 
   function renderCached(route) {
@@ -60,9 +63,20 @@
     return !!(entry && entry.status === "ready");
   }
 
+  function _incomeVmReady(vm) {
+    if (!vm || !vm.ok) return false;
+    if (typeof global.incomeScreenReady === "function") return global.incomeScreenReady(vm);
+    return !!(vm.people && Array.isArray(vm.people.models) && vm.shift);
+  }
+
   function screenReady(route) {
     const page = String(route || current);
     const entry = global.MiniAppStore?.getScreenData?.(page);
+    if (page === "income") {
+      if (entry && entry.status === "ready" && _incomeVmReady(entry.vm)) return true;
+      const cached = global.MiniAppQueryClient?.getData?.("screen:income");
+      return _incomeVmReady(cached);
+    }
     if (!entry || entry.status !== "ready" || !entry.vm || !entry.vm.ok) return false;
     if (page === "stats") {
       if (!global.S?.isAdmin && entry.vm.operator) return !!(entry.vm.operator_progress && entry.vm.income_analytics);
@@ -133,6 +147,7 @@
   function routeTimeoutMs(route) {
     const page = String(route || current);
     if (page === "salary") return 90000;
+    if (page === "income") return 8000;
     if (SCREEN_ROUTES.has(page)) return 20000;
     return 8000;
   }
@@ -160,7 +175,8 @@
   function scheduleScreenRetry(route, version, attempt) {
     const page = String(route || current);
     const tries = Number(attempt || 0);
-    if (!SCREEN_ROUTES.has(page) || screenReady(page) || tries >= 4) return;
+    const maxTries = page === "income" ? 2 : 4;
+    if (!SCREEN_ROUTES.has(page) || screenReady(page) || tries >= maxTries) return;
     setTimeout(() => {
       if (!isCurrent(page, version) || screenReady(page)) return;
       if (typeof global._screenQueryKey === "function") {
@@ -177,7 +193,7 @@
           if (!isCurrent(page, version)) return;
           scheduleScreenRetry(route, version, tries + 1);
         });
-    }, tries === 0 ? 1200 : 2500);
+    }, page === "income" ? (tries === 0 ? 500 : 1200) : (tries === 0 ? 1200 : 2500));
   }
 
   function rerenderWhenCurrent(page, version, promise) {
@@ -199,12 +215,25 @@
     if (SCREEN_ROUTES.has(page)) {
       const screenForce = !!options.force || !screenReady(page);
       if (typeof global.ensureScreenLoaded === "function") {
-        jobs.push(global.ensureScreenLoaded(page, { tries: 1, force: screenForce, delayMs: 800, keepStale: true }));
+        const incomeOpts = page === "income"
+          ? { tries: 1, force: screenForce, delayMs: 0, keepStale: true }
+          : { tries: 1, force: screenForce, delayMs: 800, keepStale: true };
+        jobs.push(global.ensureScreenLoaded(page, incomeOpts));
       } else {
         jobs.push(global.loadScreenData?.(page, { force: screenForce }));
       }
     }
     if (page === "income") {
+      if (!global.S?.isAdmin) {
+        const shiftKnown = !!(
+          global.S?.shiftSession?.started_at
+          || (typeof global.normalizeShiftStartMs === "function" && global.normalizeShiftStartMs(global.S?.shiftStart) != null)
+          || global.getIncomeScreenVmFull?.()?.shift?.session?.started_at
+        );
+        if (!shiftKnown) {
+          jobs.push(Promise.resolve(global.loadShiftSession?.()).catch(() => null));
+        }
+      }
       if (global.S?.isAdmin) {
         jobs.push(global.loadPaymentRequisites?.(true));
         lazyJobs.push(global.loadIncomeHistoryDomain?.(!!options.force));

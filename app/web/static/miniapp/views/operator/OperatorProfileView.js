@@ -970,7 +970,10 @@ function _opCustomIncomeDaySet(){
   const set = new Set();
   if(!op) return set;
   const y = S.opStatsCustomCalYear, m = S.opStatsCustomCalMonth;
-  (INCOME_HISTORY||[]).forEach(h=>{
+  const entries = typeof getOperatorVmApprovedEntries === "function"
+    ? (getOperatorVmApprovedEntries() || [])
+    : [];
+  entries.forEach(h=>{
     if((h.status||"")!=="approved") return;
     if(String(h.tg)!==String(op.tg)) return;
     const d = _entryDate(h);

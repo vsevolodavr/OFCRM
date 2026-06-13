@@ -53,4 +53,6 @@ async function goPage(p){
   document.querySelectorAll(".page").forEach(e=>e.classList.remove("active"));
   document.getElementById("page-"+p)?.classList.add("active");
   if(p==="stats" && typeof renderStats === "function") renderStats();
+  if(p==="income" && typeof renderIncome === "function") renderIncome();
+  if(p==="profile" && typeof renderProfile === "function") renderProfile();
 }

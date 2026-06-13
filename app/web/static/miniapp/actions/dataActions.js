@@ -2,6 +2,16 @@
 // UTILS
 // ═══════════════════════════════════════════════════════════════
 function fmtA(n){ return "$"+Math.round(n).toLocaleString("ru"); }
+
+function escapeHtml(value){
+  return String(value == null ? "" : value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+window.escapeHtml = escapeHtml;
 const NUM_COLOR_GREEN = "var(--green)";
 const NUM_COLOR_RED = "var(--red)";
 const NUM_COLOR_GOLD = "var(--gold)";
@@ -1156,7 +1166,7 @@ function applyScreenPayload(route, payload){
       })));
     }
     if(payload.shift){
-      applyIncomeShiftSession(payload.shift);
+      applyIncomeShiftSession(payload.shift, { force: false });
     }
     if(Array.isArray(payload.entries)){
       applyIncomeSummaryPayload(payload, { skipRecalc: !S.isAdmin });
@@ -1220,29 +1230,154 @@ function normalizeShiftStartMs(raw){
 }
 window.normalizeShiftStartMs = normalizeShiftStartMs;
 
-function applyIncomeShiftSession(shift){
+function applyIncomeShiftSession(shift, opts){
   if(!shift) return;
-  const shiftPayload = {
-    ok: true,
-    ...(shift || {}),
-    ...(shift.calendar || {}),
-  };
-  applyShiftsPayload(shiftPayload);
-  const ts = normalizeShiftStartMs(shift.session?.started_at);
-  if(ts != null) S.shiftStart = ts;
-  S.shiftSession = shift.session || null;
+  const options = opts || {};
+  const incomingSession = shift.session || null;
+  const incomingStarted = normalizeShiftStartMs(incomingSession?.started_at);
+  const localStarted = normalizeShiftStartMs(S.shiftSession?.started_at) ?? normalizeShiftStartMs(S.shiftStart);
+  if(incomingStarted == null && localStarted != null && !options.force){
+    S.shiftPendingClose = shift.pending_close || S.shiftPendingClose || null;
+    S.shiftClosePending = shift.pending_close || S.shiftClosePending || null;
+    return;
+  }
+  if(incomingStarted != null){
+    S.shiftStart = incomingStarted;
+    S.shiftSession = incomingSession;
+  }else if(options.force || options.allowClear){
+    S.shiftStart = null;
+    S.shiftSession = null;
+  }
   S.shiftPendingClose = shift.pending_close || null;
   S.shiftClosePending = shift.pending_close || null;
 }
 window.applyIncomeShiftSession = applyIncomeShiftSession;
 
-function getIncomeScreenVm(){
+function patchIncomeScreenShift(session, pendingClose, opts){
+  const options = opts || {};
+  const patchShift = {
+    session: session || null,
+    pending_close: pendingClose || null,
+  };
+  applyIncomeShiftSession(patchShift, {
+    force: options.force === true || !!session?.started_at,
+    allowClear: options.allowClear === true,
+  });
+  const vm = getIncomeScreenVmFull() || buildIncomeFallbackVm();
+  if(!vm) return;
+  const next = {
+    ...vm,
+    shift: patchShift,
+  };
+  window.MiniAppQueryClient?.setQueryData?.("screen:income", next);
+  window.MiniAppStore?.setScreenData?.("income", next);
+}
+window.patchIncomeScreenShift = patchIncomeScreenShift;
+
+function _bootstrapIncomeModels(){
+  const people = window.MiniAppStore?.getState?.()?.domains?.people
+    || window.MiniAppQueryClient?.getData?.("people");
+  if(Array.isArray(people?.models) && people.models.length) return people.models;
+  if(!Array.isArray(MODELS) || !MODELS.length) return [];
+  return MODELS.map(m=>({
+    id: m._uuid,
+    name: m.name,
+    is_active: m.active !== false,
+    total_earned: m.alltime_earned,
+    standard_earned: m.standard_earned,
+    alt_earned: m.alt_earned,
+    kpi_count: m.kpi_count,
+  }));
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DATA ZONES (do not mix reads across zones)
+//   A — Legacy income: INCOME_HISTORY / loadIncomeHistory (admin analytics, day sheets, realtime)
+//   B — Operator VM: screen:income, screen:stats (operator income + goals UI)
+//   C — Admin notifications: S.adminPaymentApprovals / screen:profile.notifications / NotificationApi
+// ═══════════════════════════════════════════════════════════════
+
+function readOperatorIncomeVm(field){
+  const vm = getIncomeScreenVmFull();
+  if(!vm) return [];
+  const rows = Array.isArray(vm[field]) ? vm[field] : [];
+  return rows.map(e=>typeof mapIncomeEntryFromApi === "function" ? mapIncomeEntryFromApi(e) : e);
+}
+window.readOperatorIncomeVm = readOperatorIncomeVm;
+
+function readAdminIncomeLegacy(){
+  return Array.isArray(INCOME_HISTORY) ? INCOME_HISTORY : [];
+}
+window.readAdminIncomeLegacy = readAdminIncomeLegacy;
+
+async function refreshOperatorIncomeScreen(){
+  if(S.isAdmin) return;
+  if(typeof loadScreenData === "function"){
+    await loadScreenData("income", { force: true, keepStale: true }).catch(()=>null);
+  }
+  if(S.page === "income" && typeof renderIncome === "function") renderIncome();
+}
+window.refreshOperatorIncomeScreen = refreshOperatorIncomeScreen;
+
+async function refreshOperatorStatsScreen(){
+  if(S.isAdmin) return;
+  if(typeof loadScreenData === "function"){
+    await loadScreenData("stats", { force: true, keepStale: true }).catch(()=>null);
+  }
+  if(S.page === "stats" && typeof renderStats === "function") renderStats();
+}
+window.refreshOperatorStatsScreen = refreshOperatorStatsScreen;
+
+function buildIncomeFallbackVm(){
+  const models = _bootstrapIncomeModels();
+  if(!models.length) return null;
+  return {
+    ok: true,
+    people: { models },
+    shift: {
+      session: S.shiftSession || null,
+      pending_close: S.shiftPendingClose || S.shiftClosePending || null,
+    },
+    totals: { today: { approved_amount: 0 } },
+    entries_recent: [],
+    entries_today: [],
+    kpi_subtypes: Array.isArray(KPI_SUBTYPES) ? KPI_SUBTYPES.slice() : [],
+    meta: { fallback: true },
+  };
+}
+
+function getIncomeScreenVmFull(){
   const vm = getScreenVmOrNull("income");
   if(vm) return vm;
   const cached = window.MiniAppQueryClient?.getData?.("screen:income");
   return cached && cached.ok ? cached : null;
 }
+
+function getIncomeScreenVm(){
+  return getIncomeScreenVmFull() || buildIncomeFallbackVm();
+}
+
+function getIncomeRenderContext(){
+  const vm = getIncomeScreenVm();
+  if(vm) return vm;
+  return {
+    ok: true,
+    people: { models: [] },
+    shift: {
+      session: S.shiftSession || null,
+      pending_close: S.shiftPendingClose || S.shiftClosePending || null,
+    },
+    totals: { today: { approved_amount: 0 } },
+    entries_recent: [],
+    entries_today: [],
+    kpi_subtypes: Array.isArray(KPI_SUBTYPES) ? KPI_SUBTYPES.slice() : [],
+    meta: { shell: true },
+  };
+}
 window.getIncomeScreenVm = getIncomeScreenVm;
+window.getIncomeScreenVmFull = getIncomeScreenVmFull;
+window.buildIncomeFallbackVm = buildIncomeFallbackVm;
+window.getIncomeRenderContext = getIncomeRenderContext;
 
 function getProfileScreenVm(){
   return getScreenVmOrNull("profile");
@@ -1321,21 +1456,9 @@ function incomeScreenReady(payload){
   const vm = payload || {};
   if(!vm.ok) return false;
   if(S.isAdmin) return true;
-  const hasModels = !!(vm.people && Array.isArray(vm.people.models));
-  const hasShift = !!(vm.shift && typeof vm.shift === "object");
-  const hasKpi = Array.isArray(vm.kpi_subtypes);
-  const hasRequisites = vm.requisites == null
-    || Array.isArray(vm.requisites.requisites)
-    || Array.isArray(vm.requisites.groups);
-  if(vm.meta?.view_model){
-    return !!(hasModels && hasShift && hasKpi && hasRequisites);
-  }
   return !!(
-    vm.operator &&
-    hasModels &&
-    hasShift &&
-    hasRequisites &&
-    hasKpi
+    vm.people && Array.isArray(vm.people.models) &&
+    vm.shift && typeof vm.shift === "object"
   );
 }
 window.incomeScreenReady = incomeScreenReady;
@@ -1444,11 +1567,23 @@ function _screenPayloadRenderable(page, payload){
   return true;
 }
 
+async function loadIncomeScreenFast(opts){
+  const options = opts || {};
+  return loadScreenData("income", {
+    force: !!options.force,
+    keepStale: options.keepStale !== false,
+    serverRefresh: !!options.serverRefresh,
+  });
+}
+window.loadIncomeScreenFast = loadIncomeScreenFast;
+
 async function ensureScreenLoaded(route, opts){
   const options = opts || {};
   const page = String(route || "");
-  const tries = Math.max(1, Number(options.tries || 4));
-  const delayMs = Number(options.delayMs || 1200);
+  const defaultTries = page === "income" ? 2 : 4;
+  const defaultDelay = page === "income" ? 400 : 1200;
+  const tries = Math.max(1, Number(options.tries != null ? options.tries : defaultTries));
+  const delayMs = Number(options.delayMs != null ? options.delayMs : defaultDelay);
   let lastErr = null;
   for(let i = 0; i < tries; i++){
     try{
@@ -1458,7 +1593,7 @@ async function ensureScreenLoaded(route, opts){
         keepStale: options.keepStale !== false,
       });
       if(data && _screenPayloadRenderable(page, data)) return data;
-      if(data && data.ok && page === "income" && data.meta?.view_model && data.people?.models && data.shift){
+      if(data && data.ok && page === "income" && data.people?.models && data.shift){
         return data;
       }
       if(data && data.ok) lastErr = new Error(page + "_not_ready");
@@ -1794,6 +1929,7 @@ function applyPayrollSummaryPayload(payload){
   return true;
 }
 
+// Zone C — admin approve notifications (never use INCOME_HISTORY here).
 function applyProfileSummaryPayload(payload){
   if(!payload || !payload.ok) return false;
   if(S.isAdmin && payload.notifications){
@@ -1856,7 +1992,7 @@ function applyProfileSummaryPayload(payload){
     }
     if(payload.payroll && payload.payroll.ok) applyPayrollSummaryPayload(payload.payroll);
     if(payload.shift){
-      applyIncomeShiftSession(payload.shift);
+      applyIncomeShiftSession(payload.shift, { force: false });
     }
     const profileEntries = payload.operator_stats?.entries_recent;
     if(Array.isArray(profileEntries) && profileEntries.length){
@@ -1967,9 +2103,11 @@ function _filterApprovedEntries(entries, from, to, opts={}){
 
 function getApprovedEntries(opts={}){
   const { from, to } = getAnalyticsRange();
-  const vmEntries = getOperatorVmApprovedEntries();
-  if(vmEntries) return _filterApprovedEntries(vmEntries, from, to, opts);
-  return _filterApprovedEntries(INCOME_HISTORY, from, to, opts);
+  if(!S.isAdmin){
+    const vmEntries = getOperatorVmApprovedEntries();
+    return _filterApprovedEntries(vmEntries || [], from, to, opts);
+  }
+  return _filterApprovedEntries(readAdminIncomeLegacy(), from, to, opts);
 }
 
 function getApprovedEntriesForMonth(monthDate, opts={}){
@@ -2022,9 +2160,11 @@ function getPreviousRange(from, to){
 }
 
 function getApprovedEntriesByExplicitRange(from, to, opts={}){
-  const vmEntries = getOperatorVmApprovedEntries();
-  if(vmEntries) return _filterApprovedEntries(vmEntries, from, to, opts);
-  return _filterApprovedEntries(INCOME_HISTORY, from, to, opts);
+  if(!S.isAdmin){
+    const vmEntries = getOperatorVmApprovedEntries();
+    return _filterApprovedEntries(vmEntries || [], from, to, opts);
+  }
+  return _filterApprovedEntries(readAdminIncomeLegacy(), from, to, opts);
 }
 
 function buildTypeBreakdown(entries, totalFallback=0){
@@ -2396,11 +2536,10 @@ function getOperatorVmApprovedEntries(){
   if(S.isAdmin) return null;
   const statsVm = window.MiniAppStore?.getScreenVm?.("stats");
   const profileVm = window.MiniAppStore?.getScreenVm?.("profile");
-  const incomeVm = window.MiniAppStore?.getScreenVm?.("income");
+  const incomeVm = typeof getIncomeScreenVmFull === "function" ? getIncomeScreenVmFull() : null;
   const raw = statsVm?.income_analytics?.entries_recent
     || profileVm?.operator_stats?.entries_recent
     || incomeVm?.entries_recent
-    || incomeVm?.income_analytics?.entries_recent
     || [];
   if(!Array.isArray(raw) || !raw.length) return null;
   return raw.map(e => typeof mapIncomeEntryFromApi === "function" ? mapIncomeEntryFromApi(e) : e)
@@ -2420,9 +2559,10 @@ function applyShiftsPayload(d){
   const activeTgs = new Set((SHIFT_ACTIVE_SESSIONS||[]).map(x=>parseInt(x.telegram_id||0)).filter(Boolean));
   OPS.forEach(o=>{ o.online = activeTgs.has(o.tg); });
   const meSession = SHIFT_ACTIVE_SESSIONS.find(x=>String(x.operator_id||"")===String(S.operatorId||""));
+  const localShiftStart = normalizeShiftStartMs(S.shiftSession?.started_at) ?? normalizeShiftStartMs(S.shiftStart);
   if(meSession?.started_at) S.shiftStart = new Date(meSession.started_at).getTime();
-  else if(!S.isAdmin && !d.session) S.shiftStart = null;
-  if(d.session?.started_at) S.shiftStart = new Date(d.session.started_at).getTime();
+  else if(d.session?.started_at) S.shiftStart = new Date(d.session.started_at).getTime();
+  else if(!S.isAdmin && !d.session && !meSession?.started_at && localShiftStart == null) S.shiftStart = null;
   if(!S.isAdmin && S.operatorId){
     const mine = (SHIFT_SUBMISSIONS||[]).filter(s=>String(s.operator_id||"")===String(S.operatorId||""));
     const last = mine[0];
@@ -2512,8 +2652,14 @@ async function loadShiftSession(){
     if(!r.ok) return;
     const d = await r.json();
     if(!d.ok) return;
-    S.shiftClosePending = d.pending_close || null;
-    S.shiftStart = d.session?.started_at ? new Date(d.session.started_at).getTime() : null;
+    if(typeof patchIncomeScreenShift === "function"){
+      patchIncomeScreenShift(d.session || null, d.pending_close || null, { force: true, allowClear: true });
+    }else{
+      applyIncomeShiftSession({
+        session: d.session || null,
+        pending_close: d.pending_close || null,
+      }, { force: true, allowClear: true });
+    }
   }catch(e){
     console.warn("loadShiftSession failed", e);
   }

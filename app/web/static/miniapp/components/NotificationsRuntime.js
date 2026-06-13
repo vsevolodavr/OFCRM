@@ -1,5 +1,6 @@
 // ═══════════════════════════════════════════════════════════════
 // IN-APP NOTIFICATIONS
+// Zone C — admin approve queue: S.adminPaymentApprovals / profile VM / NotificationApi (not INCOME_HISTORY).
 // ═══════════════════════════════════════════════════════════════
 function pushNotif(text, type="success", icon="✅"){
   const b=document.getElementById("notif-banner");
@@ -77,6 +78,7 @@ function refreshIncomeDependentViews(){
   }
 }
 function getAdminProfileNotifications(){
+  // Zone C — admin payment/income approve cards (never read INCOME_HISTORY here).
   return (S.adminPaymentApprovals||[])
     .map((a,idx)=>({a,idx}))
     .filter(x=>x.a.kind!=="shift");
@@ -301,8 +303,20 @@ async function startLivePolling(){
         lastIncomeRefreshAt = now;
         const incomeChanged = await loadIncomeHistoryDomain(false);
         if(incomeChanged){
-          invalidateIncomeDependents();
-          refreshIncomeDependentViews();
+          if(S.isAdmin){
+            invalidateIncomeDependents();
+            refreshIncomeDependentViews();
+          }else{
+            window.MiniAppQueryClient?.invalidate?.("screen:income");
+            window.MiniAppQueryClient?.invalidate?.("screen:stats");
+            if(S.page === "income" && typeof loadScreenData === "function"){
+              loadScreenData("income", { force: true, keepStale: true })
+                .then(()=>{ if(S.page==="income" && typeof renderIncome==="function") renderIncome(); })
+                .catch(()=>null);
+            }else if(S.page === "stats" && typeof refreshStatsPageSoft === "function"){
+              refreshStatsPageSoft();
+            }
+          }
         }
       }
       const prevNotifKey = JSON.stringify({
@@ -361,100 +375,3 @@ async function startLivePolling(){
   await tick();
   __livePollTimer = setInterval(tick, 5000);
 }
-
-// ═══════════════════════════════════════════════════════════════
-// PULL TO REFRESH
-// ═══════════════════════════════════════════════════════════════
-const PTR_STATE = {
-  startY: 0,
-  startX: 0,
-  startAt: 0,
-  active: false,
-  armed: false,
-  refreshing: false,
-  lastRefreshAt: 0,
-};
-
-function ptrEl(){
-  return document.getElementById("ptr");
-}
-
-function ptrHide(){
-  const ptr = ptrEl();
-  if(ptr) ptr.classList.remove("show");
-}
-
-function ptrShow(){
-  const ptr = ptrEl();
-  if(ptr) ptr.classList.add("show");
-}
-
-async function refreshCurrentPageFast(){
-  if(window.MiniAppPageController && typeof window.MiniAppPageController.refreshCurrent === "function"){
-    if(S.page === "stats" && typeof isTeamOwnerView === "function" && isTeamOwnerView() && typeof loadTeamArchive === "function"){
-      await Promise.resolve(loadTeamArchive(true)).catch(()=>null);
-    }
-    await window.MiniAppPageController.refreshCurrent({ force: true });
-    return;
-  }
-  goPage(String(S.page || "stats"));
-}
-
-async function triggerPullRefresh(){
-  const now = Date.now();
-  if(PTR_STATE.refreshing) return;
-  if(now - PTR_STATE.lastRefreshAt < 3000) return;
-  PTR_STATE.refreshing = true;
-  PTR_STATE.lastRefreshAt = now;
-  ptrShow();
-  try{
-    await Promise.race([
-      refreshCurrentPageFast(),
-      new Promise((resolve)=>setTimeout(resolve, 8000)),
-    ]);
-    toast("Обновлено ✓");
-  }catch(_e){
-    toast("Не удалось обновить");
-  }finally{
-    ptrHide();
-    PTR_STATE.refreshing = false;
-  }
-}
-
-document.addEventListener("touchstart",(e)=>{
-  const t = e.touches && e.touches[0];
-  if(!t) return;
-  PTR_STATE.startX = t.clientX;
-  PTR_STATE.startY = t.clientY;
-  PTR_STATE.startAt = Date.now();
-  PTR_STATE.armed = false;
-  // Do not trigger in modals/sheets and when page is not at top.
-  const sheetOpen = document.getElementById("overlay")?.classList.contains("open");
-  PTR_STATE.active = !sheetOpen && window.scrollY <= 2;
-}, { passive: true });
-
-document.addEventListener("touchmove",(e)=>{
-  if(!PTR_STATE.active || PTR_STATE.refreshing) return;
-  const t = e.touches && e.touches[0];
-  if(!t) return;
-  const dy = t.clientY - PTR_STATE.startY;
-  const dx = Math.abs(t.clientX - PTR_STATE.startX);
-  // Ignore mostly horizontal gestures.
-  if(dx > 30 && dx > Math.abs(dy)){ PTR_STATE.active = false; ptrHide(); return; }
-  // Require deliberate pull down, not tiny top scroll bump.
-  const longEnough = (Date.now() - PTR_STATE.startAt) >= 120;
-  PTR_STATE.armed = dy > 88 && longEnough;
-  if(PTR_STATE.armed) ptrShow();
-  else ptrHide();
-}, { passive: true });
-
-document.addEventListener("touchend",()=>{
-  const shouldRefresh = PTR_STATE.active && PTR_STATE.armed && !PTR_STATE.refreshing;
-  PTR_STATE.active = false;
-  PTR_STATE.armed = false;
-  if(shouldRefresh){
-    triggerPullRefresh();
-  }else if(!PTR_STATE.refreshing){
-    ptrHide();
-  }
-}, { passive: true });

@@ -123,7 +123,9 @@ function sortModelsByActiveThenName(arr){
 }
 
 function apiModelToUi(m, i, prevByUuid){
-  const prev = prevByUuid.get(String(m.id)) || {};
+  const prev = prevByUuid && typeof prevByUuid.get === "function"
+    ? (prevByUuid.get(String(m.id)) || {})
+    : {};
   return {
     id: i + 1,
     _uuid: m.id,
@@ -173,11 +175,19 @@ function upsertModelFromApi(apiModel){
 }
 
 function getIncomeModelsForSelect(){
-  const incomeVm = typeof getIncomeScreenVm === "function" ? getIncomeScreenVm() : null;
-  const vmModels = incomeVm?.people?.models
+  const incomeVm = typeof getIncomeRenderContext === "function"
+    ? getIncomeRenderContext()
+    : (typeof getIncomeScreenVm === "function" ? getIncomeScreenVm() : null);
+  let vmModels = incomeVm?.people?.models
     || window.MiniAppStore?.getScreenVm?.("income")?.people?.models;
-  if(!S.isAdmin && Array.isArray(vmModels)){
-    return sortModelsByActiveThenName(vmModels.map((m, i)=>apiModelToUi(m, i))).filter(m=>m.active);
+  if(!Array.isArray(vmModels) || !vmModels.length){
+    const people = window.MiniAppStore?.getState?.()?.domains?.people
+      || window.MiniAppQueryClient?.getData?.("people");
+    if(Array.isArray(people?.models) && people.models.length) vmModels = people.models;
+  }
+  if(Array.isArray(vmModels) && vmModels.length){
+    const mapped = sortModelsByActiveThenName(vmModels.map((m, i)=>apiModelToUi(m, i)));
+    return S.isAdmin ? mapped : mapped.filter(m=>m.active);
   }
   const sorted = sortModelsByActiveThenName(MODELS);
   return S.isAdmin ? sorted : sorted.filter(m=>m.active);
