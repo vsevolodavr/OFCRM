@@ -314,7 +314,7 @@ function renderProject(){
             ${canEditThisAdmin ? `<div class="admin-perm-actions"><button class="pbtn ${notifyOn?"green":"red"}" onclick="toggleAdminSetting('${a._uuid}','notifications_enabled',${notifyOn?0:1})" title="Уведомления">🔔</button>
             <button class="pbtn ${approveOn?"green":"red"}" onclick="toggleAdminSetting('${a._uuid}','can_approve',${approveOn?0:1})" title="Апрув оплат">✓</button>
             <button class="pbtn ${manageAdminsOn?"green":"red"}" onclick="toggleAdminSetting('${a._uuid}','can_manage_admins',${manageAdminsOn?0:1})" title="Управление тимлидами">TL</button>
-            <button class="pbtn ${managePayrollOn?"green":"red"}" onclick="toggleAdminSetting('${a._uuid}','can_manage_payroll',${managePayrollOn?0:1})" title="Доступ к зарплатам">₽</button>
+            <button class="pbtn ${managePayrollOn?"green":"red"}" onclick="toggleAdminSetting('${a._uuid}','can_manage_payroll',${managePayrollOn?0:1})" title="Доступ к зарплатам">$</button>
             <button class="pbtn ${viewOtherTeamsOn?"green":"red"}" onclick="toggleAdminSetting('${a._uuid}','can_view_other_teams',${viewOtherTeamsOn?0:1})" title="Просмотр чужих команд">👁</button>
             <button class="pbtn ${viewAnalyticsOn?"green":"red"}" onclick="toggleAdminSetting('${a._uuid}','can_view_analytics',${viewAnalyticsOn?0:1})" title="Доступ к аналитике">📈</button>
             <button class="pbtn ${deleteIncomeOn?"green":"red"}" onclick="toggleAdminSetting('${a._uuid}','can_delete_income',${deleteIncomeOn?0:1})" title="Удаление доходов">🗑</button>
@@ -580,7 +580,7 @@ function showAddOpToDBSheet(){
     <div class="field">
       <label>Telegram ID <span style="color:var(--red)">*</span></label>
       <input type="number" id="new-op-tgid" placeholder="123456789" style="background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:#fff;border-radius:10px;padding:11px 12px;font-size:14px;outline:none;width:100%">
-      <div style="font-size:11px;color:var(--hint);margin-top:4px">Узнать ID можно через @userinfobot в Telegram</div>
+      <div style="font-size:11px;color:var(--hint);margin-top:4px">Узнать ID можно написав в боте /myid</div>
     </div>
     <div class="field">
       <label>Имя <span style="color:var(--hint);font-weight:400">— по желанию, подтянется из Telegram при входе</span></label>
@@ -588,7 +588,7 @@ function showAddOpToDBSheet(){
     </div>
     <div class="field">
       <label>Контакт <span style="color:var(--hint);font-weight:400">— телефон, ссылка...</span></label>
-      <input type="text" id="new-op-contact" placeholder="+7 999 123 45 67" style="background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:#fff;border-radius:10px;padding:11px 12px;font-size:14px;outline:none;width:100%">
+      <input type="text" id="new-op-contact" style="background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.1);color:#fff;border-radius:10px;padding:11px 12px;font-size:14px;outline:none;width:100%">
     </div>
     <div class="field">
       <label>Комментарий</label>
@@ -617,11 +617,6 @@ async function confirmAddOpToDB(){
   const color   = document.getElementById("new-op-color")?.value||"#6366f1";
   if(!tgid){ toast("Введите Telegram ID ❗"); return; }
   try {
-    // 1. Создаём запись в app_users (создаёт аккаунт оператора)
-    const uRes = await TeamApi.createAdminUser({telegram_id:parseInt(tgid), role:"operator", display_name:name||null});
-    const uData = await uRes.json();
-    if(!uData.ok){ toast("Ошибка: "+humanizeApiError(uData.error, uData.message)); return; }
-    // 2. Создаём оператора (имя, цвет, контакт, заметка)
     const oRes = await TeamApi.createOperator({telegram_id:parseInt(tgid), display_name:name||null, avatar_color:color, other_contact:contact, note:note});
     const oData = await oRes.json();
     if(!oData.ok){ toast("Ошибка: "+humanizeApiError(oData.error, oData.message)); return; }

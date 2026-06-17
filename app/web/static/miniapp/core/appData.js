@@ -238,6 +238,40 @@ function buildTeamGoalDailySeries(opTg=null){
   return { labels, totals };
 }
 
+function applyAdminsFromApiUsers(users) {
+  ADMINS.length = 0;
+  if (!S.isAdmin || !canManageAdmins()) return;
+  (users || [])
+    .filter(u => u.role === "admin")
+    .forEach(u => {
+      const displayName = formatPersonDisplayName({
+        role: "admin",
+        display_name: u.display_name,
+        username: u.username,
+        is_owner: u.is_owner === true,
+      });
+      ADMINS.push({
+        _uuid: u.id,
+        tg: parseInt(u.telegram_id) || 0,
+        username: (u.username || "").replace(/^@/, ""),
+        name: displayName,
+        is_owner: u.is_owner === true,
+        photo_url: u.photo_url || "",
+        color: u.avatar_color || "#2563eb",
+        contact_other: u.other_contact || "",
+        profile_note: u.note || "",
+        status: u.status || "active",
+        notifications_enabled: u.admin_notifications_enabled !== false,
+        can_approve: u.admin_can_approve !== false,
+        can_manage_admins: u.admin_can_manage_admins !== false,
+        can_manage_payroll: u.admin_can_manage_payroll !== false,
+        can_view_other_teams: u.admin_can_view_other_teams !== false,
+        can_view_analytics: u.admin_can_view_analytics !== false,
+        can_delete_income: u.admin_can_delete_income === true,
+      });
+    });
+}
+
 async function loadRealData() {
   try {
     let [opsRes, modRes, usersRes] = await Promise.all([
@@ -267,36 +301,7 @@ async function loadRealData() {
     }
     if (S.isAdmin && canManageAdmins() && usersRes && usersRes.ok) {
       const d = await usersRes.json();
-      ADMINS.length = 0;
-      (d.users || [])
-        .filter(u => u.role === "admin")
-        .forEach(u => {
-          const displayName = formatPersonDisplayName({
-            role: "admin",
-            display_name: u.display_name,
-            username: u.username,
-            is_owner: u.is_owner === true,
-          });
-          ADMINS.push({
-            _uuid: u.id,
-            tg: parseInt(u.telegram_id) || 0,
-            username: (u.username || "").replace(/^@/, ""),
-            name: displayName,
-            is_owner: u.is_owner === true,
-            photo_url: u.photo_url || "",
-            color: u.avatar_color || "#2563eb",
-            contact_other: u.other_contact || "",
-            profile_note: u.note || "",
-            status: u.status || "active",
-            notifications_enabled: u.admin_notifications_enabled !== false,
-            can_approve: u.admin_can_approve !== false,
-            can_manage_admins: u.admin_can_manage_admins !== false,
-            can_manage_payroll: u.admin_can_manage_payroll !== false,
-            can_view_other_teams: u.admin_can_view_other_teams !== false,
-            can_view_analytics: u.admin_can_view_analytics !== false,
-            can_delete_income: u.admin_can_delete_income === true,
-          });
-        });
+      applyAdminsFromApiUsers(d.users || []);
     } else {
       ADMINS.length = 0;
     }

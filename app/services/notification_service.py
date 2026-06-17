@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import json
 
 from app.db.pg import pg_conn, pg_fetch
+from app.db.date_range import coalesce_timestamptz_business_date_sql
 from app.repositories import activity_repo
 from app.repositories import notifications_repo
 from app.repositories import teams_repo
@@ -235,6 +236,8 @@ def fetch_notification_history_rows(
     to_str_fn=str,
     include_split_meta: bool = True,
 ):
+    history_date_sql = coalesce_timestamptz_business_date_sql("ie.occurred_at", "n.created_at")
+    income_history_date_sql = coalesce_timestamptz_business_date_sql("ie.occurred_at", "ie.created_at")
     operator_filter_sql = ""
     notif_params = [date_from, date_to]
     income_params = [date_from, date_to]
@@ -262,7 +265,7 @@ def fetch_notification_history_rows(
                 COALESCE(n.payload_json->>'cancel','false') <> 'true'
                 OR COALESCE(n.payload_json->>'kind','')='cancel_history'
               )
-              AND COALESCE(ie.occurred_at, n.created_at)::date BETWEEN %s::date AND %s::date
+              AND {history_date_sql} BETWEEN %s::date AND %s::date
               {operator_filter_sql}
               {_history_kind_sql(kind)}
             ORDER BY COALESCE(ie.occurred_at, n.created_at) DESC
@@ -289,7 +292,7 @@ def fetch_notification_history_rows(
             JOIN operators o ON o.id=ie.operator_id
             JOIN app_users u ON u.id=o.user_id
             JOIN models m ON m.id=ie.model_id
-            WHERE COALESCE(ie.occurred_at, ie.created_at)::date BETWEEN %s::date AND %s::date
+            WHERE {income_history_date_sql} BETWEEN %s::date AND %s::date
               {income_operator_sql}
               {_history_income_kind_sql(kind)}
             ORDER BY COALESCE(ie.occurred_at, ie.created_at) DESC

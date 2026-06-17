@@ -965,8 +965,10 @@ function clearAgencyGoalEditPhoto(){
 function ownerAgencyGoalV3(){
   const g = AGENCY_GOAL || {};
   const role = String(getLoadedTeamDashboard().role || "").toLowerCase();
-  const goal = Number(g.goal_amount || 0);
-  const total = Number(g.total || 0);
+  const canonicalGoal = Number(g.goal_amount || 0);
+  const goal = Number(g.display_goal_amount ?? g.goal_amount ?? 0);
+  const total = Number(g.display_total ?? g.total ?? 0);
+  const monthTotal = Number(g.month_total ?? total);
   const pctRaw = goal > 0 ? Math.round(total / goal * 100) : 0;
   const pct = Math.min(100, Math.max(0, pctRaw));
   const teams = (getLoadedTeamDashboard().teams || []);
@@ -977,8 +979,11 @@ function ownerAgencyGoalV3(){
     kpi: Number(g.kpi_count || 0),
   };
   const canEdit = !!AGENCY_GOAL_CAN_EDIT;
-  const period = g.date_from && g.date_to ? `${fmtAgencyGoalDate(g.date_from)} - ${fmtAgencyGoalDate(g.date_to)}` : ownerTeamPeriodV2();
-  const done = goal > 0 && total >= goal;
+  const periodFrom = g.display_from || g.date_from;
+  const periodTo = g.display_to || g.date_to;
+  const period = periodFrom && periodTo ? `${fmtAgencyGoalDate(periodFrom)} - ${fmtAgencyGoalDate(periodTo)}` : ownerTeamPeriodV2();
+  const factLabel = String(g.fact_label || "Внесено");
+  const done = canonicalGoal > 0 && monthTotal >= canonicalGoal;
   const stateClass = done ? " agency-goal--done" : "";
   const canFix = !!g.can_fix;
   const finishLabel = g.reached ? "Завершить достигнутую цель" : "Завершить истекшую цель";
@@ -990,7 +995,7 @@ function ownerAgencyGoalV3(){
     : "";
   const statusBadge = done
     ? `<span class="badge green">цель достигнута</span>`
-    : (goal > 0 && pctRaw < 100 ? `<span class="badge orange">−${Math.max(0, 100 - pctRaw)}%</span>` : "");
+    : (canonicalGoal > 0 && pctRaw < 100 ? `<span class="badge orange">−${Math.max(0, 100 - pctRaw)}%</span>` : "");
   return `<div class="goal-card-v3 agency-goal agency-goal--hero${stateClass}" style="--pct:${pct};--team-color:var(--blue)">
     <div class="between agency-goal-head agency-goal-hero-head">
       <div class="row">
@@ -1006,7 +1011,7 @@ function ownerAgencyGoalV3(){
     <div class="between agency-goal-stats">
       <div class="row agency-goal-amounts">
         <div>
-          <div class="goal-v3-label">Внесено</div>
+          <div class="goal-v3-label">${factLabel}</div>
           <div class="agency-goal-earned">${fmtMoneyByRole(total, "earned", total, goal)}</div>
         </div>
         <div class="agency-goal-divider"></div>

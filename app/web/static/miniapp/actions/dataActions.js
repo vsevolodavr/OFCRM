@@ -1182,16 +1182,7 @@ function applyScreenPayload(route, payload){
   }
   if(page === "project"){
     if(payload.people){
-      if(Array.isArray(payload.people.operators)){
-        const mapped = payload.people.operators.map(apiOpToUi);
-        OPS.length = 0; DB_OPS.length = 0;
-        mapped.forEach(o => { OPS.push(o); DB_OPS.push(o); });
-      }
-      if(Array.isArray(payload.people.models)){
-        replaceModelsFromApi(payload.people.models);
-      }
-      window.MiniAppStore?.bindDomains?.({ people: payload.people });
-      window.MiniAppQueryClient?.setQueryData?.("people", payload.people);
+      _applyPeoplePayload(payload.people);
     }
     if(payload.shifts) S.projectShiftSummary = payload.shifts;
     return true;
@@ -1399,6 +1390,9 @@ function getProjectScreenVm(){
 window.getProjectScreenVm = getProjectScreenVm;
 
 function getAnalyticsScreenVm(){
+  if(S.isAdmin && typeof buildLegacyAnalyticsVm === "function"){
+    return buildLegacyAnalyticsVm();
+  }
   const vm = getScreenVmOrNull("analytics");
   if(!vm || !analyticsVmMatchesPeriod(vm, S.analyticsPeriod || "month")) return null;
   return vm;
@@ -1448,6 +1442,7 @@ window.analyticsVmMatchesPeriod = analyticsVmMatchesPeriod;
 function analyticsScreenReady(payload){
   const vm = payload || {};
   if(!vm.ok || !vm.totals) return false;
+  if(vm.meta && vm.meta.legacy) return true;
   if(!analyticsVmMatchesPeriod(vm, S.analyticsPeriod || "month")) return false;
   return true;
 }
@@ -1653,19 +1648,29 @@ async function refreshSalaryScreen(opts){
 }
 window.refreshSalaryScreen = refreshSalaryScreen;
 
+function _applyPeoplePayload(people){
+  if(!people || typeof people !== "object") return;
+  if(Array.isArray(people.operators)){
+    const mapped = people.operators.map(apiOpToUi);
+    OPS.length = 0; DB_OPS.length = 0;
+    mapped.forEach(o => { OPS.push(o); DB_OPS.push(o); });
+  }
+  if(Array.isArray(people.models)){
+    replaceModelsFromApi(people.models);
+  }
+  const nextPeople = {
+    operators: DB_OPS.slice(),
+    models: MODELS.slice(),
+    admins: ADMINS.slice(),
+  };
+  window.MiniAppStore?.bindDomains?.({ people: nextPeople });
+  window.MiniAppQueryClient?.setQueryData?.("people", nextPeople);
+}
+
 function applyBootstrapPayload(payload){
   if(!payload || !payload.ok) return false;
   if(payload.people){
-    if(Array.isArray(payload.people.operators)){
-      const mapped = payload.people.operators.map(apiOpToUi);
-      OPS.length = 0; DB_OPS.length = 0;
-      mapped.forEach(o => { OPS.push(o); DB_OPS.push(o); });
-    }
-    if(Array.isArray(payload.people.models)){
-      replaceModelsFromApi(payload.people.models);
-    }
-    window.MiniAppStore?.bindDomains?.({ people: payload.people });
-    window.MiniAppQueryClient?.setQueryData?.("people", payload.people);
+    _applyPeoplePayload(payload.people);
   }
   if(payload.teams){
     S.teamDashboard = payload.teams;
@@ -1676,7 +1681,14 @@ function applyBootstrapPayload(payload){
   if(payload.goals && payload.goals.agency_goal){
     const g = payload.goals.agency_goal;
     AGENCY_GOAL = Object.assign(AGENCY_GOAL || {}, g);
-    AGENCY_GOAL_CAN_EDIT = !!g.can_edit;
+    AGENCY_GOAL_CAN_EDIT = payload.goals.agency_can_edit === true
+      || payload.goals.can_edit === true
+      || g.can_edit === true;
+  }
+  if(!AGENCY_GOAL_CAN_EDIT && payload.scope && payload.scope.is_owner === true){
+    AGENCY_GOAL_CAN_EDIT = true;
+  }
+  if(payload.goals && (payload.goals.agency_goal || AGENCY_GOAL_CAN_EDIT)){
     window.MiniAppStore?.bindDomains?.({ goals: payload.goals });
     window.MiniAppQueryClient?.setQueryData?.("goals", {
       agency: AGENCY_GOAL,
@@ -1794,6 +1806,10 @@ async function loadCriticalBootstrap(){
     try{
       const data = await BootstrapApi.load();
       if(applyBootstrapPayload(data)){
+        await Promise.all([
+          Promise.resolve(loadPeopleDomain(true)).catch(()=>null),
+          Promise.resolve(loadGoalsDomain(true)).catch(()=>null),
+        ]);
         if(window.MiniAppPerf) MiniAppPerf.measure("bootstrap:request", "bootstrap:request:start");
         return;
       }

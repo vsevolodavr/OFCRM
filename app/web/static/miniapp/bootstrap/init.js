@@ -108,6 +108,11 @@ async function initAuth() {
 
 const BOOTSTRAP_TIMEOUT_MS = 12000;
 
+function resolveStartRoute(){
+  if(typeof isCurrentOwner === "function" && isCurrentOwner()) return "dashboard";
+  return "stats";
+}
+
 function scheduleAppBackgroundInit(page){
   const run = ()=>{
     if(typeof AppBackground !== "undefined") AppBackground.init(page || "stats");
@@ -124,7 +129,7 @@ async function initApp(){
 
   showAppShell();
 
-  const startRoute = "stats";
+  const startRoute = resolveStartRoute();
   if(window.MiniAppPageController){
     if(window.MiniAppPerf) MiniAppPerf.mark("firstRoute:start");
     window.MiniAppPageController.go(startRoute, { awaitLoad: false, skipIntermediateRerender: true })

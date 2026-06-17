@@ -202,6 +202,66 @@ def income_totals_by_payment_channel(where_sql: str, params: tuple):
     return rows
 
 
+def income_operator_daily_breakdown(date_from: str, date_to: str):
+    start_ts, end_ts = inclusive_date_range_bounds(date_from, date_to)
+    ts_clause = (
+        "COALESCE(ie.occurred_at, ie.created_at) >= %s "
+        "AND COALESCE(ie.occurred_at, ie.created_at) < %s"
+    )
+    return pg_fetch(
+        f"""WITH day_income AS (
+             SELECT ie.operator_id,
+                    COALESCE(SUM(ie.amount), 0) AS amount,
+                    COALESCE(SUM(CASE WHEN ie.entry_type='standard' THEN ie.amount ELSE 0 END), 0) AS standard_amount,
+                    COALESCE(SUM(CASE WHEN ie.entry_type='alt' THEN ie.amount ELSE 0 END), 0) AS alt_amount
+             FROM income_entries ie
+             WHERE ie.status='approved'
+               AND ie.operator_id IS NOT NULL
+               AND {ts_clause}
+             GROUP BY ie.operator_id
+             HAVING COALESCE(SUM(ie.amount), 0) > 0
+           ),
+           alt_ranked AS (
+             SELECT ie.operator_id,
+                    COALESCE(
+                        NULLIF(TRIM(ie.meta_json->'requisite'->>'network'), ''),
+                        NULLIF(TRIM(ie.meta_json->'requisite'->>'title'), ''),
+                        NULLIF(TRIM(ie.entry_subtype), ''),
+                        'Crypto'
+                    ) AS alt_label,
+                    SUM(ie.amount) AS alt_sum,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY ie.operator_id
+                        ORDER BY SUM(ie.amount) DESC
+                    ) AS rn
+             FROM income_entries ie
+             WHERE ie.status='approved'
+               AND ie.entry_type='alt'
+               AND {ts_clause}
+             GROUP BY ie.operator_id, 2
+           ),
+           top_alt AS (
+             SELECT operator_id, alt_label
+             FROM alt_ranked
+             WHERE rn = 1
+           )
+           SELECT o.id AS operator_id,
+                  COALESCE(o.display_name, u.display_name, 'Оператор') AS operator_name,
+                  COALESCE(u.photo_url, '') AS photo_url,
+                  COALESCE(NULLIF(TRIM(o.avatar_color), ''), NULLIF(TRIM(u.avatar_color), ''), '#6366f1') AS avatar_color,
+                  di.amount,
+                  di.standard_amount,
+                  di.alt_amount,
+                  ta.alt_label
+           FROM day_income di
+           JOIN operators o ON o.id = di.operator_id
+           LEFT JOIN app_users u ON u.id = o.user_id
+           LEFT JOIN top_alt ta ON ta.operator_id = di.operator_id
+           ORDER BY di.amount DESC, operator_name ASC""",
+        (start_ts, end_ts, start_ts, end_ts),
+    )
+
+
 def expense_totals(where_sql: str, params: tuple):
     return pg_one(
         f"""SELECT COALESCE(SUM(amount),0) AS total_amount,

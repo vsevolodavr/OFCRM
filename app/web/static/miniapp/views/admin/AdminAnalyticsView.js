@@ -122,6 +122,54 @@ function getAnalyticsDetailEntriesForMonth(monthDate){
   return null;
 }
 
+function _analyticsResolvedEntriesKey(){
+  const periodKind = String(S.analyticsPeriod || "month");
+  const { from, to } = getAnalyticsRange();
+  return `${periodKind}|${from ? toIsoDate(from) : ""}|${to ? toIsoDate(to) : ""}`;
+}
+
+function ensureAnalyticsResolvedEntries(force=false){
+  if(!S.isAdmin) return Promise.resolve(null);
+  if(typeof IncomeApi === "undefined" || typeof IncomeApi.list !== "function") return Promise.resolve(null);
+  const periodKind = String(S.analyticsPeriod || "month");
+  const { from, to } = getAnalyticsRange();
+  if(periodKind === "alltime" || !from || !to) return Promise.resolve(null);
+  const key = _analyticsResolvedEntriesKey();
+  S.analyticsResolvedEntries = S.analyticsResolvedEntries || {};
+  S.analyticsResolvedEntriesLoading = S.analyticsResolvedEntriesLoading || {};
+  if(!force && Array.isArray(S.analyticsResolvedEntries[key])) return Promise.resolve(S.analyticsResolvedEntries[key]);
+  if(!force && S.analyticsResolvedEntriesLoading[key]) return S.analyticsResolvedEntriesLoading[key];
+  const task = IncomeApi.list({ from: toIsoDate(from), to: toIsoDate(to) })
+    .then((r)=>r.json().catch(()=>({})))
+    .then((d)=>{
+      const rows = Array.isArray(d.entries)
+        ? d.entries.map((e)=>typeof mapIncomeEntryFromApi === "function" ? mapIncomeEntryFromApi(e) : e)
+        : [];
+      S.analyticsResolvedEntries[key] = rows;
+      _mergeAnalyticsDetailEntries(rows);
+      return rows;
+    })
+    .catch(()=>{
+      S.analyticsResolvedEntries[key] = [];
+      return [];
+    })
+    .finally(()=>{
+      delete S.analyticsResolvedEntriesLoading[key];
+    });
+  S.analyticsResolvedEntriesLoading[key] = task;
+  return task;
+}
+
+function getAnalyticsApprovedEntries(opts={}){
+  if(!S.isAdmin) return getApprovedEntries(opts);
+  const key = _analyticsResolvedEntriesKey();
+  const rows = S.analyticsResolvedEntries && Array.isArray(S.analyticsResolvedEntries[key])
+    ? S.analyticsResolvedEntries[key]
+    : null;
+  if(Array.isArray(rows)) return _filterApprovedEntries(rows, null, null, opts);
+  return getApprovedEntries(opts);
+}
+
 function renderAnalyticsFinanceCalendarOnly(){
   const el = document.getElementById("analytics-finance-detail-calendar");
   if(el){
@@ -137,10 +185,87 @@ function shiftAnalyticsDetailMonth(delta){
 }
 
 async function reloadAnalyticsScreen(force){
-  if(typeof loadScreenData !== "function") return null;
-  window.MiniAppQueryClient?.invalidate?.("screen:analytics:" + String(S.analyticsPeriod || "month"));
-  return loadScreenData("analytics", { force: !!force, keepStale: true });
+  const jobs = [];
+  if(typeof loadIncomeHistoryDomain === "function"){
+    jobs.push(Promise.resolve(loadIncomeHistoryDomain(!!force)).catch(()=>null));
+  }
+  jobs.push(Promise.resolve(ensureAnalyticsResolvedEntries(!!force)).catch(()=>null));
+  if(typeof loadExpenses === "function"){
+    jobs.push(Promise.resolve(loadExpenses()).catch(()=>null));
+  }
+  await Promise.all(jobs);
+  return typeof buildLegacyAnalyticsVm === "function" ? buildLegacyAnalyticsVm() : null;
 }
+
+function _legacyAnalyticsPayrollTotal(){
+  const operatorTotal = (typeof OPERATOR_PAYROLL !== "undefined" && Array.isArray(OPERATOR_PAYROLL))
+    ? OPERATOR_PAYROLL.reduce((sum, row)=>sum + Number(row?.base_amount ?? row?.total_amount ?? 0), 0)
+    : 0;
+  const modelTotal = (typeof MODEL_PAYROLL !== "undefined" && Array.isArray(MODEL_PAYROLL))
+    ? MODEL_PAYROLL.reduce((sum, row)=>sum + Number(row?.total_amount ?? row?.base_amount ?? 0), 0)
+    : 0;
+  return operatorTotal + modelTotal;
+}
+
+function _legacyAnalyticsDaySpan(dayRows, from, to){
+  if(from && to){
+    return Math.max(1, Math.floor((_endOfDay(to).getTime() - _startOfDay(from).getTime()) / 86400000) + 1);
+  }
+  if(dayRows.length >= 2){
+    return Math.max(1, Math.floor((_startOfDay(dayRows[dayRows.length - 1].date).getTime() - _startOfDay(dayRows[0].date).getTime()) / 86400000) + 1);
+  }
+  return Math.max(1, dayRows.length);
+}
+
+function buildLegacyAnalyticsVm(){
+  if(!S.isAdmin) return null;
+  const periodKind = String(S.analyticsPeriod || "month");
+  const { from, to } = getAnalyticsRange();
+  const approvedEntries = getAnalyticsApprovedEntries();
+  const dayRows = buildDailyRowsFromEntries(approvedEntries, from, to);
+  const approvedAmount = sumEntriesAmount(approvedEntries);
+  const approvedCount = approvedEntries.length;
+  const days = _legacyAnalyticsDaySpan(dayRows, from, to);
+  const expenses = typeof getExpensesForCurrentPeriod === "function" ? getExpensesForCurrentPeriod() : [];
+  const expenseTotal = (expenses || []).reduce((sum, row)=>sum + Math.max(0, Number(row?.amount || 0)), 0);
+  const adExpenseTotal = (expenses || [])
+    .filter((row)=>String(row?.type || "") === "Реклама")
+    .reduce((sum, row)=>sum + Math.max(0, Number(row?.amount || 0)), 0);
+  const payrollTotal = _legacyAnalyticsPayrollTotal();
+  const netProfit = Math.round(approvedAmount - payrollTotal - expenseTotal);
+  return {
+    ok: true,
+    screen: "analytics",
+    period: {
+      kind: periodKind,
+      from: from ? toIsoDate(from) : "",
+      to: to ? toIsoDate(to) : toIsoDate(new Date()),
+    },
+    totals: {
+      approved_amount: approvedAmount,
+      approved_count: approvedCount,
+      avg_per_day: Math.round(approvedAmount / Math.max(days, 1)),
+    },
+    finance: {
+      payroll_total: payrollTotal,
+      expense_total: expenseTotal,
+      ad_expense_total: adExpenseTotal,
+      net_profit: netProfit,
+      margin_percent: approvedAmount > 0 ? Math.round(netProfit / approvedAmount * 100) : 0,
+      expense_ratio_percent: approvedAmount > 0 ? Math.round(expenseTotal / approvedAmount * 100) : 0,
+    },
+    daily: dayRows.map((row)=>({
+      day: dateKey(row.date),
+      amount: Number(row.value || 0),
+    })),
+    entries_count: approvedCount,
+    meta: {
+      legacy: true,
+      finance_ready: true,
+    },
+  };
+}
+window.buildLegacyAnalyticsVm = buildLegacyAnalyticsVm;
 
 async function refreshAnalyticsPageSoft(){
   if(S.page !== "analytics") return;
@@ -175,9 +300,9 @@ function _renderAnalyticsNow(token){
       return;
     }
     el.innerHTML = `<div class="card" style="margin:12px"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка аналитики...</div></div>`;
-    const loadAnalytics = typeof ensureScreenLoaded === "function"
-      ? ()=>ensureScreenLoaded("analytics", { tries: 1, delayMs: 800, force: false, keepStale: true })
-      : (typeof reloadAnalyticsScreen === "function" ? ()=>reloadAnalyticsScreen(false) : null);
+    const loadAnalytics = typeof reloadAnalyticsScreen === "function"
+      ? ()=>reloadAnalyticsScreen(false)
+      : null;
     if(loadAnalytics){
       loadAnalytics()
         .then(()=>renderAnalytics())
@@ -185,7 +310,10 @@ function _renderAnalyticsNow(token){
     }
     return;
   }
-  void ensureAnalyticsIncomeEntries().then(()=>{
+  void Promise.all([
+    ensureAnalyticsIncomeEntries(),
+    ensureAnalyticsResolvedEntries(false),
+  ]).then(()=>{
     if(token !== __renderAnalyticsToken || S.page !== "analytics") return;
     _paintAnalyticsPage(el);
   });
@@ -705,7 +833,7 @@ function renderAnalyticsFinance(){
   if(!vm || !vm.totals || (typeof analyticsScreenReady === "function" && !analyticsScreenReady(vm))){
     return `<div class="card" style="margin:12px"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка финансов...</div></div>`;
   }
-  const approvedEntries = getApprovedEntries();
+  const approvedEntries = getAnalyticsApprovedEntries();
   const totalRev = Number(vm.totals.approved_amount || 0);
   const avgDay = Number(vm.totals.avg_per_day || 0);
   const monthTotal = totalRev;
@@ -909,7 +1037,7 @@ function renderAnalyticsOperators(){
   const {from:periodFrom, to:periodTo} = getAnalyticsRange();
   const targetInfo=getTeamOperatorTarget(op);
   const currentGoal=Number(targetInfo.targetAmount||op.goal||0);
-  const opEntries=getApprovedEntries({ opTg: op.tg });
+  const opEntries=getAnalyticsApprovedEntries({ opTg: op.tg });
   const opTotal=sumEntriesAmount(opEntries);
   const dayRows=buildDailyRowsFromEntries(opEntries, periodFrom, periodTo);
   const opAvgDay=dayRows.length?Math.round(opTotal/dayRows.length):0;
@@ -934,7 +1062,7 @@ function renderAnalyticsOperators(){
   const incomeByType = buildTypeBreakdown(opEntries, opTotal);
   const modelStats = buildModelBreakdown(opEntries, opTotal);
   const allPeriodTotals = new Map();
-  getApprovedEntries().forEach(e=>{
+  getAnalyticsApprovedEntries().forEach(e=>{
     const key=String(e.tg||"");
     allPeriodTotals.set(key, (allPeriodTotals.get(key)||0)+Math.max(0,Number(e.amt||0)));
   });
@@ -1064,7 +1192,7 @@ function renderAnalyticsOperators(){
 }
 
 function renderAnalyticsModels(){
-  const approvedEntries=getApprovedEntries();
+  const approvedEntries=getAnalyticsApprovedEntries();
   const totalRev=sumEntriesAmount(approvedEntries);
   const modelStats=buildModelBreakdown(approvedEntries, totalRev);
   const kpiByModel=new Map();
@@ -1131,7 +1259,7 @@ function drawAnalyticsFinanceChart(){
       d: new Date(String(row.day || row.date || row.d || "") + "T00:00:00"),
     })).filter((p)=>p.k && !isNaN(p.d.getTime())).sort((a,b)=>a.d-b.d);
   }else{
-    const approvedEntries = getApprovedEntries();
+    const approvedEntries = getAnalyticsApprovedEntries();
     const map = new Map();
     approvedEntries.forEach(e=>{
       const d = _entryDate(e);
@@ -1163,7 +1291,7 @@ function drawAnalyticsOpChart(){
   if(_aOpChartInst){ _aOpChartInst.destroy(); _aOpChartInst=null; }
   const op=OPS.find(o=>o.tg===S.analyticsOpId)||OPS[0]; if(!op) return;
   const {from:periodFrom, to:periodTo}=getAnalyticsRange();
-  const rows=buildDailyRowsFromEntries(getApprovedEntries({opTg:op.tg}), periodFrom, periodTo);
+  const rows=buildDailyRowsFromEntries(getAnalyticsApprovedEntries({opTg:op.tg}), periodFrom, periodTo);
   const data=rows.map(r=>Math.round(r.value||0));
   const targetInfo=getTeamOperatorTarget(op);
   const goalInfo=getTeamGoalPeriodInfo();
@@ -1179,7 +1307,7 @@ function drawAnalyticsOpChart(){
 
 function drawAnalyticsModelsChart(){
   if(_aModChartInst){ _aModChartInst.destroy(); _aModChartInst=null; }
-  const approvedEntries=getApprovedEntries();
+  const approvedEntries=getAnalyticsApprovedEntries();
   const totalRev=sumEntriesAmount(approvedEntries);
   const mData=buildModelBreakdown(approvedEntries, totalRev);
   const ctx=document.getElementById("a-mod-chart"); if(!ctx) return;

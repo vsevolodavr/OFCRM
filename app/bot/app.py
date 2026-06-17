@@ -44,6 +44,12 @@ def build_app() -> Application:
     add(CommandHandler("viewas", start_view_as))
     add(MessageHandler(filters.Regex(f"^{VIEW_AS_BTN}$"), start_view_as))
     add(view_as_callback_handler())
+    try:
+        from app.plugins.llm_assistant import register_bot_handlers
+
+        register_bot_handlers(add)
+    except ImportError:
+        pass
     add(MessageHandler(filters.TEXT & ~filters.COMMAND, unknown_msg))
 
     return application

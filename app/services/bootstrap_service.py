@@ -45,17 +45,20 @@ def bootstrap_payload(scope):
         team_progress = progress_payload.get("progress")
         team_goal_row = progress_payload.get("team_goal")
 
+    people = {
+        "operators": operators_payload.get("operators", []) if operators_status == 200 else [],
+        "models": models_payload.get("models", []) if models_status == 200 else [],
+    }
+
     return {
         "ok": True,
         "role": role,
         "scope": scope.to_dict() if hasattr(scope, "to_dict") else {},
-        "people": {
-            "operators": operators_payload.get("operators", []) if operators_status == 200 else [],
-            "models": models_payload.get("models", []) if models_status == 200 else [],
-        },
+        "people": people,
         "teams": team_payload,
         "goals": {
             "agency_goal": agency_goal,
+            "agency_can_edit": bool(agency_payload.get("can_edit")) if agency_status == 200 and isinstance(agency_payload, dict) else can_edit,
             "team_progress": team_progress,
             "team_goal": team_goal_row,
         },

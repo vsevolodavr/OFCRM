@@ -1,21 +1,24 @@
-# Virtual environments (OCR + app) — not project source
-ocr_venv/
-venv/
-
-# Runtime uploads (income screenshots, JSON metadata)
-storage/
-
-# Automated backup artifacts
-.codex_file_backups/
-.codex_db_backups/
-
-# Python bytecode
-__pycache__/
-*.py[cod]
-
-# Inline / env backups (already in .gitignore)
-*.bak
-*.bak_*
-*.bak_
-*..bak
-.env.bak.*
+**/ocr_venv/**
+**/venv/**
+**/.venv/**
+**/__pycache__/**
+**/.pytest_cache/**
+**/storage/**
+**/backups/**
+**/*_backups/**
+**/*.pyc
+**/*.pyo
+**/*.log
+**/*.log.*
+**/*.db
+**/*.sqlite
+**/*.sqlite3
+**/*.dump
+**/*.gz
+**/*.zip
+**/*.tar
+**/.env
+**/.env.*
+**/*.bak
+**/*.bak_*
+**/*.bak_remote_*

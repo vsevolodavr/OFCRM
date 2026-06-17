@@ -1484,15 +1484,15 @@ def _list_bulk_payroll_payload_impl(
                 }
             )
     else:
-        if not lite:
-            materialize_model_periods_fn()
+        # Model bulk payouts must always be fully materialized/synced; a stale
+        # lite payload can silently drop recipients from the fixed 1-15 / 16-end groups.
+        materialize_model_periods_fn()
         models = payroll_repo.list_active_models()
-        if not lite:
-            for model in models:
-                try:
-                    sync_model_period_adjustments(str(model["id"]), model)
-                except Exception:
-                    continue
+        for model in models:
+            try:
+                sync_model_period_adjustments(str(model["id"]), model)
+            except Exception:
+                continue
         rows = payroll_repo.list_all_pending_model_payouts()
         items = []
         for r in rows:

@@ -482,7 +482,6 @@ function showAgencyGoalEditSheet(){
     ? agencyGoalEditPhotoPreviewHtml(draftPhoto)
     : (draftPhoto ? `<img src="${draftPhoto}" style="width:52px;height:52px;border-radius:12px;object-fit:cover">` : `<div class="avatar agency-goal-avatar" style="width:52px;height:52px">⚡</div>`);
   showSheet(`<h3>Цель агентства</h3>
-    <div style="background:rgba(245,158,11,.08);border:1px solid rgba(245,158,11,.24);border-radius:12px;padding:12px;margin-bottom:12px;font-size:12px;color:var(--hint)">В этой цели учитываются все approved доходы всех операторов за период.</div>
     <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px">
       <div id="agency-goal-edit-photo-preview">${photoPreview}</div>
       <div style="display:flex;flex-direction:column;gap:6px">
@@ -848,9 +847,8 @@ function _repaintAdminJournalList(){
 }
 
 function _adminJournalSubpageAfterRender(){
-  if(!Array.isArray(S.adminJournalAllRows)) return;
   _repaintAdminJournalFilters();
-  _repaintAdminJournalList();
+  if(Array.isArray(S.adminJournalAllRows)) _repaintAdminJournalList();
 }
 
 function _applyAdminJournalFilters(draft, reload){
@@ -948,6 +946,9 @@ function renderAdminJournalShell(){
 }
 
 async function renderAdminJournalLoad(){
+  S.adminJournalAllRows = null;
+  const listEl = document.getElementById("admin-journal-list");
+  if(listEl) listEl.innerHTML = `<div style="font-size:12px;color:var(--hint);padding:12px 4px">Загрузка...</div>`;
   const rg = _adminJournalRange();
   try{
     _syncAdminJournalFilterState();
@@ -968,6 +969,7 @@ async function renderAdminJournalLoad(){
 }
 
 async function renderAdminJournal(){
+  S.adminJournalAllRows = null;
   renderAdminJournalShell();
   await renderAdminJournalLoad();
 }
@@ -1365,9 +1367,8 @@ function _repaintOperatorJournalList(){
 }
 
 function _operatorJournalSubpageAfterRender(){
-  if(!Array.isArray(S.operatorJournalAllRows)) return;
   _repaintOperatorJournalFilters();
-  _repaintOperatorJournalList();
+  if(Array.isArray(S.operatorJournalAllRows)) _repaintOperatorJournalList();
 }
 
 function _applyOperatorJournalFilters(draft){
@@ -1461,6 +1462,9 @@ function renderOperatorJournalShell(){
 }
 
 async function renderOperatorJournalLoad(){
+  S.operatorJournalAllRows = null;
+  const listEl = document.getElementById("operator-journal-list");
+  if(listEl) listEl.innerHTML = `<div style="font-size:12px;color:var(--hint);padding:12px 4px">Загрузка...</div>`;
   const rg = _operatorJournalRange();
   try{
     const all = await fetchOperatorJournalRows("all", rg);
@@ -1476,6 +1480,7 @@ async function renderOperatorJournalLoad(){
 }
 
 async function renderOperatorJournal(){
+  S.operatorJournalAllRows = null;
   renderOperatorJournalShell();
   await renderOperatorJournalLoad();
 }

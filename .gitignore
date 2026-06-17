@@ -18,8 +18,11 @@ storage/
 .codex_db_backups/
 .codex_project_backups/
 *.bak
+*.bak-*
 *.bak_*
 *..bak
+.cursorignore.bak-*
+.vscode/
 
 # Legacy mirror static tree should stay removed
 static/miniapp/

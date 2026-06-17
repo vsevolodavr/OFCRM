@@ -55,6 +55,8 @@ CACHEABLE_PREFIXES = (
 EXCLUDED_PREFIXES = (
     "/api/miniapp/auth",
     "/api/miniapp/income/screens",
+    "/api/miniapp/admin/notifications/history",
+    "/api/miniapp/operator/notifications/history",
 )
 WARM_ENDPOINTS = (
     "/api/miniapp/operators",

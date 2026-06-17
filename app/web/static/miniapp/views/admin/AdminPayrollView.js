@@ -363,7 +363,8 @@ async function loadBulkPayrollData(lite=true){
     throw new Error("payroll_api_outdated");
   }
   const kind=bulkPayrollKind();
-  const r=await PayrollApi.bulkSummary(kind,{lite:!!lite});
+  const useLite=kind==="models" ? false : !!lite;
+  const r=await PayrollApi.bulkSummary(kind,{lite:useLite});
   const d=await r.json().catch(()=>({}));
   if(r.status===404) throw new Error("bulk_endpoint_missing");
   if(r.status===403) throw new Error(d.error||"forbidden");

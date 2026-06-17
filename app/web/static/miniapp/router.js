@@ -77,6 +77,15 @@
       const cached = global.MiniAppQueryClient?.getData?.("screen:income");
       return _incomeVmReady(cached);
     }
+    if (page === "analytics") {
+      const legacyVm = typeof global.getAnalyticsScreenVm === "function"
+        ? global.getAnalyticsScreenVm()
+        : null;
+      if (legacyVm && typeof global.analyticsScreenReady === "function") {
+        return global.analyticsScreenReady(legacyVm);
+      }
+      if (legacyVm && legacyVm.ok && legacyVm.totals) return true;
+    }
     if (!entry || entry.status !== "ready" || !entry.vm || !entry.vm.ok) return false;
     if (page === "stats") {
       if (!global.S?.isAdmin && entry.vm.operator) return !!(entry.vm.operator_progress && entry.vm.income_analytics);
@@ -217,7 +226,7 @@
     const jobs = [];
     const lazyJobs = [];
 
-    if (SCREEN_ROUTES.has(page)) {
+    if (SCREEN_ROUTES.has(page) && page !== "analytics") {
       const screenForce = !!options.force || !screenReady(page);
       if (typeof global.ensureScreenLoaded === "function") {
         const incomeOpts = page === "income"
@@ -226,6 +235,12 @@
         jobs.push(global.ensureScreenLoaded(page, incomeOpts));
       } else {
         jobs.push(global.loadScreenData?.(page, { force: screenForce }));
+      }
+    }
+    if (page === "analytics") {
+      jobs.push(Promise.resolve(global.loadIncomeHistoryDomain?.(!!options.force)).catch(() => null));
+      if (global.S?.isAdmin) {
+        jobs.push(Promise.resolve(global.loadExpenses?.()).catch(() => null));
       }
     }
     if (page === "income") {

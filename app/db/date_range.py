@@ -1,6 +1,31 @@
 """Timestamp bounds for inclusive calendar-date filters."""
 
+import os
+import re
 from datetime import date, datetime, timedelta
+
+BUSINESS_TIMEZONE = os.getenv("PAYROLL_TIMEZONE", "Europe/Moscow")
+
+
+def business_timezone_name() -> str:
+    tz = (BUSINESS_TIMEZONE or "Europe/Moscow").strip()
+    if re.match(r"^[A-Za-z_]+(?:/[A-Za-z_]+)+$", tz):
+        return tz
+    return "Europe/Moscow"
+
+
+def timestamptz_to_business_date_sql(column: str) -> str:
+    """SQL expression: calendar date of timestamptz in business TZ (MSK by default)."""
+    tz = business_timezone_name()
+    return f"(({column} AT TIME ZONE '{tz}')::date)"
+
+
+def coalesce_timestamptz_business_date_sql(*columns: str) -> str:
+    """COALESCE of business-calendar dates for the first non-null timestamptz column."""
+    parts = [timestamptz_to_business_date_sql(col) for col in columns]
+    if len(parts) == 1:
+        return parts[0]
+    return f"COALESCE({', '.join(parts)})"
 
 
 def _parse_date(value: str) -> date:

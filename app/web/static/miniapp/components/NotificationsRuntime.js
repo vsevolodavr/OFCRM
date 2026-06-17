@@ -50,7 +50,7 @@ function refreshIncomeDependentViews(){
     if(typeof loadScreenData === "function"){
       loadScreenData("dashboard", { force: true, keepStale: true })
         .then(()=>{
-          if(window.MiniAppPageController?.screenReady?.("dashboard") && typeof renderOwnerDashboard === "function") renderOwnerDashboard();
+          if(window.MiniAppPageController?.screenReady?.("dashboard") && typeof renderOwnerDashboard === "function") renderOwnerDashboard({ force: true });
         })
         .catch(()=>null);
     }

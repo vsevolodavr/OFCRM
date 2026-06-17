@@ -1,6 +1,7 @@
 // Owner Dashboard — VM-driven live sections + static mock blocks
 let __ownerDashActiveRadar = null;
 let __ownerDashActiveWaterfall = null;
+let __ownerDashVmSnap = "";
 
 function _odEsc(v) {
   return typeof escapeHtml === "function" ? escapeHtml(String(v ?? "")) : String(v ?? "");
@@ -31,6 +32,64 @@ function _odBarWidth(value, maxValue) {
   return Math.max(4, Math.min(100, Math.round((Math.abs(Number(value) || 0) / max) * 100)));
 }
 
+function _odPersonAva(row, size = 34) {
+  if (typeof personAva === "function") {
+    return personAva(
+      {
+        name: row.name,
+        photo_url: row.photo_url,
+        color: row.avatar_color || row.color,
+        avatar_color: row.avatar_color,
+      },
+      size,
+      row.avatar_color || "#6366f1"
+    );
+  }
+  return `<div class="chatter-avatar" style="background:rgba(99,102,241,0.15);color:var(--blue)">${_odEsc(_odInitials(row.name))}</div>`;
+}
+
+function _buildDayOperatorsHtml(operators, title) {
+  const rows = Array.isArray(operators) ? operators : [];
+  if (!rows.length) {
+    return `<div style="font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:var(--text3);margin-bottom:12px">${_odEsc(title)}</div>
+      <div style="font-size:12px;color:var(--text3)">Нет доходов за день</div>`;
+  }
+  let html = `<div style="font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:var(--text3);margin-bottom:12px">${_odEsc(title)}</div>`;
+  rows.forEach((row) => {
+    const amount = Number(row.amount || 0);
+    const delta = row.delta_pct;
+    const barPct = Math.max(4, Math.min(100, Number(row.bar_pct) || 0));
+    let valClass = "";
+    let barColor = "var(--blue)";
+    if (delta != null && delta >= 0) {
+      valClass = "green";
+      barColor = "var(--green)";
+    } else if (delta != null && delta < 0) {
+      valClass = "red";
+      barColor = "var(--red)";
+    }
+    const pctHtml = delta == null
+      ? ""
+      : (delta >= 0
+        ? `<div class="chatter-pct badge-up">↑ ${delta}%</div>`
+        : `<div class="chatter-pct badge-down">↓ ${Math.abs(delta)}%</div>`);
+    const valStyle = valClass ? `class="chatter-val ${valClass}"` : 'style="color:var(--blue)"';
+    html += `<div class="chatter-row">
+      ${_odPersonAva(row)}
+      <div>
+        <div class="chatter-name">${_odEsc(row.name)}</div>
+        <div class="chatter-meta">${_odEsc(row.meta || "—")}</div>
+      </div>
+      <div class="chatter-right">
+        <div ${valStyle}>${_odFmt(amount)}</div>
+        ${pctHtml}
+        <div class="mini-bar-wrap"><div class="mini-bar-fill" style="width:${barPct}%;background:${barColor}"></div></div>
+      </div>
+    </div>`;
+  });
+  return html;
+}
+
 function _buildPaceOperatorsHtml(operators) {
   const ops = operators || {};
   const sections = [
@@ -47,7 +106,7 @@ function _buildPaceOperatorsHtml(operators) {
       const valStyle = sec.valClass === "" ? 'style="color:var(--blue)"' : `class="chatter-val ${sec.valClass}"`;
       const pctStyle = sec.pctClass ? `class="chatter-pct ${sec.pctClass}"` : 'style="color:var(--blue)"';
       html += `<div class="chatter-row">
-        <div class="chatter-avatar" style="background:rgba(99,102,241,0.15);color:var(--blue)">${_odEsc(_odInitials(row.name))}</div>
+        ${_odPersonAva(row)}
         <div><div class="chatter-name">${_odEsc(row.name)}</div><div class="chatter-meta">Цель ${_odFmt(row.target)}</div></div>
         <div class="chatter-right"><div ${valStyle}>${_odFmt(row.total)}</div><div ${pctStyle}>${Number(row.pct || 0)}%</div></div>
       </div>`;
@@ -166,123 +225,54 @@ function buildDashboardHtml(vm) {
     <div class="section-label">Radar</div>
     <div class="radar-wrap">
       <div class="radar-grid">
-        <div class="radar-card" style="--accent-color: var(--blue)" onclick="toggleRadar('today')">
+        <div class="radar-card" data-radar="today" style="--accent-color: var(--blue)" onclick="toggleRadar('today')">
           <div class="radar-card-icon">📅</div>
           <div class="radar-card-label">Сегодня</div>
           <div class="radar-card-value">${_odFmt(today.amount)}</div>
           <div class="radar-card-sub">${_odDeltaBadge(today.delta_pct, "vs вчера")}</div>
         </div>
-        <div class="radar-card" style="--accent-color: var(--text3)" onclick="toggleRadar('yesterday')">
+        <div class="radar-card" data-radar="yesterday" style="--accent-color: var(--text3)" onclick="toggleRadar('yesterday')">
           <div class="radar-card-icon">📆</div>
           <div class="radar-card-label">Вчера</div>
           <div class="radar-card-value">${_odFmt(yesterday.amount)}</div>
           <div class="radar-card-sub">${_odDeltaBadge(yesterday.delta_pct, "vs позавчера")}</div>
         </div>
-        <div class="radar-card" style="--accent-color: var(--gold)" onclick="toggleRadar('pace')">
+        <div class="radar-card" data-radar="pace" style="--accent-color: var(--gold)" onclick="toggleRadar('pace')">
           <div class="radar-card-icon">⚡</div>
           <div class="radar-card-label">Темп</div>
           <div class="radar-card-value gold">${goalAmount > 0 ? progressPct + "%" : "—"}</div>
           <div class="radar-card-sub">${goalAmount > 0 ? `${_odFmt(doneAmount)} из ${_odFmt(goalAmount)}` : "план не задан"}</div>
         </div>
-        <div class="radar-card" style="--accent-color: var(--green)" onclick="toggleRadar('forecast')">
+        <div class="radar-card" data-radar="forecast" style="--accent-color: var(--green)" onclick="toggleRadar('forecast')">
           <div class="radar-card-icon">🎯</div>
           <div class="radar-card-label">Прогноз</div>
           <div class="radar-card-value green">${_odFmtCompact(projected)}</div>
           <div class="radar-card-sub">${goalAmount > 0 ? `из ${_odFmtCompact(goalAmount)} цели` : "цель не задана"}</div>
         </div>
       </div>
-<!-- Expand panels -->
-      <div class="radar-expand" id="radar-today">
-        <div class="radar-expand-inner">
-          <div style="font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:var(--text3);margin-bottom:12px">Чатеры сегодня</div>
-          <div class="chatter-row">
-            <div class="chatter-avatar" style="background:rgba(34,197,94,0.15);color:var(--green)">АМ</div>
-            <div>
-              <div class="chatter-name">Alex M.</div>
-              <div class="chatter-meta">OnlyFans · Binance</div>
-            </div>
-            <div class="chatter-right">
-              <div class="chatter-val green">$890</div>
-              <div class="chatter-pct badge-up">↑ 118%</div>
-              <div class="mini-bar-wrap"><div class="mini-bar-fill" style="width:95%;background:var(--green)"></div></div>
-            </div>
-          </div>
-          <div class="chatter-row">
-            <div class="chatter-avatar" style="background:rgba(99,102,241,0.15);color:var(--blue)">МК</div>
-            <div>
-              <div class="chatter-name">Maria K.</div>
-              <div class="chatter-meta">OnlyFans · PayPal</div>
-            </div>
-            <div class="chatter-right">
-              <div class="chatter-val" style="color:var(--blue)">$741</div>
-              <div class="chatter-pct" style="color:var(--blue)">↑ 98%</div>
-              <div class="mini-bar-wrap"><div class="mini-bar-fill" style="width:78%;background:var(--blue)"></div></div>
-            </div>
-          </div>
-          <div class="chatter-row">
-            <div class="chatter-avatar" style="background:rgba(245,158,11,0.15);color:var(--gold)">ВС</div>
-            <div>
-              <div class="chatter-name">Влад С.</div>
-              <div class="chatter-meta">Fansly · USDT</div>
-            </div>
-            <div class="chatter-right">
-              <div class="chatter-val gold">$612</div>
-              <div class="chatter-pct badge-down">↓ 74%</div>
-              <div class="mini-bar-wrap"><div class="mini-bar-fill" style="width:61%;background:var(--gold)"></div></div>
-            </div>
-          </div>
-          <div class="chatter-row">
-            <div class="chatter-avatar" style="background:var(--red-dim);color:var(--red)">ДП</div>
-            <div>
-              <div class="chatter-name">Дима П.</div>
-              <div class="chatter-meta">OnlyFans · PayPal</div>
-            </div>
-            <div class="chatter-right">
-              <div class="chatter-val red">$398</div>
-              <div class="chatter-pct badge-down">↓ 48%</div>
-              <div class="mini-bar-wrap"><div class="mini-bar-fill" style="width:40%;background:var(--red)"></div></div>
-            </div>
-          </div>
+      <div class="radar-expand-slot">
+        <div class="radar-expand" id="radar-today">
+          <div class="radar-expand-inner">${_buildDayOperatorsHtml(today.operators, "Чатеры сегодня")}</div>
         </div>
-      </div>
-
-      <div class="radar-expand" id="radar-yesterday">
-        <div class="radar-expand-inner">
-          <div style="font-size:11px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;color:var(--text3);margin-bottom:12px">Чатеры вчера</div>
-          <div class="chatter-row">
-            <div class="chatter-avatar" style="background:rgba(34,197,94,0.15);color:var(--green)">АМ</div>
-            <div><div class="chatter-name">Alex M.</div><div class="chatter-meta">OnlyFans</div></div>
-            <div class="chatter-right"><div class="chatter-val green">$795</div><div class="mini-bar-wrap"><div class="mini-bar-fill" style="width:83%;background:var(--green)"></div></div></div>
-          </div>
-          <div class="chatter-row">
-            <div class="chatter-avatar" style="background:rgba(99,102,241,0.15);color:var(--blue)">МК</div>
-            <div><div class="chatter-name">Maria K.</div><div class="chatter-meta">OnlyFans</div></div>
-            <div class="chatter-right"><div class="chatter-val" style="color:var(--blue)">$756</div><div class="mini-bar-wrap"><div class="mini-bar-fill" style="width:79%;background:var(--blue)"></div></div></div>
-          </div>
-          <div class="chatter-row">
-            <div class="chatter-avatar" style="background:rgba(245,158,11,0.15);color:var(--gold)">ВС</div>
-            <div><div class="chatter-name">Влад С.</div><div class="chatter-meta">Fansly</div></div>
-            <div class="chatter-right"><div class="chatter-val gold">$830</div><div class="mini-bar-wrap"><div class="mini-bar-fill" style="width:87%;background:var(--gold)"></div></div></div>
-          </div>
+        <div class="radar-expand" id="radar-yesterday">
+          <div class="radar-expand-inner">${_buildDayOperatorsHtml(yesterday.operators, "Чатеры вчера")}</div>
         </div>
-      </div>
-
-      
-      <div class="radar-expand" id="radar-pace">
-        <div class="radar-expand-inner">${_buildPaceOperatorsHtml(pace.operators)}</div>
-      </div>
-      <div class="radar-expand" id="radar-forecast">
-        <div class="radar-expand-inner">
-          <div class="forecast-block">
-            <div class="forecast-label">Если ничего не менять</div>
-            <div class="forecast-row"><span class="forecast-key">Доход месяца</span><span class="forecast-val">${_odFmt(projected)}</span></div>
-            <div class="forecast-row"><span class="forecast-key">Чистая прибыль</span><span class="forecast-val">${_odFmt(forecast.net_profit_projected)}</span></div>
-            <div class="forecast-row"><span class="forecast-key">Выполнение плана</span><span class="forecast-val">${Number(forecast.progress_pct || 0)}%</span></div>
-            <div class="forecast-need">
-              <div class="forecast-need-title">Чтобы выполнить план</div>
-              <div class="forecast-need-row"><span class="dim">Ещё нужно</span><span class="fval">${_odFmt(forecast.gap)}</span></div>
-              <div class="forecast-need-row"><span class="dim">Дней осталось</span><span class="fval">${Number(forecast.days_left || 0)}</span></div>
-              <div class="forecast-need-row"><span class="dim">Нужно в день</span><span class="fval">${_odFmt(forecast.daily_needed)}</span></div>
+        <div class="radar-expand" id="radar-pace">
+          <div class="radar-expand-inner">${_buildPaceOperatorsHtml(pace.operators)}</div>
+        </div>
+        <div class="radar-expand" id="radar-forecast">
+          <div class="radar-expand-inner">
+            <div class="forecast-block">
+              <div class="forecast-label">Если ничего не менять</div>
+              <div class="forecast-row"><span class="forecast-key">Доход месяца</span><span class="forecast-val">${_odFmt(projected)}</span></div>
+              <div class="forecast-row"><span class="forecast-key">Чистая прибыль</span><span class="forecast-val">${_odFmt(forecast.net_profit_projected)}</span></div>
+              <div class="forecast-row"><span class="forecast-key">Выполнение плана</span><span class="forecast-val">${Number(forecast.progress_pct || 0)}%</span></div>
+              <div class="forecast-need">
+                <div class="forecast-need-title">Чтобы выполнить план</div>
+                <div class="forecast-need-row"><span class="dim">Ещё нужно</span><span class="fval">${_odFmt(forecast.gap)}</span></div>
+                <div class="forecast-need-row"><span class="dim">Дней осталось</span><span class="fval">${Number(forecast.days_left || 0)}</span></div>
+                <div class="forecast-need-row"><span class="dim">Нужно в день</span><span class="fval">${_odFmt(forecast.daily_needed)}</span></div>
+              </div>
             </div>
           </div>
         </div>
@@ -564,7 +554,70 @@ function buildDashboardHtml(vm) {
 </div></div>`;
 }
 
-function renderOwnerDashboard() {
+function _ownerDashVmSnapshot(vm) {
+  const radar = vm.radar || {};
+  const snap = vm.snapshot || {};
+  const wf = vm.waterfall || {};
+  return [
+    radar.today?.amount,
+    radar.yesterday?.amount,
+    radar.pace?.progress_pct,
+    radar.forecast?.projected,
+    snap.revenue?.amount,
+    snap.net_profit?.amount,
+    wf.net_profit?.amount,
+  ].join("|");
+}
+
+function _captureOwnerDashboardUiState() {
+  const root = document.getElementById("page-dashboard");
+  if (!root || !root.querySelector(".phone-wrap")) return null;
+  const scroll = root.querySelector(".scroll-area");
+  const activeTab = root.querySelector(".tb-tab.active");
+  const tabMatch = activeTab?.getAttribute("onclick")?.match(/'([^']+)'/);
+  return {
+    radar: __ownerDashActiveRadar,
+    waterfall: __ownerDashActiveWaterfall,
+    scrollTop: scroll ? scroll.scrollTop : 0,
+    openWallets: [...root.querySelectorAll(".wallet-item.open")].map((el) => el.id.replace("wallet-", "")),
+    topbotTab: tabMatch ? tabMatch[1] : "models",
+  };
+}
+
+function _applyOwnerDashboardUiState(state) {
+  if (!state) return;
+  const root = document.getElementById("page-dashboard");
+  if (!root) return;
+  if (state.radar) {
+    const panel = root.querySelector("#radar-" + state.radar);
+    const card = root.querySelector(`.radar-card[data-radar="${state.radar}"]`);
+    if (panel) panel.classList.add("open");
+    if (card) card.classList.add("active");
+    __ownerDashActiveRadar = state.radar;
+  }
+  if (state.waterfall) {
+    const panel = root.querySelector("#wf-" + state.waterfall);
+    const row = root.querySelector(`.wf-row.expandable[onclick*="${state.waterfall}"]`);
+    root.querySelectorAll(".wf-children").forEach((p) => p.classList.remove("open"));
+    root.querySelectorAll(".wf-row.expandable").forEach((r) => r.classList.remove("open"));
+    if (panel) panel.classList.add("open");
+    if (row) row.classList.add("open");
+    __ownerDashActiveWaterfall = state.waterfall;
+  }
+  (state.openWallets || []).forEach((id) => {
+    const item = root.querySelector("#wallet-" + id);
+    if (item) item.classList.add("open");
+  });
+  if (state.topbotTab && state.topbotTab !== "models") {
+    const tab = root.querySelector(`.tb-tab[onclick*="${state.topbotTab}"]`);
+    if (tab) switchTab(tab, state.topbotTab);
+  }
+  const scroll = root.querySelector(".scroll-area");
+  if (scroll && state.scrollTop > 0) scroll.scrollTop = state.scrollTop;
+}
+
+function renderOwnerDashboard(options) {
+  const opts = options || {};
   if (!isCurrentOwner()) {
     goPage("stats");
     return;
@@ -573,8 +626,17 @@ function renderOwnerDashboard() {
   if (!el) return;
   const vm = typeof getDashboardScreenVm === "function" ? getDashboardScreenVm() : null;
   const ready = vm && (typeof dashboardScreenReady === "function" ? dashboardScreenReady(vm) : !!vm.ok);
+  const hasContent = !!el.querySelector(".phone-wrap");
   if (!ready) {
     const err = typeof screenLoadError === "function" ? screenLoadError("dashboard") : null;
+    if (hasContent) {
+      if (typeof ensureScreenLoaded === "function") {
+        ensureScreenLoaded("dashboard", { tries: 2, force: false, keepStale: true })
+          .then(() => renderOwnerDashboard({ force: true }))
+          .catch(() => null);
+      }
+      return;
+    }
     if (err && typeof screenErrorHtml === "function") {
       el.innerHTML = screenErrorHtml("dashboard", "Dashboard", err);
       return;
@@ -582,18 +644,24 @@ function renderOwnerDashboard() {
     el.innerHTML = `<div class="card" style="margin:12px"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка dashboard...</div></div>`;
     if (typeof ensureScreenLoaded === "function") {
       ensureScreenLoaded("dashboard", { tries: 3, force: false, keepStale: true })
-        .then(() => renderOwnerDashboard())
-        .catch(() => renderOwnerDashboard());
+        .then(() => renderOwnerDashboard({ force: true }))
+        .catch(() => renderOwnerDashboard({ force: true }));
     } else if (typeof loadScreenData === "function") {
       loadScreenData("dashboard", { force: true })
-        .then(() => renderOwnerDashboard())
-        .catch(() => renderOwnerDashboard());
+        .then(() => renderOwnerDashboard({ force: true }))
+        .catch(() => renderOwnerDashboard({ force: true }));
     }
     return;
   }
+  const uiState = _captureOwnerDashboardUiState();
+  const vmSnap = _ownerDashVmSnapshot(vm);
+  if (!opts.force && hasContent && __ownerDashVmSnap === vmSnap) {
+    _applyOwnerDashboardUiState(uiState);
+    return;
+  }
+  __ownerDashVmSnap = vmSnap;
   el.innerHTML = buildDashboardHtml(vm);
-  __ownerDashActiveRadar = null;
-  __ownerDashActiveWaterfall = null;
+  _applyOwnerDashboardUiState(uiState);
 }
 
 
@@ -621,20 +689,19 @@ function toggleRadar(id) {
   const root = document.getElementById("page-dashboard");
   if (!root) return;
   const panel = root.querySelector("#radar-" + id);
-  const cards = root.querySelectorAll(".radar-card");
+  const card = root.querySelector(`.radar-card[data-radar="${id}"]`);
   if (!panel) return;
   if (__ownerDashActiveRadar === id) {
     panel.classList.remove("open");
-    cards.forEach((c) => c.classList.remove("active"));
+    if (card) card.classList.remove("active");
     __ownerDashActiveRadar = null;
-  } else {
-    root.querySelectorAll(".radar-expand").forEach((p) => p.classList.remove("open"));
-    cards.forEach((c) => c.classList.remove("active"));
-    panel.classList.add("open");
-    const idx = ["today", "yesterday", "pace", "forecast"].indexOf(id);
-    if (idx >= 0 && cards[idx]) cards[idx].classList.add("active");
-    __ownerDashActiveRadar = id;
+    return;
   }
+  root.querySelectorAll(".radar-expand").forEach((p) => p.classList.remove("open"));
+  root.querySelectorAll(".radar-card").forEach((c) => c.classList.remove("active"));
+  panel.classList.add("open");
+  if (card) card.classList.add("active");
+  __ownerDashActiveRadar = id;
 }
 
 function toggleWallet(id) {

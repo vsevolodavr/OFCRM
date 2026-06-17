@@ -507,13 +507,14 @@ def project_screen_payload(scope, *, use_cache: bool = True):
     models_payload, models_status = get_models_payload()
     pending_row = pg_one("SELECT COUNT(*) AS c FROM shift_submissions WHERE status='submitted'") or {}
     now = datetime.now(timezone.utc).isoformat()
+    people = {
+        "operators": operators_payload.get("operators", []) if operators_status == 200 else [],
+        "models": models_payload.get("models", []) if models_status == 200 else [],
+    }
     payload = {
         "ok": True,
         "screen": "project",
-        "people": {
-            "operators": operators_payload.get("operators", []) if operators_status == 200 else [],
-            "models": models_payload.get("models", []) if models_status == 200 else [],
-        },
+        "people": people,
         "shifts": {
             "pending_submissions": int(pending_row.get("c") or 0),
         },
@@ -561,6 +562,44 @@ def _delta_percent(current: float, previous: float) -> int | None:
     if previous <= 0:
         return None
     return int(round((current - previous) / previous * 100))
+
+
+def _operator_day_meta(row: dict) -> str:
+    standard = float(row.get("standard_amount") or 0)
+    alt = float(row.get("alt_amount") or 0)
+    alt_label = str(row.get("alt_label") or "").strip()
+    parts: list[str] = []
+    if standard > 0:
+        parts.append("OnlyFans")
+    if alt > 0:
+        parts.append(alt_label or "Crypto")
+    return " · ".join(parts) if parts else "—"
+
+
+def _dashboard_day_operators(day_str: str, compare_day_str: str | None = None) -> list[dict]:
+    rows = income_repo.income_operator_daily_breakdown(day_str, day_str) or []
+    prev_map: dict[str, float] = {}
+    if compare_day_str:
+        prev_rows = income_repo.income_operator_daily_breakdown(compare_day_str, compare_day_str) or []
+        prev_map = {str(row.get("operator_id") or ""): float(row.get("amount") or 0) for row in prev_rows}
+    max_amount = max([float(row.get("amount") or 0) for row in rows], default=0)
+    items: list[dict] = []
+    for row in rows:
+        op_id = str(row.get("operator_id") or "")
+        amount = round(float(row.get("amount") or 0))
+        prev_amount = prev_map.get(op_id, 0)
+        items.append(
+            {
+                "name": str(row.get("operator_name") or "Оператор"),
+                "amount": amount,
+                "meta": _operator_day_meta(row),
+                "photo_url": str(row.get("photo_url") or "").strip(),
+                "avatar_color": str(row.get("avatar_color") or "#6366f1"),
+                "delta_pct": _delta_percent(amount, prev_amount) if compare_day_str else None,
+                "bar_pct": int(round(amount / max_amount * 100)) if max_amount > 0 else 0,
+            }
+        )
+    return items[:12]
 
 
 def _period_label_ru(date_from: str, date_to: str) -> str:
@@ -617,7 +656,7 @@ def _pace_operator_buckets(scope, agency_goal: dict) -> dict:
 
 
 def _dashboard_forecast(month_total: float, agency_goal: dict, *, margin_percent: float) -> dict:
-    goal_amount = float(agency_goal.get("goal_amount") or 0)
+    goal_amount = float(agency_goal.get("goal_amount") or agency_goal.get("display_goal_amount") or 0)
     days_total = max(1, int(agency_goal.get("days_total") or 1))
     days_elapsed = max(1, int(agency_goal.get("days_elapsed") or 1))
     days_left = max(0, int(agency_goal.get("days_left") or 0))
@@ -640,8 +679,9 @@ def _dashboard_forecast(month_total: float, agency_goal: dict, *, margin_percent
 
 def _build_dashboard_payload(scope, *, operator_payload=None, model_payload=None) -> dict:
     agency_goal = _build_agency_goal_progress()
-    date_from = str(agency_goal.get("date_from") or _period_bounds("month")[0])
-    date_to = str(agency_goal.get("date_to") or _period_bounds("month")[1])
+    month_from, month_to, month_kind = _period_bounds("month")
+    goal_from = str(agency_goal.get("date_from") or month_from)
+    goal_to = str(agency_goal.get("date_to") or month_to)
     month_analytics, month_status = _analytics_period_payload(
         scope,
         "month",
@@ -668,13 +708,14 @@ def _build_dashboard_payload(scope, *, operator_payload=None, model_payload=None
     prev_from, prev_to, _ = _period_bounds("prevmonth")
     prev_amount = _income_amount_between(prev_from, prev_to)
 
-    goal_amount = float(agency_goal.get("goal_amount") or 0)
-    done_amount = float(agency_goal.get("total") or 0)
+    goal_amount = float(agency_goal.get("display_goal_amount") or agency_goal.get("goal_amount") or 0)
+    done_amount = float(agency_goal.get("display_total") or agency_goal.get("total") or 0)
+    month_total = float(agency_goal.get("month_total") or done_amount)
     expected_by_now = float(agency_goal.get("expected_by_now") or 0)
     progress_pct = int(agency_goal.get("pct") or 0)
     pace_pct = int(round(done_amount / expected_by_now * 100)) if expected_by_now > 0 else 0
 
-    start_ts, end_ts = inclusive_date_range_bounds(date_from, date_to)
+    start_ts, end_ts = inclusive_date_range_bounds(month_from, month_to)
     channel_rows = income_repo.income_totals_by_payment_channel(
         _approved_income_where(),
         (start_ts, end_ts),
@@ -697,18 +738,22 @@ def _build_dashboard_payload(scope, *, operator_payload=None, model_payload=None
         "ok": True,
         "screen": "dashboard",
         "period": {
-            "label": _period_label_ru(date_from, date_to),
-            "from": date_from,
-            "to": date_to,
+            "label": _period_label_ru(month_from, month_to),
+            "from": month_from,
+            "to": month_to,
+            "goal_from": goal_from,
+            "goal_to": goal_to,
         },
         "radar": {
             "today": {
                 "amount": round(today_amount),
                 "delta_pct": _delta_percent(today_amount, yesterday_amount),
+                "operators": _dashboard_day_operators(today_str, yesterday_str),
             },
             "yesterday": {
                 "amount": round(yesterday_amount),
                 "delta_pct": _delta_percent(yesterday_amount, day_before_amount),
+                "operators": _dashboard_day_operators(yesterday_str, day_before_str),
             },
             "pace": {
                 "progress_pct": progress_pct,
@@ -717,7 +762,11 @@ def _build_dashboard_payload(scope, *, operator_payload=None, model_payload=None
                 "done_amount": round(done_amount),
                 "operators": _pace_operator_buckets(scope, agency_goal),
             },
-            "forecast": _dashboard_forecast(approved_amount, agency_goal, margin_percent=margin_percent),
+            "forecast": _dashboard_forecast(
+                month_total if str(agency_goal.get("display_mode") or "") == "second_half" else approved_amount,
+                agency_goal,
+                margin_percent=margin_percent,
+            ),
         },
         "snapshot": {
             "revenue": {

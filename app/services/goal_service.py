@@ -2,7 +2,7 @@
 
 import json
 import re
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 
 from app.db.date_range import inclusive_date_range_bounds, occurred_at_range_clause
 from app.db.pg import pg_exec, pg_fetch, pg_one
@@ -53,50 +53,121 @@ def build_empty_team_goal_progress_payload():
     }
 
 
+def _parse_goal_date(value) -> date | None:
+    try:
+        return datetime.strptime(str(value), "%Y-%m-%d").date()
+    except Exception:
+        return None
+
+
+def resolve_agency_display(date_from, date_to, today: date | None = None) -> dict:
+    """Compute display slice for a single agency goal row (no DB split)."""
+    today = today or datetime.now(timezone.utc).date()
+    dt_from = _parse_goal_date(date_from)
+    dt_to = _parse_goal_date(date_to)
+    if not dt_from or not dt_to or dt_to < dt_from:
+        return {
+            "mode": "single",
+            "display_from": str(date_from or today),
+            "display_to": str(date_to or today),
+        }
+
+    day15 = date(dt_from.year, dt_from.month, 15)
+    day16 = date(dt_from.year, dt_from.month, 16)
+    has_split = dt_from <= day15 and dt_to >= day16
+    if not has_split:
+        return {
+            "mode": "single",
+            "display_from": dt_from.isoformat(),
+            "display_to": dt_to.isoformat(),
+        }
+    if today < day16:
+        return {
+            "mode": "first_half",
+            "display_from": dt_from.isoformat(),
+            "display_to": min(dt_to, day15).isoformat(),
+        }
+    return {
+        "mode": "second_half",
+        "display_from": max(dt_from, day16).isoformat(),
+        "display_to": dt_to.isoformat(),
+    }
+
+
+def _display_days_metrics(display_from: date, display_to: date, today: date) -> tuple[int, int, int]:
+    days_total = max(1, (display_to - display_from).days + 1)
+    if today < display_from:
+        days_elapsed = 0
+    elif today > display_to:
+        days_elapsed = days_total
+    else:
+        days_elapsed = (today - display_from).days + 1
+    days_left = max(0, (display_to - today).days + (1 if today <= display_to else 0))
+    return days_total, days_elapsed, days_left
+
+
 def _build_agency_goal_progress(row: dict | None = None) -> dict:
     row = row or get_agency_goal_row() or {}
     goal_amount = float(row.get("goal_amount") or 0)
     date_from = row.get("date_from")
     date_to = row.get("date_to")
-    total_row = get_agency_total_between(str(date_from), str(date_to))
-    total = float((total_row or {}).get("total") or 0)
-    breakdown = get_agency_breakdown_between(str(date_from), str(date_to)) or {}
-    try:
-        dt_from = datetime.strptime(str(date_from), "%Y-%m-%d").date()
-    except Exception:
-        dt_from = datetime.now(timezone.utc).date()
-    try:
-        dt_to = datetime.strptime(str(date_to), "%Y-%m-%d").date()
-    except Exception:
-        dt_to = datetime.now(timezone.utc).date()
+    dt_from = _parse_goal_date(date_from) or datetime.now(timezone.utc).date()
+    dt_to = _parse_goal_date(date_to) or datetime.now(timezone.utc).date()
     today = datetime.now(timezone.utc).date()
-    days_total = max(1, (dt_to - dt_from).days + 1)
-    if today < dt_from:
-        days_elapsed = 0
-    elif today > dt_to:
-        days_elapsed = days_total
+
+    display = resolve_agency_display(date_from, date_to, today)
+    display_mode = display["mode"]
+    display_from = _parse_goal_date(display["display_from"]) or dt_from
+    display_to = _parse_goal_date(display["display_to"]) or dt_to
+
+    period_end = min(today, dt_to) if today >= dt_from else dt_from
+    month_total_row = get_agency_total_between(dt_from.isoformat(), period_end.isoformat())
+    month_total = float((month_total_row or {}).get("total") or 0)
+
+    if display_mode == "second_half":
+        display_total = month_total
+        display_goal_amount = goal_amount
+        fact_label = "Факт"
+        breakdown = get_agency_breakdown_between(dt_from.isoformat(), period_end.isoformat()) or {}
     else:
-        days_elapsed = (today - dt_from).days + 1
-    days_left = max(0, (dt_to - today).days + (1 if today <= dt_to else 0))
-    pct = int(round((total / goal_amount) * 100)) if goal_amount > 0 else 0
-    expected_by_now = goal_amount * (days_elapsed / max(days_total, 1)) if goal_amount > 0 else 0
-    reached = goal_amount > 0 and total >= goal_amount
+        display_total_row = get_agency_total_between(display["display_from"], display["display_to"])
+        display_total = float((display_total_row or {}).get("total") or 0)
+        full_days = max(1, (dt_to - dt_from).days + 1)
+        slice_days = max(1, (display_to - display_from).days + 1)
+        display_goal_amount = goal_amount * (slice_days / full_days) if goal_amount > 0 else 0
+        fact_label = "Внесено"
+        breakdown = get_agency_breakdown_between(display["display_from"], display["display_to"]) or {}
+
+    days_total, days_elapsed, days_left = _display_days_metrics(display_from, display_to, today)
+    pct = int(round((display_total / display_goal_amount) * 100)) if display_goal_amount > 0 else 0
+    expected_by_now = (
+        display_goal_amount * (days_elapsed / max(days_total, 1)) if display_goal_amount > 0 else 0
+    )
+    reached = goal_amount > 0 and month_total >= goal_amount
     expired = today > dt_to
     active_goal = goal_amount > 0
     if not active_goal:
-        total = 0
+        display_total = 0
+        month_total = 0
         pct = 0
         breakdown = {}
     return {
         "goal_amount": goal_amount,
         "photo_url": str(row.get("photo_url") or ""),
-        "total": total,
+        "total": display_total,
         "pct": pct,
+        "month_total": month_total,
         "standard_amount": float((breakdown or {}).get("standard_amount") or 0),
         "alt_amount": float((breakdown or {}).get("alt_amount") or 0),
         "kpi_count": int((breakdown or {}).get("kpi_count") or 0),
         "date_from": str(date_from),
         "date_to": str(date_to),
+        "display_mode": display_mode,
+        "display_from": display["display_from"],
+        "display_to": display["display_to"],
+        "display_goal_amount": round(display_goal_amount, 2),
+        "display_total": display_total,
+        "fact_label": fact_label,
         "days_total": days_total,
         "days_elapsed": days_elapsed,
         "days_left": days_left,
@@ -391,8 +462,12 @@ def fix_agency_goal_payload(user_id: str):
         goal_amount=snap["goal_amount"],
         date_from=snap["date_from"],
         date_to=snap["date_to"],
-        total=snap["total"],
-        pct=snap["pct"],
+        total=snap.get("month_total") or snap["total"],
+        pct=(
+            int(round((snap.get("month_total") or snap["total"]) / snap["goal_amount"] * 100))
+            if snap["goal_amount"] > 0
+            else 0
+        ),
         standard_amount=snap.get("standard_amount") or 0,
         alt_amount=snap.get("alt_amount") or 0,
         kpi_count=snap.get("kpi_count") or 0,
