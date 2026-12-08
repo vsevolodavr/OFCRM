@@ -31,6 +31,9 @@ if not os.getenv("DATABASE_URL"):
 
 import psycopg2  # noqa: E402
 
+# Print every DDL that _try_exec skips (e.g. "must be owner of table"), so it shows in the deploy log.
+os.environ.setdefault("MINIAPP_MIGRATION_VERBOSE", "1")
+
 LOCK_KEY = 0x0FC7_0001  # arbitrary constant shared by every OFCRM migration runner
 
 
