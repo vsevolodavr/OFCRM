@@ -65,9 +65,12 @@ Per item, in this order:
 4. Implement on `dev`. Keep one item = one commit (or a few small ones) with the item number in the message.
 5. `scripts/ofcrm_test.sh` — no new failures. `scripts/ofcrm_compare.sh` — every difference must be one the
    item intends; write the list of expected differences in the commit message.
-6. Check on the test address in all three roles (operator/"чатер", admin/teamlead, owner) and on a phone
-   width. Uses the test bot only.
-7. `scripts/deploy.sh --dry-run`, show the owner what goes out and what restarts, deploy only after OK.
+6. Check on the test address yourself in all three roles (operator/"чатер", admin/teamlead, owner) and on
+   a phone width. The owner does NOT review in the test copy: he reviews on production after deploy.
+7. Visual / display-only items (show existing data differently, filters, colors, labels): deploy after your
+   checks pass and tell the owner what to look at. Items that change money or statuses (1, 4, 8, 9, 11, 24,
+   27, parts of 25): ship them switched off or with defaults that change nothing (commission 0% etc.), so
+   turning them on is the owner's action in production; warn him explicitly before such a deploy.
 8. After deploy: open the changed screens in production, watch `journalctl -u of_web_main -f` ~10 min.
    Problem → `scripts/deploy.sh --rollback` first, investigate after.
 
