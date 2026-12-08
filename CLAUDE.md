@@ -54,8 +54,12 @@ scripts/deploy.sh                         # ff main to dev, migrate, restart, he
 ## Releasing the spec (27 items) without breaking production
 
 Spec: https://tzonlycash.netlify.app/ (local copy of text/images may be gone; re-fetch if needed).
-Releases: 1 = item 8 (CRM Leadlock check) · 2 = 1,2,3,4,5,10,13,14,21,24,25,26,27 ·
-3 = 6,7,11,12,15,16,22,17,20,23 · 4 = 9,18,19. Start with the simple ones the owner picked (10,13,14,20).
+Order agreed with the owner (2026-12-08), simple → complex, items with money calculations LAST:
+- Stage 1, look only: 10, 13, 20, 14, 18.
+- Stage 2, existing data shown in more detail: 15, 12, 22, 16, 21, 3, 19, 7, 23.
+- Stage 3, new functions with small DB changes: 5, 6, 25.
+- Stage 4, model structure: 2 + 17 together, then 26 (log).
+- Last, money calculations: 1, 11, 4, 24, 27, 9, 8.
 
 Per item, in this order:
 1. `scripts/ofcrm_test_db_refresh.sh`, then `scripts/ofcrm_compare.sh` must say `identical`
