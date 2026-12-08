@@ -684,6 +684,24 @@ def run_migrations():
                PRIMARY KEY (operator_id, subtype)
            )"""
     )
+    # One-time backfill: copy operator KPI goals into active team goals only when the
+    # team KPI targets table is introduced (its schema_meta key is not set yet).
+    # Re-running it on every start would silently re-add targets on live goals.
+    kpi_targets_seeded = pg_one(
+        "SELECT 1 AS ok FROM miniapp_schema_meta WHERE key='miniapp_team_goal_kpi_targets_v1'"
+    )
+    if not kpi_targets_seeded:
+        _backfill_team_goal_kpi_targets()
+    for ddl in [
+        "CREATE TYPE shift_submission_status AS ENUM ('draft','submitted','approved','rework')",
+        "CREATE TYPE shift_assignment_status AS ENUM ('planned','approved','cancelled')",
+        "CREATE TYPE shift_session_status AS ENUM ('opened','closed','rejected')",
+    ]:
+        _try_exec(ddl)
+    _run_migrations_tail()
+
+
+def _backfill_team_goal_kpi_targets():
     _exec(
         """INSERT INTO miniapp_team_goal_kpi_targets (goal_id, operator_id, subtype, target_count, updated_at, created_at)
            SELECT g.id,
@@ -703,12 +721,9 @@ def run_migrations():
              AND kg.target_count > 0
            ON CONFLICT (goal_id, operator_id, subtype) DO NOTHING"""
     )
-    for ddl in [
-        "CREATE TYPE shift_submission_status AS ENUM ('draft','submitted','approved','rework')",
-        "CREATE TYPE shift_assignment_status AS ENUM ('planned','approved','cancelled')",
-        "CREATE TYPE shift_session_status AS ENUM ('opened','closed','rejected')",
-    ]:
-        _try_exec(ddl)
+
+
+def _run_migrations_tail():
     _exec(
         """CREATE TABLE IF NOT EXISTS shift_submissions (
                id uuid PRIMARY KEY,
