@@ -95,6 +95,11 @@ Hard rules for these changes:
 
 ## Known state (2026-12-08)
 
+- All tables and enum types in `ofbot_db` are owned by `ofbot` (16 core tables + 12 enums were moved from
+  `postgres` on 2026-12-08 with the owner's OK). Before that, migrations on income/models/operators/payroll
+  tables were silently skipped. `_try_exec` hides failures: check the deploy log for "skipped optional DDL"
+  other than "already exists".
+
 - Agency goal: closing a month resets the goal amount to 0 by design; the card shows $0 until an admin
   sets the next month's goal. Not a bug.
 
