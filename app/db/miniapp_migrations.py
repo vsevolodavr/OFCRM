@@ -1030,6 +1030,15 @@ def _run_migrations_tail():
         """CREATE INDEX IF NOT EXISTS idx_web_login_challenges_expiry
            ON web_login_challenges (expires_at, status)"""
     )
+    # Spec item 18: design/theme choice stored per account (not per device).
+    _try_exec(
+        """CREATE TABLE IF NOT EXISTS miniapp_user_ui_prefs (
+               user_id uuid PRIMARY KEY REFERENCES app_users(id) ON DELETE CASCADE,
+               design text NOT NULL DEFAULT 'current',
+               theme text NOT NULL DEFAULT 'auto',
+               updated_at timestamptz NOT NULL DEFAULT now()
+           )"""
+    )
     for key in [
         "income_screens_v1",
         "miniapp_alt_subtypes_20260429",

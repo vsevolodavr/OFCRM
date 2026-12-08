@@ -160,7 +160,7 @@
       '<div class="of-seg">' + b("design", "current", "Текущий", d === "current") + b("design", "clean", "Новый", d === "clean") + "</div>" +
       '<div class="ct" style="margin-top:14px">Тема нового дизайна</div>' +
       '<div class="of-seg' + (d === "clean" ? "" : " is-off") + '">' + b("theme", "auto", "Авто", p === "auto") + b("theme", "light", "Светлая", p === "light") + b("theme", "dark", "Тёмная", p === "dark") + "</div>" +
-      '<div class="of-note">Новый дизайн в разработке: часть экранов пока выглядит смешанно. Выбор хранится на этом устройстве.</div>' +
+      '<div class="of-note">Новый дизайн в разработке: часть экранов пока выглядит смешанно. Выбор сохраняется в аккаунте: на телефоне и компьютере одинаково.</div>' +
       "</div>";
   }
 
@@ -185,12 +185,62 @@
     card.replaceWith(tmp.firstChild);
   }
 
+  /* ── account sync (spec item 18): the choice follows the account to phone and computer ── */
+  var PREFS_URL = "/api/miniapp/me/ui-prefs";
+  var KEY_SYNC_RELOAD = "ofbot.ui.syncReload";
+  function api() { return global.MiniAppApi && typeof global.MiniAppApi.request === "function" ? global.MiniAppApi : null; }
+
+  function pushAccount() {
+    var a = api();
+    if (!a) return Promise.resolve();
+    return a.request(PREFS_URL, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ design: design(), theme: themePref() }),
+      miniappPriority: "critical",
+    }).catch(function () {});
+  }
+
+  function pullAccount() {
+    var a = api();
+    if (!a) return;
+    a.request(PREFS_URL, { miniappPriority: "critical" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d || !d.ok || d.view_as) return;
+        var p = d.prefs;
+        if (!p) {
+          // Nothing saved for the account yet: keep this device's choice and save it once.
+          if (read(KEY_DESIGN) || read(KEY_THEME)) pushAccount();
+          return;
+        }
+        var designChanged = (p.design === "clean" ? "clean" : "current") !== design();
+        var themeChanged = p.theme !== themePref();
+        if (!designChanged && !themeChanged) return;
+        write(KEY_DESIGN, p.design === "clean" ? "clean" : "current");
+        if (p.theme === "auto" || p.theme === "light" || p.theme === "dark") write(KEY_THEME, p.theme);
+        // The design swaps runtime scripts, so it needs one reload; guard against reload loops.
+        var guard = null;
+        try { guard = global.sessionStorage.getItem(KEY_SYNC_RELOAD); } catch (_e) {}
+        if (designChanged && guard !== design()) {
+          try { global.sessionStorage.setItem(KEY_SYNC_RELOAD, design()); } catch (_e) {}
+          global.location.reload();
+          return;
+        }
+        apply();
+      })
+      .catch(function () {});
+  }
+
   document.addEventListener("click", function (ev) {
     var t = ev.target && ev.target.closest ? ev.target.closest("#of-ui-settings button[data-of-g]") : null;
     if (!t) return;
     var group = t.getAttribute("data-of-g"), value = t.getAttribute("data-of-v");
     set(group === "design" ? { design: value } : { theme: value });
-    global.setTimeout(function () { global.location.reload(); }, 120);
+    var reloaded = false;
+    var reload = function () { if (!reloaded) { reloaded = true; global.location.reload(); } };
+    pushAccount().then(reload, reload);
+    global.setTimeout(reload, 1500);
   });
 
   // Colour for JS-built styles (canvas, chart options, inline strings): white ink on dark, dark ink on the light theme.
@@ -226,6 +276,7 @@
   loadRuntime();
   document.addEventListener("DOMContentLoaded", apply);
   global.addEventListener("load", function () {
+    global.setTimeout(pullAccount, 1200);
     var tg = global.Telegram && global.Telegram.WebApp;
     if (tg && tg.onEvent) { try { tg.onEvent("themeChanged", apply); } catch (_e) {} }
     apply();
