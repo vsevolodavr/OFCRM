@@ -5,6 +5,9 @@ from flask import Response
 
 def attach_server_timing(response: Response, phases: dict[str, float]) -> Response:
     parts = []
+    existing = (response.headers.get("Server-Timing") or "").strip()
+    if existing:
+        parts.append(existing)
     for name, dur in (phases or {}).items():
         try:
             ms = max(0.0, float(dur))

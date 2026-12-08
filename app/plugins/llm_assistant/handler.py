@@ -10,13 +10,21 @@ from telegram.ext import ContextTypes
 
 from app.config import LLM_RICH_ENABLED, LLM_STREAMING_ENABLED, LLM_WEB_SEARCH_ENABLED
 from app.plugins.llm_assistant.compress import snapshot_to_json
-from app.plugins.llm_assistant.context import build_snapshot, question_needs_snapshot
+from app.plugins.llm_assistant.context import build_snapshot, should_attach_app_context
 from app.plugins.llm_assistant.format import split_plain_chunks
 from app.plugins.llm_assistant.llm_client import (
     LLMClientError,
     complete_chat,
     complete_chat_with_web_search,
     stream_chat,
+)
+from app.plugins.llm_assistant.memory import (
+    append_turn,
+    cached_snapshot_json,
+    clear_session,
+    get_history,
+    should_refresh_snapshot,
+    store_snapshot_json,
 )
 from app.plugins.llm_assistant.permissions import resolve_ai_scope
 from app.plugins.llm_assistant.prompts import SYSTEM_PROMPT, build_user_prompt
@@ -32,6 +40,7 @@ _RATE_LIMIT = "Слишком много запросов. Подождите м
 _TRANSCRIPTION_FAILED = (
     "Не удалось распознать голосовое сообщение. Попробуйте ещё раз или напишите текстом."
 )
+_NEW_CHAT_OK = "Новый диалог. История очищена — можно писать как в новом чате ChatGPT."
 _LOCK_KEY = "llm_assistant_busy"
 _WEB_HINTS = (
     "в интернете",
@@ -60,14 +69,29 @@ async def _legacy_reply(message, text: str) -> None:
         await message.reply_text(chunk, reply_to_message_id=message.message_id if idx == 0 else None)
 
 
-async def _build_context_json(scope, question: str) -> str:
-    if not question_needs_snapshot(question):
+async def _resolve_context_json(scope, question: str, user_data) -> str:
+    history = get_history(user_data)
+    if not should_attach_app_context(question, history):
         return "{}"
+
+    force_refresh = should_refresh_snapshot(question) or cached_snapshot_json(user_data) is None
+    if not force_refresh:
+        cached = cached_snapshot_json(user_data)
+        if cached:
+            return cached
+
     try:
-        return await asyncio.to_thread(lambda: snapshot_to_json(build_snapshot(scope)))
+        snapshot_json = await asyncio.to_thread(
+            lambda: snapshot_to_json(
+                build_snapshot(scope, question=question, force_refresh=force_refresh)
+            )
+        )
     except Exception:
         logger.exception("llm assistant context build failed")
-        return "{}"
+        return cached_snapshot_json(user_data) or "{}"
+
+    store_snapshot_json(user_data, snapshot_json)
+    return snapshot_json
 
 
 def _needs_web_search(question: str) -> bool:
@@ -115,7 +139,9 @@ async def _process_ai_question(
     telegram_id: int,
     deliverer: RichResponseDeliverer,
 ) -> None:
-    context_json = await _build_context_json(scope, question)
+    user_data = ctx.user_data
+    history = get_history(user_data)
+    context_json = await _resolve_context_json(scope, question, user_data)
     user_prompt = build_user_prompt(question, context_json)
 
     try:
@@ -125,7 +151,7 @@ async def _process_ai_question(
         elif LLM_RICH_ENABLED and LLM_STREAMING_ENABLED:
             parts: list[str] = []
             try:
-                async for piece in stream_chat(SYSTEM_PROMPT, user_prompt):
+                async for piece in stream_chat(SYSTEM_PROMPT, user_prompt, history=history):
                     parts.append(piece)
                     await deliverer.feed(piece)
             except LLMClientError:
@@ -134,13 +160,13 @@ async def _process_ai_question(
             if parts:
                 answer = await deliverer.finish("".join(parts))
             else:
-                raw = await complete_chat(SYSTEM_PROMPT, user_prompt)
+                raw = await complete_chat(SYSTEM_PROMPT, user_prompt, history=history)
                 answer = await deliverer.send_once(raw)
         elif LLM_RICH_ENABLED:
-            raw = await complete_chat(SYSTEM_PROMPT, user_prompt)
+            raw = await complete_chat(SYSTEM_PROMPT, user_prompt, history=history)
             answer = await deliverer.send_once(raw)
         else:
-            raw = await complete_chat(SYSTEM_PROMPT, user_prompt)
+            raw = await complete_chat(SYSTEM_PROMPT, user_prompt, history=history)
             await _legacy_reply(message, raw)
             answer = raw
             deliverer.delivery_mode = "legacy"
@@ -153,12 +179,15 @@ async def _process_ai_question(
         await message.reply_text(_UNAVAILABLE)
         return
 
+    append_turn(user_data, user=question, assistant=answer)
+
     logger.warning(
-        "llm assistant ok telegram_id=%s q_len=%s a_len=%s ctx_bytes=%s delivery=%s",
+        "llm assistant ok telegram_id=%s q_len=%s a_len=%s ctx_bytes=%s history=%s delivery=%s",
         telegram_id,
         len(question),
         len(answer),
         len(context_json.encode("utf-8")),
+        len(history),
         deliverer.delivery_mode,
     )
 
@@ -223,3 +252,16 @@ async def handle_ai_voice_message(update: Update, ctx: ContextTypes.DEFAULT_TYPE
         await message.reply_text(_UNAVAILABLE)
     finally:
         ctx.user_data.pop(_LOCK_KEY, None)
+
+
+async def handle_ai_new_chat(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> None:
+    user = update.effective_user
+    message = update.effective_message
+    if not user or not message:
+        return
+    from app.plugins.llm_assistant.permissions import can_use_ai
+
+    if not can_use_ai(int(user.id)):
+        return
+    clear_session(ctx.user_data)
+    await message.reply_text(_NEW_CHAT_OK)

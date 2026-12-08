@@ -47,9 +47,11 @@ function refreshIncomeDependentViews(){
     return;
   }
   if(S.page==="dashboard"){
+    if(window.__ownerDashApplying) return;
     if(typeof loadScreenData === "function"){
       loadScreenData("dashboard", { force: true, keepStale: true })
         .then(()=>{
+          if(window.__ownerDashApplying) return;
           if(window.MiniAppPageController?.screenReady?.("dashboard") && typeof renderOwnerDashboard === "function") renderOwnerDashboard({ force: true });
         })
         .catch(()=>null);
@@ -58,7 +60,7 @@ function refreshIncomeDependentViews(){
   }
   else if(S.page==="salary" && canManagePayroll()){
     if(typeof loadScreenData === "function"){
-      loadScreenData("salary", { force: true, keepStale: true })
+      loadScreenData("salary", { force: true, serverRefresh: true, keepStale: true })
         .then(()=>{
           if(window.MiniAppPageController?.screenReady?.("salary") && typeof renderSalary === "function") renderSalary();
         })
@@ -140,9 +142,30 @@ function openTelegramChat(tgId, username){
 
 function canDeleteIncomeNow(){
   if(!S.isAdmin) return false;
-  if(S.scope && S.scope.is_owner) return true;
   if(S.adminCanDeleteIncome) return true;
   return S.adminPermissions && S.adminPermissions.can_delete_income === true;
+}
+
+function incomeRowEntryStatus(row){
+  const entryStatus = String(row?.entryStatus || row?.entry_status || "").trim().toLowerCase();
+  if(entryStatus) return entryStatus;
+  const notifStatus = String(row?.status || "").trim().toLowerCase();
+  const isLateInfo = !!(row?.isLateIncome || row?.kind === "late_income" || row?.kindRaw === "late_income_info");
+  // Informational late income: notification stays new/dismissed while entry is already approved.
+  if(isLateInfo && ["new","dismissed"].includes(notifStatus)) return "approved";
+  if(notifStatus === "approved") return "approved";
+  return notifStatus;
+}
+
+function journalRowStatusLabel(row){
+  const entryStatus = incomeRowEntryStatus(row);
+  if(entryStatus === "approved") return "подтверждено";
+  if(entryStatus === "rejected") return "отклонено";
+  if(entryStatus === "dismissed") return "закрыто";
+  if(entryStatus === "pending_admin") return "на подтверждении";
+  if(entryStatus === "cancel_requested") return "отмена запрошена";
+  if(entryStatus === "cancelled" || entryStatus === "canceled") return "отменено";
+  return "новое";
 }
 
 function canDeleteIncomeRow(row){
@@ -154,8 +177,9 @@ function canDeleteIncomeRow(row){
   if(!entryId) return false;
   const typeId = row.typeId || row.type_id || "";
   if(typeId && !["standard","alt","kpi"].includes(typeId)) return false;
-  if((row.status||"")==="cancel_requested") return false;
-  if((row.status||"")!=="approved") return false;
+  const entryStatus = incomeRowEntryStatus(row);
+  if(["cancel_requested","cancelled","canceled","rejected"].includes(entryStatus)) return false;
+  if(entryStatus !== "approved") return false;
   return true;
 }
 
@@ -204,6 +228,7 @@ async function performDeleteIncomeEntry(entryId){
 }
 
 let __incomeScreenBlobUrl = null;
+let __incomeScreenOverlayOpts = { allowReplace: false, screenRequired: false };
 
 function revokeIncomeScreenBlob(){
   if(__incomeScreenBlobUrl){
@@ -212,17 +237,60 @@ function revokeIncomeScreenBlob(){
   }
 }
 
-function _incomeScreenViewerHtml(blobUrl){
-  const safeSrc = String(blobUrl || "").replace(/"/g, "&quot;");
-  return `<div style="background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:8px;margin-bottom:10px">
-      <img src="${safeSrc}" style="width:100%;height:auto;max-height:70vh;object-fit:contain;border-radius:10px">
-    </div>
-    <button class="sheetbtn" onclick="window.open('${safeSrc}','_blank')">Открыть в браузере</button>`;
+function closeIncomeScreenOverlay(){
+  revokeIncomeScreenBlob();
+  __incomeScreenOverlayOpts = { allowReplace: false, screenRequired: false };
+  const el = document.getElementById("income-screen-overlay");
+  if(el) el.classList.remove("open");
+  document.body.classList.remove("income-screen-overlay-open");
 }
 
-async function openIncomeScreen(token){
+function openIncomeScreenInBrowser(){
+  if(!__incomeScreenBlobUrl) return;
+  window.open(__incomeScreenBlobUrl, "_blank", "noopener,noreferrer");
+}
+
+function replaceIncomeScreenFromOverlay(){
+  const required = !!__incomeScreenOverlayOpts.screenRequired;
+  closeIncomeScreenOverlay();
+  if(typeof attachIncomeScreen === "function") attachIncomeScreen(required);
+}
+
+function mountIncomeScreenOverlay(blobUrl){
+  let el = document.getElementById("income-screen-overlay");
+  if(!el){
+    el = document.createElement("div");
+    el.id = "income-screen-overlay";
+    el.className = "income-screen-overlay";
+    el.addEventListener("click", (e)=>{ if(e.target === el) closeIncomeScreenOverlay(); });
+    document.body.appendChild(el);
+  }
+  const safeSrc = String(blobUrl || "").replace(/"/g, "&quot;");
+  const replaceBtn = __incomeScreenOverlayOpts.allowReplace
+    ? `<button type="button" class="income-screen-action-btn income-screen-action-btn--replace" onclick="replaceIncomeScreenFromOverlay()">Заменить</button>`
+    : "";
+  el.innerHTML = `<div class="income-screen-modal card" onclick="event.stopPropagation()">
+    <button type="button" class="income-screen-modal-x" onclick="closeIncomeScreenOverlay()" aria-label="Закрыть">×</button>
+    <div class="income-screen-modal-body">
+      <img src="${safeSrc}" alt="Скрин платежа" class="income-screen-modal-img">
+    </div>
+    <div class="income-screen-modal-actions">
+      <button type="button" class="income-screen-action-btn" onclick="openIncomeScreenInBrowser()">В браузере</button>
+      ${replaceBtn}
+    </div>
+  </div>`;
+  el.classList.add("open");
+  document.body.classList.add("income-screen-overlay-open");
+}
+
+async function openIncomeScreen(token, opts){
+  const options = opts && typeof opts === "object" ? opts : {};
   if(!token){ toast("Скрин не найден"); return; }
-  revokeIncomeScreenBlob();
+  closeIncomeScreenOverlay();
+  __incomeScreenOverlayOpts = {
+    allowReplace: !!options.allowReplace,
+    screenRequired: !!options.screenRequired,
+  };
   let blobUrl = "";
   try{
     blobUrl = await IncomeApi.fetchScreenObjectUrl(token);
@@ -231,21 +299,13 @@ async function openIncomeScreen(token){
     toast("Не удалось открыть скрин");
     return;
   }
-  const viewer = _incomeScreenViewerHtml(blobUrl);
-  if(typeof isSubpageStackActive === "function" && isSubpageStackActive() && typeof pushSubpage === "function"){
-    pushSubpage({
-      key:`screen-${token}`,
-      render:()=>`<div class="journal-shell" style="padding:12px 14px 24px">
-        <div class="journal-header"><div style="font-size:14px;font-weight:900">Скрин платежа</div></div>
-        ${viewer}
-      </div>`,
-      replace:false,
-      onClose: revokeIncomeScreenBlob,
-    });
-    return;
-  }
-  showSheet(`<h3>Скрин платежа</h3>${viewer}<button class="sheetbtn cancel" onclick="closeSheet()">Закрыть</button>`);
+  mountIncomeScreenOverlay(blobUrl);
 }
+
+window.openIncomeScreen = openIncomeScreen;
+window.closeIncomeScreenOverlay = closeIncomeScreenOverlay;
+window.openIncomeScreenInBrowser = openIncomeScreenInBrowser;
+window.replaceIncomeScreenFromOverlay = replaceIncomeScreenFromOverlay;
 
 async function markOperatorNotificationsReadAll(){
   try{

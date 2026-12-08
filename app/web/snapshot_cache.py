@@ -57,6 +57,7 @@ EXCLUDED_PREFIXES = (
     "/api/miniapp/income/screens",
     "/api/miniapp/admin/notifications/history",
     "/api/miniapp/operator/notifications/history",
+    "/api/miniapp/screens/dashboard",
 )
 WARM_ENDPOINTS = (
     "/api/miniapp/operators",
@@ -290,9 +291,13 @@ def _prefixes_for_write_path(path: str) -> tuple[str, ...]:
             "/api/miniapp/bootstrap",
             "/api/miniapp/operators",
             "/api/miniapp/models",
+            "/api/miniapp/team-dashboard",
+            "/api/miniapp/screens/project",
             "/api/miniapp/screens/stats",
             "/api/miniapp/screens/salary",
             "/api/miniapp/screens/analytics",
+            "/api/miniapp/screens/dashboard",
+            "/api/miniapp/screens/income",
         )
     return ("/api/miniapp/bootstrap",)
 
@@ -349,8 +354,13 @@ def invalidate_snapshots_async(reason: str = "write") -> None:
     removed = invalidate_snapshots_by_prefixes(prefixes, scope=scope)
     if removed == 0 and CACHE_DIR.exists() and any(CACHE_DIR.glob("*.json")):
         clear_snapshots()
-    if "/payroll" in path:
-        clear_payroll_file_cache()
+    if "/payroll" in path or "/income" in path:
+        try:
+            from app.web.routes.payroll_routes import invalidate_payroll_cache
+
+            invalidate_payroll_cache()
+        except Exception:
+            clear_payroll_file_cache()
     _spawn_warm(cookie=cookie, reason=reason, delay=0.25)
 
 

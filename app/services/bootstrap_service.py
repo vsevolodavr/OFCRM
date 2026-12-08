@@ -23,7 +23,7 @@ def _notification_counters(scope, is_admin: bool):
     return {"pending": pending, "require_action": pending}
 
 
-def bootstrap_payload(scope):
+def bootstrap_payload(scope, *, include_notifications: bool = True):
     team_payload, team_status = teams_overview_payload(scope)
     if team_status != 200:
         return team_payload, team_status
@@ -50,6 +50,10 @@ def bootstrap_payload(scope):
         "models": models_payload.get("models", []) if models_status == 200 else [],
     }
 
+    notifications = _notification_counters(scope, is_admin) if include_notifications else {
+        "pending": 0,
+        "require_action": 0,
+    }
     return {
         "ok": True,
         "role": role,
@@ -62,9 +66,10 @@ def bootstrap_payload(scope):
             "team_progress": team_progress,
             "team_goal": team_goal_row,
         },
-        "notifications": _notification_counters(scope, is_admin),
+        "notifications": notifications,
         "meta": {
             "bootstrap_version": 2,
+            "bootstrap_critical": not include_notifications,
             "server_time": now,
             "updated_at": now,
             "versions": {"bootstrap": 2},

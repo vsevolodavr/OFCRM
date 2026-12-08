@@ -5,7 +5,7 @@ function renderAuthMessage(icon, title, message, actionHtml) {
   document.body.innerHTML = `<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:100vh;color:white;text-align:center;padding:24px;background:#09111f">
     <div style="font-size:48px;margin-bottom:16px">${icon}</div>
     <div style="font-size:20px;font-weight:700;margin-bottom:8px">${title}</div>
-    <div style="color:rgba(255,255,255,.65);font-size:14px;max-width:320px;line-height:1.5">${message}</div>
+    <div style="color:var(--wa-650);font-size:14px;max-width:320px;line-height:1.5">${message}</div>
     ${actionHtml ? `<div style="margin-top:20px">${actionHtml}</div>` : ""}
   </div>`;
 }
@@ -18,7 +18,18 @@ function readTelegramInitData(){
 }
 
 function isInsideTelegramWebApp(){
-  return !!(window.Telegram && window.Telegram.WebApp);
+  const tg = window.Telegram?.WebApp;
+  if (!tg) return false;
+  const initData = String(tg.initData || "").trim();
+  const ua = String(navigator.userAgent || "");
+  return !!(initData || window.TelegramWebviewProxy || /Telegram/i.test(ua));
+}
+
+function isTelegramWebView(){
+  if (isInsideTelegramWebApp()) return true;
+  if (window.TelegramWebviewProxy) return true;
+  const ua = String(navigator.userAgent || "");
+  return /Telegram/i.test(ua);
 }
 
 async function resolveTelegramInitData(maxWaitMs){
@@ -70,7 +81,7 @@ async function initAuth() {
     || String(window.Telegram?.WebApp?.initDataUnsafe?.start_param || "").trim()
     || "";
   window.MiniAppViewAsToken = asToken;
-  const isTelegramWebApp = isInsideTelegramWebApp() || !!String(initData || "").trim();
+  const isTelegramWebApp = isInsideTelegramWebApp() || isTelegramWebView() || !!String(initData || "").trim();
   try {
     const r = await loginWithTimeout(initData, asToken);
     const data = await r.json().catch(()=>({}));
@@ -79,10 +90,18 @@ async function initAuth() {
       return false;
     }
     if (r.status === 401 || r.status === 403) {
+      const missingInit = isTelegramWebApp && !String(initData || "").trim();
       const actionHtml = !isTelegramWebApp
         ? `<a href="${AuthApi.browserLoginUrl()}" style="display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 18px;border-radius:14px;background:#38bdf8;color:#08111f;text-decoration:none;font-weight:700">Войти через Telegram</a>`
         : "";
-      renderAuthMessage("🚫", "Нет доступа", "Обратитесь к администратору, если этот аккаунт должен иметь доступ.", actionHtml);
+      renderAuthMessage(
+        "🚫",
+        missingInit ? "Откройте из бота" : "Нет доступа",
+        missingInit
+          ? "Нажмите /start в боте и откройте приложение кнопкой из чата, не через меню."
+          : "Обратитесь к администратору, если этот аккаунт должен иметь доступ.",
+        actionHtml
+      );
       return false;
     }
     if (!r.ok) throw new Error('server error ' + r.status);
@@ -127,24 +146,31 @@ function scheduleAppBackgroundInit(page){
 async function initApp(){
   if(window.MiniAppPerf) MiniAppPerf.mark("initApp:start");
 
-  showAppShell();
-
   const startRoute = resolveStartRoute();
-  if(window.MiniAppPageController){
-    if(window.MiniAppPerf) MiniAppPerf.mark("firstRoute:start");
-    window.MiniAppPageController.go(startRoute, { awaitLoad: false, skipIntermediateRerender: true })
-      .catch(()=>null);
-    scheduleAppBackgroundInit(startRoute);
-  }else if(typeof goPage === "function"){
-    goPage(startRoute);
-    scheduleAppBackgroundInit(startRoute);
-  }
-
   const bootstrapPromise = loadCriticalBootstrap();
   const bootstrapOutcome = await Promise.race([
     bootstrapPromise.then(()=>"ok").catch(()=>"error"),
     new Promise((resolve)=>setTimeout(()=>resolve("timeout"), BOOTSTRAP_TIMEOUT_MS)),
   ]);
+
+  if(window.MiniAppPageController?.showRoute){
+    window.MiniAppPageController.showRoute(startRoute);
+  }
+  showAppShell();
+
+  if(window.MiniAppPageController){
+    if(window.MiniAppPerf) MiniAppPerf.mark("firstRoute:start");
+    await window.MiniAppPageController.go(startRoute, {
+      awaitLoad: true,
+      skipIntermediateRerender: true,
+      priority: "critical",
+      timeoutMs: 10000,
+    }).catch(()=>null);
+    scheduleAppBackgroundInit(startRoute);
+  }else if(typeof goPage === "function"){
+    goPage(startRoute);
+    scheduleAppBackgroundInit(startRoute);
+  }
 
   if(window.MiniAppPerf){
     MiniAppPerf.mark("bootstrap:" + bootstrapOutcome);
@@ -179,7 +205,12 @@ function bootMiniapp(){
       return initApp().catch((e) => {
         console.error("initApp error", e);
         showAppShell();
-        if(typeof renderStats === "function") renderStats();
+        try {
+          if(typeof renderStats === "function") renderStats();
+        } catch (renderErr) {
+          console.error("renderStats after initApp failed", renderErr);
+          renderAuthMessage("⚠️", "Ошибка запуска", "Приложение открылось, но экран не собрался. Закройте Mini App и откройте кнопкой из чата с ботом.");
+        }
       });
     })
     .catch((e) => {

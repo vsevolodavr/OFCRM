@@ -3,6 +3,10 @@
   if (global.MiniAppApi) return;
 
   const nativeFetch = global.fetch.bind(global);
+  const MAX_BACKGROUND_REQUESTS = 3;
+  const DEFAULT_BACKGROUND_TIMEOUT_MS = 20000;
+  const backgroundQueue = [];
+  let activeBackgroundRequests = 0;
 
   function getUrl(input) {
     return typeof input === "string" ? input : (input && input.url) || "";
@@ -25,11 +29,66 @@
     return Object.assign({}, next, { headers: headers });
   }
 
+  function requestPriority(init) {
+    const explicit = (init || {}).miniappPriority;
+    if (explicit) return String(explicit).toLowerCase();
+    const method = String((init || {}).method || "GET").toUpperCase();
+    if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
+      return "critical";
+    }
+    return "background";
+  }
+
+  function requestTimeout(init, priority) {
+    const explicit = Number((init || {}).miniappTimeoutMs || 0);
+    if (explicit > 0) return explicit;
+    return priority === "critical" ? 15000 : DEFAULT_BACKGROUND_TIMEOUT_MS;
+  }
+
+  function fetchWithTimeout(input, init, priority) {
+    if (typeof AbortController === "undefined") return nativeFetch(input, init);
+    const controller = new AbortController();
+    const callerSignal = init && init.signal;
+    let timer = null;
+    let onCallerAbort = null;
+    if (callerSignal) {
+      onCallerAbort = () => controller.abort();
+      if (callerSignal.aborted) controller.abort();
+      else callerSignal.addEventListener("abort", onCallerAbort, { once: true });
+    }
+    timer = setTimeout(() => controller.abort(), requestTimeout(init, priority));
+    const fetchInit = Object.assign({}, init, { signal: controller.signal });
+    delete fetchInit.miniappPriority;
+    delete fetchInit.miniappTimeoutMs;
+    return nativeFetch(input, fetchInit).finally(() => {
+      clearTimeout(timer);
+      if (callerSignal && onCallerAbort) callerSignal.removeEventListener("abort", onCallerAbort);
+    });
+  }
+
+  function pumpBackgroundQueue() {
+    while (activeBackgroundRequests < MAX_BACKGROUND_REQUESTS && backgroundQueue.length) {
+      const job = backgroundQueue.shift();
+      activeBackgroundRequests += 1;
+      Promise.resolve()
+        .then(job.run)
+        .then(job.resolve, job.reject)
+        .finally(() => {
+          activeBackgroundRequests -= 1;
+          pumpBackgroundQueue();
+        });
+    }
+  }
+
   function request(input, init) {
     const started = typeof performance !== "undefined" ? performance.now() : Date.now();
     const url = getUrl(input);
-    const next = Object.assign({ credentials: "same-origin", cache: "no-store" }, withTelegramHeader(input, init || {}));
-    return nativeFetch(input, next).then((response) => {
+    const next = Object.assign(
+      { credentials: "same-origin", cache: "no-store" },
+      withTelegramHeader(input, init || {})
+    );
+    const priority = requestPriority(next);
+    const run = () => fetchWithTimeout(input, next, priority).then((response) => {
       if (global.MiniAppPerf && String(url).startsWith("/api/miniapp/")) {
         const ms = (typeof performance !== "undefined" ? performance.now() : Date.now()) - started;
         global.MiniAppPerf.trackApi(
@@ -40,6 +99,11 @@
         );
       }
       return response;
+    });
+    if (priority === "critical") return run();
+    return new Promise((resolve, reject) => {
+      backgroundQueue.push({ run, resolve, reject });
+      pumpBackgroundQueue();
     });
   }
 

@@ -19,7 +19,7 @@ from app.db.pg import pg_exec, pg_fetch, pg_one
 
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "")
-MINI_APP_URL = os.getenv("MINI_APP_URL", "https://45-130-127-118.sslip.io:8443/miniapp")
+MINI_APP_URL = os.getenv("MINI_APP_URL", "https://onlycashsyndicate.duckdns.org/miniapp")
 
 _storage_root = Path(os.getenv("MINIAPP_STORAGE_DIR", Path.cwd() / "storage" / "miniapp"))
 _screen_tmp_dir = _storage_root / "income_screens" / "tmp"
@@ -132,6 +132,17 @@ def admin_can_approve(user_id: str | None = None) -> bool:
 def _miniapp_url() -> str:
     version = os.getenv("MINI_APP_VERSION", "").strip()
     return f"{MINI_APP_URL}?v={version}" if version else MINI_APP_URL
+
+
+def notify_operator_invited(telegram_id: int | str | None, display_name: str | None = None) -> bool:
+    name = (display_name or "").strip() or "оператор"
+    text = (
+        f"Доступ к OFBOT открыт, {escape(name)}.\n\n"
+        "1) Нажмите /start в этом боте\n"
+        "2) Откройте приложение кнопкой ниже\n\n"
+        "Если видите белый экран — полностью закройте Mini App и откройте только этой кнопкой."
+    )
+    return _telegram_send_message(telegram_id, text, "Открыть OFBOT")
 
 
 def _telegram_send_message(chat_id: int | str | None, text: str, button_text: str = "Открыть приложение") -> bool:

@@ -2,16 +2,134 @@
 // ANALYTICS PAGE
 // ═══════════════════════════════════════════════════════════════
 let _aChartInst=null, _aOpChartInst=null, _aModChartInst=null;
+let __analyticsModelsChartToken=0;
 let __renderAnalyticsTimer=null;
 let __renderAnalyticsToken=0;
 let __analyticsSoftRefreshPromise=null;
+let __analyticsTabDataLoading=false;
+
+function analyticsPageLoadingHtml(message){
+  const text=String(message||"Загрузка аналитики...");
+  const safe=typeof escapeHtml==="function"?escapeHtml(text):text;
+  return `<div class="analytics-page-loading card" style="margin:12px;padding:28px 16px;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:min(52vh,calc(100dvh - 160px))">
+    <div class="spin" style="width:28px;height:28px;border-width:2px;margin:0 auto 14px"></div>
+    <div style="text-align:center;color:var(--hint);font-size:13px;font-weight:700;line-height:1.45">${safe}</div>
+  </div>`;
+}
+window.analyticsPageLoadingHtml = analyticsPageLoadingHtml;
+
+function analyticsCollectAsyncJobs(){
+  const jobs = [
+    ensureAnalyticsIncomeEntries(),
+    ensureAnalyticsResolvedEntries(false),
+  ];
+  if(S.analyticsTab === "operators" && typeof ensureDeletedOperatorsLoaded === "function"){
+    jobs.push(ensureDeletedOperatorsLoaded().catch(()=>null));
+  }
+  if(S.analyticsTab === "models" && typeof ensureDeletedModelsLoaded === "function"){
+    jobs.push(ensureDeletedModelsLoaded().catch(()=>null));
+  }
+  return jobs;
+}
+
+function analyticsRefreshAfterAsync(token){
+  const needsEntries = analyticsNeedsIncomeEntries() && !analyticsHasOperatorsModelsEntries();
+  if(needsEntries) __analyticsTabDataLoading = true;
+  void Promise.all(analyticsCollectAsyncJobs()).then(()=>{
+    if(token !== __renderAnalyticsToken || S.page !== "analytics") return;
+    const el = document.getElementById("page-analytics");
+    if(el) _paintAnalyticsPage(el);
+  }).catch(()=>{
+    if(token !== __renderAnalyticsToken || S.page !== "analytics") return;
+    const el = document.getElementById("page-analytics");
+    if(el) _paintAnalyticsPage(el);
+  }).finally(()=>{
+    if(token === __renderAnalyticsToken) __analyticsTabDataLoading = false;
+  });
+}
+
+function analyticsHasOperatorsModelsEntries(){
+  if(!S.isAdmin) return Array.isArray(INCOME_HISTORY) && INCOME_HISTORY.length > 0;
+  const key = _analyticsResolvedEntriesKey();
+  if(Array.isArray(S.analyticsResolvedEntries?.[key])) return true;
+  return Array.isArray(INCOME_HISTORY) && INCOME_HISTORY.length > 0;
+}
+
+function analyticsOperatorsModelsDataPending(){
+  if(!analyticsNeedsIncomeEntries()) return false;
+  return __analyticsTabDataLoading;
+}
+
+function renderAnalyticsTabLoadingCard(){
+  return `<div class="card" style="margin-bottom:12px;padding:24px 16px;text-align:center">
+    <div class="spin" style="width:22px;height:22px;border-width:2px;margin:0 auto 10px"></div>
+    <div style="font-size:12px;color:var(--hint);font-weight:700">Загрузка данных…</div>
+  </div>`;
+}
+
+function _analyticsPageChrome(){
+  const t=S.analyticsTab || "finance";
+  const periodLabel=getPeriodLabel();
+  const periods=[
+    {id:"yesterday",label:"Вчера"},
+    {id:"week",label:"Неделя"},
+    {id:"month",label:"Месяц"},
+  ];
+  const detailBtn=t==="finance"?`<button class="analytics-quick-detail" onclick="S.analyticsDetailOpen=!S.analyticsDetailOpen; renderAnalytics();">${S.analyticsDetailOpen?"Скрыть детализацию":"Быстрая детализация"}</button>`:"";
+  const periodPanel=S.analyticsFilterOpen ? `<div class="card analytics-period-panel">
+    <div class="ct">Период аналитики</div>
+    ${renderAnalyticsCalendarPicker()}
+    <div style="display:flex;justify-content:space-between;gap:8px;margin-top:12px;font-size:12px;color:var(--hint)">
+      <span>С: <b style="color:var(--text)">${S.analyticsCustomFrom || "—"}</b></span>
+      <span>По: <b style="color:var(--text)">${S.analyticsCustomTo || "—"}</b></span>
+    </div>
+    <button class="sheetbtn" onclick="applyCustomPeriod()">Применить период</button>
+  </div>` : "";
+  const filterBtn=`<div class="analytics-global-periods" style="display:flex;align-items:center;gap:6px;margin-bottom:10px">
+    <button type="button" class="analytics-period-arrow" onclick="shiftAnalyticsGlobalPeriod(-1)" aria-label="Предыдущий период">‹</button>
+    ${periods.map(p=>`<button onclick="setAnalyticsPeriod('${p.id}')" class="tab ${S.analyticsPeriod===p.id?"active":""}" style="flex:1;min-width:0;padding:10px 6px;font-size:12px">${p.label}</button>`).join("")}
+    <button type="button" class="analytics-period-arrow" onclick="shiftAnalyticsGlobalPeriod(1)" aria-label="Следующий период">›</button>
+    <button type="button" class="analytics-square-action" onclick="S.analyticsFilterOpen=!S.analyticsFilterOpen; renderAnalytics();" aria-label="Выбрать период" title="Период">📅</button>
+    ${detailBtn ? `<button type="button" class="analytics-square-action" onclick="S.analyticsDetailOpen=!S.analyticsDetailOpen; renderAnalytics();" aria-label="Быстрая детализация" title="Быстрая детализация">⭐</button>` : ""}
+  </div>
+  ${periodPanel}
+  ${t==="finance" && S.analyticsDetailOpen ? `<div class="card"><div id="analytics-finance-detail-calendar">${renderAnalyticsFinanceCalendar()}</div></div>` : ""}`;
+  const tabs=`<div class="tabs analytics-section-tabs" style="margin-bottom:14px">
+    <button class="tab ${t==="finance"?"active":""}" onclick="setAnalyticsTab('finance')">💰 Финансы</button>
+    <button class="tab ${t==="operators"?"active":""}" onclick="setAnalyticsTab('operators')">👤 Операторы</button>
+    <button class="tab ${t==="models"?"active":""}" onclick="setAnalyticsTab('models')">⭐ Модели</button>
+  </div>`;
+  return { filterBtn, tabs, t };
+}
+
+function showAnalyticsPageLoading(message){
+  if(S.page!=="analytics") return;
+  const el=document.getElementById("page-analytics");
+  if(!el) return;
+  if(analyticsCanSoftPaint()) return;
+  const text=String(message||"Загрузка аналитики...");
+  const safe=typeof escapeHtml==="function"?escapeHtml(text):text;
+  const { filterBtn, tabs } = _analyticsPageChrome();
+  const body=`<div class="analytics-page-loading card" style="margin:0;padding:28px 16px;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:min(40vh,320px)">
+    <div class="spin" style="width:28px;height:28px;border-width:2px;margin:0 auto 14px"></div>
+    <div style="text-align:center;color:var(--hint);font-size:13px;font-weight:700;line-height:1.45">${safe}</div>
+  </div>`;
+  el.innerHTML=`<div class="analytics-page-shell">${filterBtn}${tabs}${body}</div>`;
+}
+window.showAnalyticsPageLoading = showAnalyticsPageLoading;
 
 function getPeriodLabel(){
   const p=S.analyticsPeriod;
-  if(p==="today") return "Сегодня";
-  if(p==="yesterday") return "Вчера";
-  if(p==="week") return "Эта неделя";
-  if(p==="month") return NOW.toLocaleString("ru",{month:"long",year:"numeric"});
+  const shifted=Number(S.analyticsPeriodShift || 0) !== 0;
+  const range=typeof getAnalyticsRange==="function" ? getAnalyticsRange() : null;
+  const dateLabel=(d)=>d && !isNaN(d.getTime()) ? d.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit",year:"numeric"}) : "Период";
+  if(p==="today") return shifted ? dateLabel(range?.from) : "Сегодня";
+  if(p==="yesterday") return shifted ? dateLabel(range?.from) : "Вчера";
+  if(p==="week") return shifted ? `${dateLabel(range?.from)} — ${dateLabel(range?.to)}` : "Эта неделя";
+  if(p==="month"){
+    const monthDate=range?.from || NOW;
+    return monthDate.toLocaleString("ru",{month:"long",year:"numeric"});
+  }
   if(p==="alltime") return "За все время";
   if(p==="prevmonth"){
     const d=new Date(NOW.getFullYear(),NOW.getMonth()-1,1);
@@ -193,6 +311,9 @@ async function reloadAnalyticsScreen(force){
   if(typeof loadExpenses === "function"){
     jobs.push(Promise.resolve(loadExpenses()).catch(()=>null));
   }
+  if(typeof ensureDeletedOperatorsLoaded === "function"){
+    jobs.push(Promise.resolve(ensureDeletedOperatorsLoaded()).catch(()=>null));
+  }
   await Promise.all(jobs);
   return typeof buildLegacyAnalyticsVm === "function" ? buildLegacyAnalyticsVm() : null;
 }
@@ -281,7 +402,13 @@ async function refreshAnalyticsPageSoft(){
   return __analyticsSoftRefreshPromise;
 }
 
+function analyticsCanSoftPaint(){
+  const el = document.getElementById("page-analytics");
+  return !!(el && el.querySelector(".analytics-page-shell"));
+}
+
 function renderAnalytics(){
+  if(S.page==="analytics" && !analyticsCanSoftPaint()) showAnalyticsPageLoading();
   const token = ++__renderAnalyticsToken;
   clearTimeout(__renderAnalyticsTimer);
   __renderAnalyticsTimer = setTimeout(()=>_renderAnalyticsNow(token), 40);
@@ -299,10 +426,10 @@ function _renderAnalyticsNow(token){
       el.innerHTML = screenErrorHtml("analytics", "Аналитика", err);
       return;
     }
-    el.innerHTML = `<div class="card" style="margin:12px"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка аналитики...</div></div>`;
+    showAnalyticsPageLoading("Загрузка аналитики...");
     const loadAnalytics = typeof reloadAnalyticsScreen === "function"
       ? ()=>reloadAnalyticsScreen(false)
-      : null;
+      : (typeof ensureScreenLoaded === "function" ? ()=>ensureScreenLoaded("analytics", { tries: 2, delayMs: 800, keepStale: true }) : null);
     if(loadAnalytics){
       loadAnalytics()
         .then(()=>renderAnalytics())
@@ -310,49 +437,32 @@ function _renderAnalyticsNow(token){
     }
     return;
   }
-  void Promise.all([
-    ensureAnalyticsIncomeEntries(),
-    ensureAnalyticsResolvedEntries(false),
-  ]).then(()=>{
-    if(token !== __renderAnalyticsToken || S.page !== "analytics") return;
-    _paintAnalyticsPage(el);
-  });
+  if(analyticsNeedsIncomeEntries() && !analyticsHasOperatorsModelsEntries()){
+    __analyticsTabDataLoading = true;
+  }
+  _paintAnalyticsPage(el);
+  analyticsRefreshAfterAsync(token);
 }
 
 function _paintAnalyticsPage(el){
-  const t=S.analyticsTab;
-  const periodLabel=getPeriodLabel();
-
-  const periods=[
-    {id:"yesterday",label:"Вчера"},
-    {id:"week",label:"Неделя"},
-    {id:"month",label:"Месяц"},
-    {id:"custom",label:"Период"},
-  ];
-  const filterBtn=`<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:10px">
-    ${periods.map(p=>`<button onclick="${p.id==="custom"?"showAnalyticsFilterSheet()":"setAnalyticsPeriod('"+p.id+"')"}" class="tab ${S.analyticsPeriod===p.id?"active":""}" style="min-width:0;padding:10px 6px;font-size:12px">${p.label}</button>`).join("")}
-  </div>
-  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px">
-    <div style="font-size:12px;color:var(--hint);font-weight:800">${periodLabel}</div>
-    ${t==="finance"?`<button onclick="S.analyticsDetailOpen=!S.analyticsDetailOpen; renderAnalytics();" style="background:rgba(37,99,235,.14);border:1px solid rgba(37,99,235,.24);color:var(--blue);font-size:11px;font-weight:800;padding:7px 10px;border-radius:10px;cursor:pointer">${S.analyticsDetailOpen?"Скрыть детализацию":"Быстрая детализация"}</button>`:""}
-  </div>
-  ${t==="finance" && S.analyticsDetailOpen ? `<div class="card"><div id="analytics-finance-detail-calendar">${renderAnalyticsFinanceCalendar()}</div></div>` : ""}`;
-
-  const tabs=`<div class="tabs" style="margin-bottom:14px">
-    <button class="tab ${t==="finance"?"active":""}" onclick="setAnalyticsTab('finance')">💰 Финансы</button>
-    <button class="tab ${t==="operators"?"active":""}" onclick="setAnalyticsTab('operators')">👤 Операторы</button>
-    <button class="tab ${t==="models"?"active":""}" onclick="setAnalyticsTab('models')">⭐ Модели</button>
-  </div>`;
+  const { filterBtn, tabs, t } = _analyticsPageChrome();
 
   let content2="";
-  if(t==="finance") content2=renderAnalyticsFinance();
+  if(t==="finance"){
+    __expensesChart.domPrefix = "analytics";
+    content2=renderAnalyticsFinance();
+  }
   else if(t==="operators") content2=renderAnalyticsOperators();
   else if(t==="models") content2=renderAnalyticsModels();
 
-  el.innerHTML=filterBtn+tabs+content2;
+  el.innerHTML=`<div class="analytics-page-shell">${filterBtn}${tabs}${content2}</div>`;
 
   requestAnimationFrame(()=>{
-    if(t==="finance") drawAnalyticsFinanceChart();
+    if(t==="finance"){
+      bindExpensesChartGestures();
+      const selected=Number(S.analyticsFinanceChartSelected);
+      if(Number.isInteger(selected) && selected >= 0) showExpensesBucket(selected);
+    }
     else if(t==="operators") drawAnalyticsOpChart();
     else if(t==="models") drawAnalyticsModelsChart();
   });
@@ -374,7 +484,7 @@ function renderAnalyticsCalendarPicker(){
     const cur=new Date(year,month,d);
     const isEdge=(fromDate && cur.toDateString()===fromDate.toDateString()) || (toDate && cur.toDateString()===toDate.toDateString());
     const inRange=rangeFrom && rangeTo && cur>=_startOfDay(rangeFrom) && cur<=_endOfDay(rangeTo);
-    cells+=`<button onclick="pickAnalyticsDay(${d})" style="aspect-ratio:1;border-radius:10px;border:1px solid ${isEdge?"rgba(245,158,11,.55)":inRange?"rgba(245,158,11,.24)":"rgba(255,255,255,.06)"};background:${isEdge?"rgba(245,158,11,.2)":inRange?"rgba(245,158,11,.1)":"rgba(255,255,255,.04)"};color:${isEdge?"var(--orange)":inRange?"#fbbf24":"var(--text)"};font-size:12px;font-weight:${isEdge||inRange?"800":"600"};cursor:pointer">${d}</button>`;
+    cells+=`<button onclick="pickAnalyticsDay(${d})" style="aspect-ratio:1;border-radius:10px;border:1px solid ${isEdge?"rgba(245,158,11,.55)":inRange?"rgba(245,158,11,.24)":(window.OfUiDesign?OfUiDesign.ink(.06):"rgba(255,255,255,.06)")};background:${isEdge?"rgba(245,158,11,.2)":inRange?"rgba(245,158,11,.1)":(window.OfUiDesign?OfUiDesign.ink(.04):"rgba(255,255,255,.04)")};color:${isEdge?"var(--orange)":inRange?(window.OfUiDesign?OfUiDesign.accent("#fbbf24"):"#fbbf24"):"var(--text)"};font-size:12px;font-weight:${isEdge||inRange?"800":"600"};cursor:pointer">${d}</button>`;
   }
   return `<div>
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
@@ -422,7 +532,7 @@ function confirmAdminNotificationAction(idx, action){
        ${renderIncomeNoteDetails(item.note || "", {margin:"8px 0 0", size:"10px"})}`;
   showSheet(`<h3>${titleText}</h3>
     ${isCancel?`<div style="background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.3);color:var(--red);border-radius:12px;padding:9px 11px;margin-bottom:10px;font-size:12px;font-weight:900;text-transform:uppercase">Отмена ранее внесенного платежа</div>`:""}
-    <div style="background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:10px 12px;margin-bottom:12px">
+    <div style="background:var(--wa-40);border:1px solid var(--wa-80);border-radius:12px;padding:10px 12px;margin-bottom:12px">
       ${summary}
     </div>
     <div style="font-size:12px;color:var(--hint);margin-bottom:10px">Вы уверены, что хотите ${actionLabel} эту заявку?</div>
@@ -737,12 +847,12 @@ function renderExpensesRowsHtml(monthExpenses){
   if(!monthExpenses.length){
     return `<div class="empty"><div class="empty-icon">📭</div><div>Расходов пока нет</div></div>`;
   }
-  return monthExpenses.map(e=>`<div style="padding:10px 0;border-bottom:1px solid rgba(255,255,255,.06)">
+  return monthExpenses.map(e=>`<div style="padding:10px 0;border-bottom:1px solid var(--wa-60)">
       <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px">
         <div style="min-width:0;flex:1">
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px">
             <span style="font-size:12px;font-weight:700;color:${e.type==="Реклама"?"var(--red)":"var(--orange)"}">${e.type}</span>
-            <span style="font-size:10px;color:var(--hint);background:rgba(255,255,255,.05);padding:2px 7px;border-radius:999px">${e.date}</span>
+            <span style="font-size:10px;color:var(--hint);background:var(--wa-50);padding:2px 7px;border-radius:999px">${e.date}</span>
             ${e.model?`<span style="font-size:10px;color:var(--blue);background:rgba(37,99,235,.12);padding:2px 7px;border-radius:999px">${e.model}</span>`:""}
           </div>
           <div style="font-size:12px;color:var(--text)">${e.social||"Без источника"}${e.comment?` · ${e.comment}`:""}</div>
@@ -828,6 +938,51 @@ async function showExpensesListSheet(offset=null){
   openJournalSubpage(`expenses-list-${S.expensesMonthOffset}`, () => `<div class="journal-shell">${html}</div>`);
 }
 
+function _analyticsFinanceChartItems(){
+  const mode = S.analyticsFinanceChartMode || "month";
+  const now = new Date(NOW.getFullYear(), NOW.getMonth(), 1);
+  const month = String(S.analyticsFinanceChartMonth || `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,"0")}`);
+  const [yearText, monthText] = month.split("-");
+  const year = Number(S.analyticsFinanceChartYear || yearText || now.getFullYear());
+  const monthDate = new Date(Number(yearText || now.getFullYear()), Number(monthText || now.getMonth()+1)-1, 1);
+  const base = mode === "year" && typeof getApprovedEntriesByExplicitRange === "function"
+    ? getApprovedEntriesByExplicitRange(new Date(year,0,1), new Date(year+1,0,0))
+    : (typeof getApprovedEntriesForMonth === "function" ? getApprovedEntriesForMonth(monthDate) : (typeof getApprovedEntries === "function" ? getApprovedEntries() : []));
+  if(mode === "year"){
+    return ["Ян","Фев","Мар","Апр","Май","Июн","Июл","Авг","Сен","Окт","Ноя","Дек"].map((label,index)=>{
+      const rows = base.filter((entry)=>{
+        const date = _entryDate(entry);
+        return date && date.getFullYear() === year && date.getMonth() === index;
+      });
+      return {label, value:rows.reduce((sum,row)=>sum+Math.max(0,Number(row.amt||0)),0), rows};
+    });
+  }
+  const days = new Date(monthDate.getFullYear(), monthDate.getMonth()+1, 0).getDate();
+  return Array.from({length:days},(_,index)=>{
+    const rows = base.filter((entry)=>{
+      const date = _entryDate(entry);
+      return date && date.getFullYear() === monthDate.getFullYear() && date.getMonth() === monthDate.getMonth() && date.getDate() === index+1;
+    });
+    return {label:String(index+1), value:rows.reduce((sum,row)=>sum+Math.max(0,Number(row.amt||0)),0), rows};
+  });
+}
+
+function shiftAnalyticsFinanceChartPeriod(delta){
+  const mode = S.analyticsFinanceChartMode || "month";
+  const current = String(S.analyticsFinanceChartMonth || `${NOW.getFullYear()}-${String(NOW.getMonth()+1).padStart(2,"0")}`);
+  const [year, month] = current.split("-").map(Number);
+  const date = mode === "year" ? new Date(Number(S.analyticsFinanceChartYear || year)+Number(delta||0),0,1) : new Date(year,month-1+Number(delta||0),1);
+  S.analyticsFinanceChartMonth = `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}`;
+  S.analyticsFinanceChartYear = date.getFullYear();
+  if(S.page === "analytics") renderAnalytics();
+}
+
+function setAnalyticsFinanceChartMode(mode){
+  S.analyticsFinanceChartMode = mode === "year" ? "year" : "month";
+  S.analyticsFinanceChartYear = Number(String(S.analyticsFinanceChartMonth || "").slice(0,4)) || NOW.getFullYear();
+  if(S.page === "analytics") renderAnalytics();
+}
+
 function renderAnalyticsFinance(){
   const vm = getAnalyticsScreenVm();
   if(!vm || !vm.totals || (typeof analyticsScreenReady === "function" && !analyticsScreenReady(vm))){
@@ -845,7 +1000,16 @@ function renderAnalyticsFinance(){
   const bestDay = dayRows.length ? dayRows.reduce((a,b)=>b.value>a.value?b:a, dayRows[0]) : null;
   const positiveRows = dayRows.filter((x)=>x.value>0);
   const worstDay = positiveRows.length ? positiveRows.reduce((a,b)=>b.value<a.value?b:a, positiveRows[0]) : null;
-  const f = _financeForecast(monthTotal, NOW.getDate(), DAYS_IN_MONTH);
+  const monthlyEntries = typeof getApprovedEntriesForMonth === "function"
+    ? getApprovedEntriesForMonth(new Date(NOW.getFullYear(), NOW.getMonth(), 1))
+    : (typeof getApprovedEntries === "function" ? getApprovedEntries() : approvedEntries);
+  const currentMonthRevenue = monthlyEntries.reduce((sum,entry)=>{
+    const date = _entryDate(entry);
+    return date && date.getFullYear() === NOW.getFullYear() && date.getMonth() === NOW.getMonth()
+      ? sum + Math.max(0, Number(entry.amt || 0))
+      : sum;
+  }, 0);
+  const f = _financeForecast(currentMonthRevenue, NOW.getDate(), DAYS_IN_MONTH);
 
   const finance = vm.finance || {};
   const totalSalaries = Number(finance.payroll_total || 0);
@@ -864,8 +1028,8 @@ function renderAnalyticsFinance(){
       const isAlt=(e.typeId||"")==="alt";
       const key=isAlt?`alt:${e.subtype||"Crypto"}`:(e.typeId||"standard");
       const meta=isAlt
-        ? {name:`Crypto · ${e.subtype||"Без подтипа"}`, color:"#f59e0b", icon:"💳"}
-        : (INCOME_TYPE_META[e.typeId||"standard"] || {label:e.type||"Доход", color:"#60a5fa", icon:"•"});
+        ? {name:`Crypto · ${e.subtype||"Без подтипа"}`, color:(window.OfUiDesign?OfUiDesign.accent("#f59e0b"):"#f59e0b"), icon:"💳"}
+        : (INCOME_TYPE_META[e.typeId||"standard"] || {label:e.type||"Доход", color:(window.OfUiDesign?OfUiDesign.accent("#60a5fa"):"#60a5fa"), icon:"•"});
       const prev=map.get(key)||{id:key,name:meta.name||meta.label,color:meta.color,icon:meta.icon,amount:0,count:0};
       prev.amount += Math.max(0, Number(e.amt||0));
       prev.count += 1;
@@ -895,16 +1059,16 @@ function renderAnalyticsFinance(){
   }).sort((a,b)=>modelIncomeSort === "asc" ? (a.amount || 0) - (b.amount || 0) : (b.amount || 0) - (a.amount || 0));
   const modelIncomeCard = `<div class="card"><div class="ct" style="display:flex;align-items:center;justify-content:space-between;gap:8px">
     <span>Доход по моделям</span>
-    <button onclick="toggleAnalyticsModelIncomeSort()" title="${modelIncomeSort==="asc"?"От меньшего к большему":"От большего к меньшему"}" style="width:24px;height:24px;border-radius:50%;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.05);color:var(--text);font-size:12px;font-weight:900;line-height:1;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer;flex-shrink:0">${modelIncomeSort==="asc"?"↑":"↓"}</button>
+    <button onclick="toggleAnalyticsModelIncomeSort()" title="${modelIncomeSort==="asc"?"От меньшего к большему":"От большего к меньшему"}" style="width:24px;height:24px;border-radius:50%;border:1px solid var(--wa-120);background:var(--wa-50);color:var(--text);font-size:12px;font-weight:900;line-height:1;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer;flex-shrink:0">${modelIncomeSort==="asc"?"↑":"↓"}</button>
   </div><div style="display:grid;gap:6px">${modelStats.length?modelStats.map(m=>{
     const pct=Math.round((m.pct||0)*100);
     const amt=Math.round(m.amount||0);
     const onlyfans=Math.round(m.standardAmount||0);
     const crypto=Math.round(m.altAmount||0);
-    return `<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(124px,.9fr) 62px;gap:8px;align-items:center;padding:7px 8px;border:1px solid rgba(255,255,255,.06);border-radius:10px;background:rgba(255,255,255,.03)">
+    return `<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(124px,.9fr) 62px;gap:8px;align-items:center;padding:7px 8px;border:1px solid var(--wa-60);border-radius:10px;background:var(--wa-30)">
       <div style="min-width:0;display:flex;align-items:center;gap:7px"><span style="width:8px;height:8px;border-radius:50%;background:${m.color};flex-shrink:0"></span><span style="font-size:11px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${m.name}</span></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;min-width:0">
-        <div style="background:rgba(96,165,250,.10);border:1px solid rgba(96,165,250,.18);border-radius:8px;padding:4px 6px;min-width:0"><div style="font-size:8px;color:#93c5fd;font-weight:900;text-transform:uppercase;letter-spacing:.3px">OnlyFans</div><div style="font-size:10px;color:var(--green);font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${fmtA(onlyfans)}</div></div>
+        <div style="background:rgba(96,165,250,.10);border:1px solid rgba(96,165,250,.18);border-radius:8px;padding:4px 6px;min-width:0"><div style="font-size:8px;color:var(--c-93c5fd,#93c5fd);font-weight:900;text-transform:uppercase;letter-spacing:.3px">OnlyFans</div><div style="font-size:10px;color:var(--green);font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${fmtA(onlyfans)}</div></div>
         <div style="background:rgba(245,158,11,.10);border:1px solid rgba(245,158,11,.20);border-radius:8px;padding:4px 6px;min-width:0"><div style="font-size:8px;color:var(--gold);font-weight:900;text-transform:uppercase;letter-spacing:.3px">Crypto</div><div style="font-size:10px;color:var(--gold);font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${fmtA(crypto)}</div></div>
       </div>
       <div style="width:62px;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums"><div style="font-size:10px;color:var(--green);font-weight:900">${fmtA(amt)}</div><div style="font-size:9px;color:var(--num-neutral);font-weight:800;margin-top:1px">${pct}%</div></div>
@@ -923,26 +1087,31 @@ function renderAnalyticsFinance(){
     if(f.daysToGoal <= f.left) return `<span style="color:var(--green);margin-left:6px">· при текущем темпе до цели ~${f.daysToGoal} дн.</span>`;
     return `<span style="color:var(--red);margin-left:6px">· отставание: нужно ~${f.daysToGoal} дн., осталось ${f.left} дн.</span>`;
   })();
+  const analyticsChartRows = dayRows.map((row)=>({
+    occurredAt: row.key,
+    amount: row.value,
+  }));
   return `
-    <div style="background:rgba(37,99,235,.12);border:1px solid rgba(37,99,235,.28);border-radius:16px;padding:16px;margin-bottom:10px">
-      <div style="font-size:11px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">Общая выручка · ${getPeriodLabel()}</div>
-      <div style="font-size:36px;font-weight:800;color:var(--green);margin-bottom:4px">${fmtA(totalRev)}</div>
-      <div style="font-size:12px;color:var(--hint);margin-bottom:0">Прогноз месяца: <b style="color:var(--red)">${fmtA(f.projected)}</b>${forecastText}</div>
+    <div class="analytics-revenue-summary">
+      <div class="analytics-revenue-summary-head">
+        <div><div class="analytics-summary-label">Общая выручка · ${getPeriodLabel()}</div><div class="analytics-summary-total">${fmtA(totalRev)}</div></div>
+        <div class="analytics-summary-forecast">Прогноз месяца <b>${fmtA(f.projected)}</b>${forecastText}</div>
+      </div>
+      <div class="analytics-day-metrics">
+        <div class="analytics-day-metric"><span>📊 Среднее в день</span><b class="is-positive">${fmtA(avgDay)}</b></div>
+        <div class="analytics-day-metric"><span>🔥 Лучший день</span><b class="is-positive">${fmtA(bestDay?bestDay.value:0)}</b><small>${bestDay?bestDay.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"—"}</small>${bestDay?`<button onclick="showDayStatsSheet(${bestDay.date.getDate()}, ${bestDay.date.getFullYear()}, ${bestDay.date.getMonth()})">Смотреть →</button>`:""}</div>
+        <div class="analytics-day-metric"><span>📉 Худший день</span><b class="is-negative">${fmtA(worstDay?worstDay.value:0)}</b><small>${worstDay?worstDay.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"—"}</small>${worstDay?`<button onclick="showDayStatsSheet(${worstDay.date.getDate()}, ${worstDay.date.getFullYear()}, ${worstDay.date.getMonth()})">Смотреть →</button>`:""}</div>
+      </div>
     </div>
 
-    <div class="card" style="margin-bottom:10px">
-      <div style="display:flex;align-items:center;justify-content:space-between;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.06)"><div><div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px">📊 СР. В ДЕНЬ</div><div style="font-size:22px;font-weight:700;color:var(--green)">${fmtA(avgDay)}</div></div></div>
-      <div style="display:flex;align-items:center;justify-content:space-between;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.06)"><div><div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px">🔥 ЛУЧШИЙ ДЕНЬ</div><div style="font-size:22px;font-weight:700;color:var(--green)">${fmtA(bestDay?bestDay.value:0)}</div><div style="font-size:11px;color:var(--hint);margin-top:2px">${bestDay?bestDay.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"—"}</div></div>${bestDay?`<button onclick="showDayStatsSheet(${bestDay.date.getDate()}, ${bestDay.date.getFullYear()}, ${bestDay.date.getMonth()})" style="background:rgba(74,222,128,.12);border:1px solid rgba(74,222,128,.25);color:var(--green);font-size:11px;font-weight:700;padding:7px 12px;border-radius:10px;cursor:pointer">Смотреть →</button>`:`<span style="font-size:11px;color:var(--hint)">—</span>`}</div>
-      <div style="display:flex;align-items:center;justify-content:space-between;padding:9px 0 2px"><div><div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px">📉 ХУДШИЙ ДЕНЬ</div><div style="font-size:22px;font-weight:700;color:var(--red)">${fmtA(worstDay?worstDay.value:0)}</div><div style="font-size:11px;color:var(--hint);margin-top:2px">${worstDay?worstDay.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"—"}</div></div>${worstDay?`<button onclick="showDayStatsSheet(${worstDay.date.getDate()}, ${worstDay.date.getFullYear()}, ${worstDay.date.getMonth()})" style="background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.25);color:var(--red);font-size:11px;font-weight:700;padding:7px 12px;border-radius:10px;cursor:pointer">Смотреть →</button>`:`<span style="font-size:11px;color:var(--hint)">—</span>`}</div>
-    </div>
-
-    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px">
-      <div class="card" style="margin-bottom:0"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.3px;margin-bottom:5px">💰 ПРИБЫЛЬ</div><div style="font-size:16px;font-weight:700;color:var(--green)">${fmtA(netProfit)}</div><div style="font-size:9px;color:var(--hint);margin-top:2px">${margin}% маржа</div></div>
-      <div class="card" style="margin-bottom:0"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.3px;margin-bottom:5px">💸 ФОТ</div><div style="font-size:16px;font-weight:700;color:var(--red)">${fmtA(totalSalaries)}</div><div style="font-size:9px;color:var(--hint);margin-top:2px">${totalRev>0?Math.round(totalSalaries/totalRev*100):0}% выручки</div></div>
-      <div class="card" style="margin-bottom:0"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.3px;margin-bottom:5px">📤 РАСХОДЫ</div><div style="font-size:16px;font-weight:700;color:var(--red)">${fmtA(totalExpenses)}</div><div style="font-size:9px;color:var(--hint);margin-top:2px">${expRatio}% выручки</div></div>
-    </div>
-
-    <div class="card"><div class="ct">Выручка по дням</div><div style="position:relative;height:130px;width:100%;overflow:hidden"><canvas id="a-finance-chart"></canvas></div></div>
+    ${_expensesViewChart(analyticsChartRows,{showMode:false,title:`Выручка по дням · ${getPeriodLabel()}`,items:analyticsChartRows.map(row=>({
+      label:String(row.occurredAt).slice(8,10),
+      value:row.amount,
+      rows:approvedEntries.filter(entry=>{
+        const entryDate=_entryDate(entry);
+        return entryDate && String(dateKey(entryDate))===String(row.occurredAt);
+      }),
+    }))})}
 
     ${modelIncomeCard}
 
@@ -950,11 +1119,11 @@ function renderAnalyticsFinance(){
       <div class="ct">Структура дохода</div>
       ${(incomeBreakdown.length?incomeBreakdown:[{icon:"—",name:"Нет данных",amount:0,pct:0,color:"var(--hint)"}]).map(it=>{
         const amt=Math.round(it.amount||0);
-        return `<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.04)"><span style="font-size:15px;flex-shrink:0">${it.icon}</span><div style="flex:1"><div style="display:flex;justify-content:space-between;margin-bottom:3px"><span style="font-size:13px">${it.name}</span><span style="font-size:13px;font-weight:700">${fmtA(amt)} <span style="color:var(--hint);font-weight:400">(${it.pct}%)</span></span></div><div style="height:4px;background:rgba(255,255,255,.07);border-radius:2px;overflow:hidden"><div style="height:100%;width:${Math.max(4,it.pct)}%;background:${it.color};border-radius:2px"></div></div></div></div>`;
+        return `<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--wa-40)"><span style="font-size:15px;flex-shrink:0">${it.icon}</span><div style="flex:1"><div style="display:flex;justify-content:space-between;margin-bottom:3px"><span style="font-size:13px">${it.name}</span><span style="font-size:13px;font-weight:700">${fmtA(amt)} <span style="color:var(--hint);font-weight:400">(${it.pct}%)</span></span></div><div style="height:4px;background:var(--wa-70);border-radius:2px;overflow:hidden"><div style="height:100%;width:${Math.max(4,it.pct)}%;background:${it.color};border-radius:2px"></div></div></div></div>`;
       }).join("")}
     </div>
 
-    <div class="card"><div class="ct">KPI по подтипам (кол-во)</div>${kpiRows.length ? kpiRows.map(([name,count])=>`<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.05)"><span style="font-size:13px">${name}</span><span style="font-size:13px;font-weight:700;color:var(--num-neutral)">${count}</span></div>`).join("") : `<div style="font-size:12px;color:var(--hint)">За выбранный период KPI не зафиксированы</div>`}</div>
+    <div class="card"><div class="ct">KPI по подтипам (кол-во)</div>${kpiRows.length ? kpiRows.map(([name,count])=>`<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--wa-50)"><span style="font-size:13px">${name}</span><span style="font-size:13px;font-weight:700;color:var(--num-neutral)">${count}</span></div>`).join("") : `<div style="font-size:12px;color:var(--hint)">За выбранный период KPI не зафиксированы</div>`}</div>
     `;
 }
 
@@ -969,21 +1138,21 @@ function renderAnalyticsFinanceCalendar(){
   const wk=["Пн","Вт","Ср","Чт","Пт","Сб","Вс"];
   const entries = getAnalyticsDetailEntriesForMonth(monthDate);
   if(entries === null){
-    return `<div style="margin-top:10px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button onclick="shiftAnalyticsDetailMonth(-1)" style="background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:#fff;border-radius:9px;padding:7px 11px;cursor:pointer">←</button><div style="flex:1;text-align:center;font-size:12px;font-weight:700;color:var(--blue);text-transform:capitalize">${monthDate.toLocaleString("ru-RU",{month:"long",year:"numeric"})}</div><button onclick="if((S.analyticsDetailMonthOffset||0)<0){shiftAnalyticsDetailMonth(1)}" ${(S.analyticsDetailMonthOffset||0)>=0?"disabled":""} style="background:${(S.analyticsDetailMonthOffset||0)>=0?"rgba(255,255,255,.04)":"rgba(255,255,255,.08)"};border:1px solid rgba(255,255,255,.14);color:${(S.analyticsDetailMonthOffset||0)>=0?"var(--hint)":"#fff"};border-radius:9px;padding:7px 11px;cursor:${(S.analyticsDetailMonthOffset||0)>=0?"default":"pointer"}">→</button></div><div style="padding:18px 0;text-align:center;color:var(--hint);font-size:12px"><div class="spin" style="width:18px;height:18px;border-width:2px;margin:0 auto 8px"></div>Загрузка детализации месяца...</div></div>`;
+    return `<div style="margin-top:10px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button onclick="shiftAnalyticsDetailMonth(-1)" style="background:var(--wa-80);border:1px solid var(--wa-140);color:#fff;border-radius:9px;padding:7px 11px;cursor:pointer">←</button><div style="flex:1;text-align:center;font-size:12px;font-weight:700;color:var(--blue);text-transform:capitalize">${monthDate.toLocaleString("ru-RU",{month:"long",year:"numeric"})}</div><button onclick="if((S.analyticsDetailMonthOffset||0)<0){shiftAnalyticsDetailMonth(1)}" ${(S.analyticsDetailMonthOffset||0)>=0?"disabled":""} style="background:${(S.analyticsDetailMonthOffset||0)>=0?(window.OfUiDesign?OfUiDesign.ink(.04):"rgba(255,255,255,.04)"):(window.OfUiDesign?OfUiDesign.ink(.08):"rgba(255,255,255,.08)")};border:1px solid var(--wa-140);color:${(S.analyticsDetailMonthOffset||0)>=0?"var(--hint)":"#fff"};border-radius:9px;padding:7px 11px;cursor:${(S.analyticsDetailMonthOffset||0)>=0?"default":"pointer"}">→</button></div><div style="padding:18px 0;text-align:center;color:var(--hint);font-size:12px"><div class="spin" style="width:18px;height:18px;border-width:2px;margin:0 auto 8px"></div>Загрузка детализации месяца...</div></div>`;
   }
   const dailyTotals = _buildDailyTotalsForMonth(entries, monthDate);
   const maxVal=Math.max(...dailyTotals,1);
   let cells="";
-  for(let i=0;i<firstDow;i++) cells+=`<div style="aspect-ratio:1;border-radius:8px;background:rgba(255,255,255,.02)"></div>`;
+  for(let i=0;i<firstDow;i++) cells+=`<div style="aspect-ratio:1;border-radius:8px;background:var(--wa-20)"></div>`;
   for(let d=1; d<=daysInMon; d++){
     const val = dailyTotals[d-1] || 0;
     const isFuture = offset===0 && d>NOW.getDate();
     const intensity=val>0?Math.min(val/maxVal,1):0;
-    const bg=isFuture?"rgba(255,255,255,.03)":val>0?`rgba(37,99,235,${0.1+intensity*0.45})`:"rgba(255,255,255,.04)";
+    const bg=isFuture?(window.OfUiDesign?OfUiDesign.ink(.03):"rgba(255,255,255,.03)"):val>0?`rgba(37,99,235,${0.1+intensity*0.45})`:(window.OfUiDesign?OfUiDesign.ink(.04):"rgba(255,255,255,.04)");
     const click = (!isFuture && val>0) ? `showDayStatsSheet(${d}, ${y}, ${m})` : "void 0";
-    cells += `<div onclick="${click}" style="aspect-ratio:1;border-radius:8px;background:${bg};border:1px solid rgba(255,255,255,.06);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;cursor:${(!isFuture && val>0)?"pointer":"default"}"><span style="font-size:9px;color:${isFuture?"rgba(255,255,255,.2)":"rgba(255,255,255,.65)"}">${d}</span>${val>0?`<span style="font-size:8px;font-weight:700;color:#fff">$${val>=1000?(val/1000).toFixed(1)+"k":Math.round(val)}</span>`:""}</div>`;
+    cells += `<div onclick="${click}" style="aspect-ratio:1;border-radius:8px;background:${bg};border:1px solid var(--wa-60);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;cursor:${(!isFuture && val>0)?"pointer":"default"}"><span style="font-size:9px;color:${isFuture?(window.OfUiDesign?OfUiDesign.ink(.2):"rgba(255,255,255,.2)"):"rgba(255,255,255,.65)"}">${d}</span>${val>0?`<span style="font-size:8px;font-weight:700;color:#fff">$${val>=1000?(val/1000).toFixed(1)+"k":Math.round(val)}</span>`:""}</div>`;
   }
-  return `<div style="margin-top:10px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button onclick="shiftAnalyticsDetailMonth(-1)" style="background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:#fff;border-radius:9px;padding:7px 11px;cursor:pointer">←</button><div style="flex:1;text-align:center;font-size:12px;font-weight:700;color:var(--blue);text-transform:capitalize">${monthDate.toLocaleString("ru-RU",{month:"long",year:"numeric"})}</div><button onclick="if((S.analyticsDetailMonthOffset||0)<0){shiftAnalyticsDetailMonth(1)}" ${(S.analyticsDetailMonthOffset||0)>=0?"disabled":""} style="background:${(S.analyticsDetailMonthOffset||0)>=0?"rgba(255,255,255,.04)":"rgba(255,255,255,.08)"};border:1px solid rgba(255,255,255,.14);color:${(S.analyticsDetailMonthOffset||0)>=0?"var(--hint)":"#fff"};border-radius:9px;padding:7px 11px;cursor:${(S.analyticsDetailMonthOffset||0)>=0?"default":"pointer"}">→</button></div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-bottom:4px">${wk.map(w=>`<div style="text-align:center;font-size:9px;color:var(--hint);font-weight:600;padding:4px 0">${w}</div>`).join("")}</div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px">${cells}</div></div>`;
+  return `<div style="margin-top:10px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button onclick="shiftAnalyticsDetailMonth(-1)" style="background:var(--wa-80);border:1px solid var(--wa-140);color:#fff;border-radius:9px;padding:7px 11px;cursor:pointer">←</button><div style="flex:1;text-align:center;font-size:12px;font-weight:700;color:var(--blue);text-transform:capitalize">${monthDate.toLocaleString("ru-RU",{month:"long",year:"numeric"})}</div><button onclick="if((S.analyticsDetailMonthOffset||0)<0){shiftAnalyticsDetailMonth(1)}" ${(S.analyticsDetailMonthOffset||0)>=0?"disabled":""} style="background:${(S.analyticsDetailMonthOffset||0)>=0?(window.OfUiDesign?OfUiDesign.ink(.04):"rgba(255,255,255,.04)"):(window.OfUiDesign?OfUiDesign.ink(.08):"rgba(255,255,255,.08)")};border:1px solid var(--wa-140);color:${(S.analyticsDetailMonthOffset||0)>=0?"var(--hint)":"#fff"};border-radius:9px;padding:7px 11px;cursor:${(S.analyticsDetailMonthOffset||0)>=0?"default":"pointer"}">→</button></div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-bottom:4px">${wk.map(w=>`<div style="text-align:center;font-size:9px;color:var(--hint);font-weight:600;padding:4px 0">${w}</div>`).join("")}</div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px">${cells}</div></div>`;
 }
 function buildCalendar(dailyTotals, days, bestIdx, worstIdx){
   const year=NOW.getFullYear(), month=NOW.getMonth();
@@ -992,7 +1161,7 @@ function buildCalendar(dailyTotals, days, bestIdx, worstIdx){
   const wk=["Пн","Вт","Ср","Чт","Пт","Сб","Вс"];
   const maxVal=Math.max(...dailyTotals,1);
   let cells="";
-  for(let i=0;i<firstDow;i++) cells+=`<div style="aspect-ratio:1;border-radius:8px;background:rgba(255,255,255,.02)"></div>`;
+  for(let i=0;i<firstDow;i++) cells+=`<div style="aspect-ratio:1;border-radius:8px;background:var(--wa-20)"></div>`;
   for(let d=1;d<=daysInMon;d++){
     const val=dailyTotals[d-1]||0;
     const isToday=d===DAY_OF_MONTH;
@@ -1001,10 +1170,10 @@ function buildCalendar(dailyTotals, days, bestIdx, worstIdx){
     const isWorst=val>0&&val===dailyTotals[worstIdx];
     const hasFuture=d>DAY_OF_MONTH;
     const intensity=val>0?Math.min(val/maxVal,1):0;
-    const bg=hasFuture?"rgba(255,255,255,.03)":val>0?`rgba(37,99,235,${0.1+intensity*0.45})`:"rgba(255,255,255,.04)";
+    const bg=hasFuture?(window.OfUiDesign?OfUiDesign.ink(.03):"rgba(255,255,255,.03)"):val>0?`rgba(37,99,235,${0.1+intensity*0.45})`:(window.OfUiDesign?OfUiDesign.ink(.04):"rgba(255,255,255,.04)");
     const border=isSelected?"2px solid var(--orange)":isToday?"2px solid var(--btn)":isBest?"2px solid rgba(74,222,128,.5)":isWorst?"2px solid rgba(248,113,113,.35)":"2px solid transparent";
     cells+=`<div onclick="${!hasFuture&&val>0?`selectAnalyticsDay(${d})`:"void 0"}" style="aspect-ratio:1;border-radius:8px;background:${bg};border:${border};display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;cursor:${!hasFuture&&val>0?"pointer":"default"};position:relative">
-      <span style="font-size:9px;color:${isToday?"var(--blue)":hasFuture?"rgba(255,255,255,.15)":"rgba(255,255,255,.5)"};font-weight:${isToday?"700":"400"}">${d}</span>
+      <span style="font-size:9px;color:${isToday?"var(--blue)":hasFuture?(window.OfUiDesign?OfUiDesign.ink(.15):"rgba(255,255,255,.15)"):"rgba(255,255,255,.5)"};font-weight:${isToday?"700":"400"}">${d}</span>
       ${val>0?`<span style="font-size:8px;font-weight:700;color:${isBest?"var(--green)":isWorst?"var(--red)":"#fff"}">${"$"+(val>=1000?(val/1000).toFixed(1)+"k":val)}</span>`:""}
       ${isBest?`<span style="font-size:7px;position:absolute;top:1px;right:2px">🔥</span>`:""}
       ${isWorst?`<span style="font-size:7px;position:absolute;top:1px;right:2px">📉</span>`:""}
@@ -1031,13 +1200,58 @@ function renderExportButtons(){
   return "";
 }
 
+function analyticsDeletedOperatorsList(){
+  return typeof getDeletedOperatorsList === "function" ? getDeletedOperatorsList() : (DELETED_OPS || []);
+}
+function getAnalyticsSelectedOperator(){
+  const uuid = String(S.analyticsSelectedOpUuid || "").trim();
+  if(uuid){
+    const byUuid = findOperatorByUuid(uuid);
+    if(byUuid) return byUuid;
+  }
+  const byTg = findOperatorByTg(S.analyticsOpId);
+  if(byTg) return byTg;
+  const deleted = analyticsDeletedOperatorsList();
+  const maps = buildAnalyticsOperatorPeriodTotals();
+  const sortedActive = analyticsOperatorPickerItems(OPS, maps);
+  const sortedDeleted = analyticsOperatorPickerItems(deleted, maps);
+  const firstActiveUuid = sortedActive[0] && sortedActive[0][0];
+  const firstDeletedUuid = sortedDeleted[0] && sortedDeleted[0][0];
+  if(firstActiveUuid) return findOperatorByUuid(firstActiveUuid);
+  if(firstDeletedUuid) return findOperatorByUuid(firstDeletedUuid);
+  return OPS[0] || deleted[0] || null;
+}
+function isAnalyticsDeletedOperator(op){
+  if(!op || !op._uuid) return false;
+  if(typeof isDeletedOperatorUuid === "function" && isDeletedOperatorUuid(op._uuid)) return true;
+  const id = String(op._uuid);
+  return analyticsDeletedOperatorsList().some((d)=>String(d._uuid)===id);
+}
+function renderAnalyticsOperatorsPickerBar(op){
+  const opIsDeleted = isAnalyticsDeletedOperator(op);
+  const selActive = !opIsDeleted;
+  const activeBtnLabel = selActive ? op.name : "Работающие";
+  const deletedBtnLabel = opIsDeleted ? op.name : "Удалённые";
+  return `<div class="jf-filter-bar jf-filter-bar--analytics-op" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px">
+    <button type="button" class="jf-filter-btn jf-filter-btn--plain${selActive ? " is-active-pick" : ""}" onclick="openAnalyticsActiveOperatorPicker(this)" title="Выбор работающего оператора">
+      <span class="jf-filter-btn-label">${escapeHtml(activeBtnLabel)}</span>
+      <span class="jf-filter-btn-caret">▾</span>
+    </button>
+    <button type="button" class="jf-filter-btn jf-filter-btn--plain${opIsDeleted ? " is-active-pick" : ""}" onclick="openAnalyticsDeletedOperatorPicker(this)" title="Выбор удалённого оператора">
+      <span class="jf-filter-btn-label">${escapeHtml(deletedBtnLabel)}</span>
+      <span class="jf-filter-btn-caret">▾</span>
+    </button>
+  </div>`;
+}
 function renderAnalyticsOperators(){
-  const op=OPS.find(o=>o.tg===S.analyticsOpId)||OPS[0];
+  const op=getAnalyticsSelectedOperator();
   if(!op) return '<div class="empty"><div class="empty-icon">👤</div><div>Нет операторов</div></div>';
+  if(analyticsOperatorsModelsDataPending()){
+    return renderAnalyticsOperatorsPickerBar(op) + renderAnalyticsTabLoadingCard();
+  }
+  const opIsDeleted = isAnalyticsDeletedOperator(op);
   const {from:periodFrom, to:periodTo} = getAnalyticsRange();
-  const targetInfo=getTeamOperatorTarget(op);
-  const currentGoal=Number(targetInfo.targetAmount||op.goal||0);
-  const opEntries=getAnalyticsApprovedEntries({ opTg: op.tg });
+  const opEntries=getAnalyticsApprovedEntries({ opTg: op.tg, opId: op._uuid });
   const opTotal=sumEntriesAmount(opEntries);
   const dayRows=buildDailyRowsFromEntries(opEntries, periodFrom, periodTo);
   const opAvgDay=dayRows.length?Math.round(opTotal/dayRows.length):0;
@@ -1047,64 +1261,31 @@ function renderAnalyticsOperators(){
   const twRows=dayRows.slice(-7), twTotal=twRows.reduce((s,r)=>s+(r.value||0),0);
   const pwRows=dayRows.slice(-14,-7), pwTotal=pwRows.length?pwRows.reduce((s,r)=>s+(r.value||0),0):0;
   const wkChg=changePct(twTotal, pwTotal);
-  const periodDays=Math.max(1, dayRows.length || 1);
-  const periodGoal=S.analyticsPeriod==="month" || S.analyticsPeriod==="custom"
-    ? currentGoal
-    : currentGoal*(periodDays/Math.max(getTeamGoalPeriodInfo().daysTotal,1));
+  const periodGoal=typeof operatorPlanForRange === "function"
+    ? operatorPlanForRange(op, periodFrom, periodTo)
+    : 0;
   const pct=periodGoal>0?Math.min(Math.round(opTotal/periodGoal*100),100):0;
   const expNow=periodGoal;
   const opTempo=expNow>0?Math.round((opTotal/expNow-1)*100):0;
   const tClass=opTempo>=10?"ahead":opTempo<=-10?"behind":"ontrack";
   const prevRange=getPreviousRange(periodFrom, periodTo);
-  const prevPeriodTotal=sumEntriesAmount(getApprovedEntriesByExplicitRange(prevRange.from, prevRange.to, {opTg: op.tg}));
+  const prevPeriodTotal=sumEntriesAmount(getApprovedEntriesByExplicitRange(prevRange.from, prevRange.to, {opTg: op.tg, opId: op._uuid}));
   const opChgPct=changePct(opTotal, prevPeriodTotal);
 
   const incomeByType = buildTypeBreakdown(opEntries, opTotal);
   const modelStats = buildModelBreakdown(opEntries, opTotal);
-  const allPeriodTotals = new Map();
-  getAnalyticsApprovedEntries().forEach(e=>{
-    const key=String(e.tg||"");
-    allPeriodTotals.set(key, (allPeriodTotals.get(key)||0)+Math.max(0,Number(e.amt||0)));
-  });
 
-  const selOp=op;
-  const opDropdownBtn=`<div style="position:relative;margin-bottom:14px" id="op-dd-wrap">
-    <button onclick="toggleOpDropdown()" style="width:100%;display:flex;align-items:center;gap:10px;background:var(--sec);border:1.5px solid rgba(37,99,235,.4);border-radius:12px;padding:10px 14px;cursor:pointer;color:var(--text)">
-      ${personAva(selOp, 28)}
-      <div style="flex:1;text-align:left">
-        <div style="font-size:14px;font-weight:700">${selOp.name}</div>
-        <div style="font-size:11px;color:var(--hint);margin-top:1px">цель ${fmtA(periodGoal)} · ${pct}%</div>
-      </div>
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--hint)" stroke-width="2.5"><polyline points="6 9 12 15 18 9"/></svg>
-    </button>
-    <div id="op-dropdown" style="display:none;position:absolute;top:calc(100% + 4px);left:0;right:0;background:#2a2a2e;border:1px solid rgba(255,255,255,.12);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.5);z-index:300;overflow:hidden">
-      ${OPS.map(o=>{
-        const oTotal=allPeriodTotals.get(String(o.tg||""))||0;
-        const oTarget=getTeamOperatorTarget(o);
-        const oGoal=(Number(oTarget.targetAmount||o.goal||0))*(S.analyticsPeriod==="week"||S.analyticsPeriod==="yesterday"?periodDays/Math.max(getTeamGoalPeriodInfo().daysTotal,1):1);
-        const opPct=oGoal>0?Math.round(oTotal/oGoal*100):0;
-        return `<div onclick="selectAnalyticsOp(${o.tg})" style="display:flex;align-items:center;gap:10px;padding:10px 14px;cursor:pointer;background:${o.tg===S.analyticsOpId?"rgba(37,99,235,.15)":"transparent"};border-bottom:1px solid rgba(255,255,255,.04)" ontouchstart="this.style.background='rgba(255,255,255,.07)'" ontouchend="this.style.background='${o.tg===S.analyticsOpId?"rgba(37,99,235,.15)":"transparent"}'">
-          ${personAva(o, 24)}
-          <div style="flex:1">
-            <div style="font-size:13px;font-weight:600">${o.name}</div>
-            <div style="font-size:10px;color:var(--hint);margin-top:1px">${fmtA(oTotal)} · ${opPct}%</div>
-          </div>
-          ${o.tg===S.analyticsOpId?`<span style="color:var(--blue);font-size:14px">✓</span>`:""}
-          ${o.online?`<span class="online-dot"></span>`:""}
-        </div>`;
-      }).join("")}
-    </div>
-  </div>`;
+  const opPickerBtns = renderAnalyticsOperatorsPickerBar(op);
 
   return `
-    ${opDropdownBtn}
+    ${opPickerBtns}
 
     <div style="display:flex;align-items:center;gap:12px;margin-bottom:12px">
       ${opAva(op,44)}
       <div>
-        <div style="font-size:18px;font-weight:700">${op.name}</div>
+        <div style="font-size:18px;font-weight:700">${op.name}${opIsDeleted?` <span style="font-size:12px;color:var(--c-fca5a5,#fca5a5);font-weight:800">[уволен]</span>`:""}</div>
         <div style="font-size:12px;color:var(--hint);margin-top:3px;display:flex;align-items:center;gap:6px">${getPeriodLabel()}
-          <span style="background:${opChgPct===null?"rgba(255,255,255,.06)":opChgPct>=0?"rgba(74,222,128,.15)":"rgba(248,113,113,.15)"};color:${changeBadgeColor(opChgPct)};font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px">${changeBadgeText(opChgPct)}</span>
+          <span style="background:${opChgPct===null?(window.OfUiDesign?OfUiDesign.ink(.06):"rgba(255,255,255,.06)"):opChgPct>=0?"rgba(74,222,128,.15)":"rgba(248,113,113,.15)"};color:${changeBadgeColor(opChgPct)};font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px">${changeBadgeText(opChgPct)}</span>
         </div>
       </div>
       ${op.online?`<span style="margin-left:auto;display:flex;align-items:center;gap:5px;font-size:12px;color:var(--green)"><span class="online-dot"></span>онлайн</span>`:""}
@@ -1121,11 +1302,11 @@ function renderAnalyticsOperators(){
     </div>
 
     <div class="card" style="margin-bottom:10px">
-      <div style="display:flex;align-items:center;justify-content:space-between;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.06)">
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--wa-60)">
         <div><div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px">📊 СР. В ДЕНЬ</div>
         <div style="font-size:20px;font-weight:700;color:var(--green)">${fmtA(opAvgDay)}</div></div>
       </div>
-      <div style="display:flex;align-items:center;justify-content:space-between;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.06)">
+      <div style="display:flex;align-items:center;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--wa-60)">
         <div><div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px">🔥 ЛУЧШИЙ ДЕНЬ</div>
         <div style="font-size:20px;font-weight:700;color:var(--green)">${fmtA(bestRow?bestRow.value:0)}</div>
         <div style="font-size:10px;color:var(--hint);margin-top:1px">${bestRow?bestRow.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"—"}</div></div>
@@ -1156,14 +1337,14 @@ function renderAnalyticsOperators(){
       <div class="ct">Доход по типу</div>
       ${incomeByType.map(it=>{
         const amt=Math.round(it.amount||0);
-        return `<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.04)">
+        return `<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--wa-40)">
           <span style="font-size:14px;flex-shrink:0">${it.icon}</span>
           <div style="flex:1">
             <div style="display:flex;justify-content:space-between;margin-bottom:3px">
               <span style="font-size:12px">${it.name}</span>
               <span style="font-size:12px;font-weight:700;color:${it.color}">${fmtA(amt)} <span style="color:var(--hint);font-weight:400">(${it.pct}%)</span></span>
             </div>
-            <div style="height:3px;background:rgba(255,255,255,.07);border-radius:2px;overflow:hidden">
+            <div style="height:3px;background:var(--wa-70);border-radius:2px;overflow:hidden">
               <div style="height:100%;width:${Math.max(4,it.pct)}%;background:${it.color};border-radius:2px"></div>
             </div>
           </div>
@@ -1182,8 +1363,8 @@ function renderAnalyticsOperators(){
             <span style="font-size:13px;font-weight:700;color:var(--green)">${fmtA(amt)} <span style="color:var(--hint);font-weight:400">(${pctm}%)</span></span>
           </div>
           <div style="display:flex;gap:5px">
-            <span style="font-size:10px;color:var(--hint);background:rgba(255,255,255,.05);padding:2px 7px;border-radius:5px">🧾 ${m.count} оп.</span>
-            <span style="font-size:10px;color:var(--hint);background:rgba(255,255,255,.05);padding:2px 7px;border-radius:5px">📊 ${pctm}%</span>
+            <span style="font-size:10px;color:var(--hint);background:var(--wa-50);padding:2px 7px;border-radius:5px">🧾 ${m.count} оп.</span>
+            <span style="font-size:10px;color:var(--hint);background:var(--wa-50);padding:2px 7px;border-radius:5px">📊 ${pctm}%</span>
           </div>
         </div>`;
       }).join("")}
@@ -1192,6 +1373,7 @@ function renderAnalyticsOperators(){
 }
 
 function renderAnalyticsModels(){
+  if(analyticsOperatorsModelsDataPending()) return renderAnalyticsTabLoadingCard();
   const approvedEntries=getAnalyticsApprovedEntries();
   const totalRev=sumEntriesAmount(approvedEntries);
   const modelStats=buildModelBreakdown(approvedEntries, totalRev);
@@ -1226,21 +1408,21 @@ function renderAnalyticsModels(){
         <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
           <div style="width:12px;height:12px;border-radius:50%;background:${m.color};flex-shrink:0"></div>
           <div style="flex:1">
-            <div style="font-size:15px;font-weight:700">${m.name}</div>
+            <div style="font-size:15px;font-weight:700">${escapeHtml(m.name)}${m.deleted ? " (удалена)" : ""}</div>
             <div style="font-size:11px;color:var(--hint)">${pct}% выручки агентства</div>
           </div>
           <div style="font-size:17px;font-weight:800;color:var(--green)">${fmtA(amt)}</div>
         </div>
-        <div style="height:4px;background:rgba(255,255,255,.07);border-radius:2px;overflow:hidden;margin-bottom:10px">
+        <div style="height:4px;background:var(--wa-70);border-radius:2px;overflow:hidden;margin-bottom:10px">
           <div style="height:100%;width:${Math.max(4,pct)}%;background:${m.color};border-radius:2px"></div>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap">
           ${(m.types||[]).map(t=>`<span style="font-size:10px;background:${m.color}14;color:${m.color};border:1px solid ${m.color}33;padding:4px 9px;border-radius:8px;font-weight:600">${t[0]} · ${t[1]}%</span>`).join("") || `<span style="font-size:10px;color:var(--hint)">Нет детализации по типам</span>`}
         </div>
-        <div style="margin-top:9px;padding-top:8px;border-top:1px solid rgba(255,255,255,.06)">
+        <div style="margin-top:9px;padding-top:8px;border-top:1px solid var(--wa-60)">
           <div style="font-size:10px;color:var(--hint);font-weight:800;text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px">KPI по модели</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
-            ${kpis.length?kpis.map(([name,count])=>`<span style="font-size:10px;background:rgba(139,92,246,.12);color:#c4b5fd;border:1px solid rgba(139,92,246,.28);padding:4px 8px;border-radius:8px;font-weight:800">${name}: ${count}</span>`).join(""):`<span style="font-size:10px;color:var(--hint)">KPI нет</span>`}
+            ${kpis.length?kpis.map(([name,count])=>`<span style="font-size:10px;background:rgba(139,92,246,.12);color:var(--c-c4b5fd,#c4b5fd);border:1px solid rgba(139,92,246,.28);padding:4px 8px;border-radius:8px;font-weight:800">${name}: ${count}</span>`).join(""):`<span style="font-size:10px;color:var(--hint)">KPI нет</span>`}
           </div>
         </div>
       </div>`;
@@ -1249,7 +1431,6 @@ function renderAnalyticsModels(){
 }
 
 function drawAnalyticsFinanceChart(){
-  if(_aChartInst){ _aChartInst.destroy(); _aChartInst=null; }
   const vm = getAnalyticsScreenVm();
   let points = [];
   if(vm && Array.isArray(vm.daily) && vm.daily.length){
@@ -1274,11 +1455,19 @@ function drawAnalyticsFinanceChart(){
   const labels = points.map(p=>p.d.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit"}));
   const dt = points.map(p=>Math.round(p.v));
   const ctx=document.getElementById("a-finance-chart"); if(!ctx) return;
+  if(_aChartInst && _aChartInst.canvas === ctx){
+    _aChartInst.data.labels = labels;
+    _aChartInst.data.datasets[0].data = dt;
+    _aChartInst.options.animation = false;
+    _aChartInst.update("none");
+    return;
+  }
+  if(_aChartInst){ _aChartInst.destroy(); _aChartInst=null; }
   const drawFinanceChart = () => {
   _aChartInst=new Chart(ctx,{type:"bar",
     data:{labels,datasets:[{data:dt,backgroundColor:"rgba(96,165,250,.5)",borderColor:"#60a5fa",borderWidth:1,borderRadius:3}]},
-    options:{responsive:true,maintainAspectRatio:false,animation:{duration:300},plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>fmtA(c.raw)},backgroundColor:"rgba(0,0,0,.85)",titleColor:"#fff",bodyColor:"#94a3b8"}},
-      scales:{x:{grid:{display:false},ticks:{color:"rgba(255,255,255,.3)",font:{size:9},maxTicksLimit:10}},y:{grid:{color:"rgba(255,255,255,.04)"},ticks:{color:"rgba(255,255,255,.3)",font:{size:9},callback:v=>"$"+v}}}}});
+    options:{responsive:true,maintainAspectRatio:false,animation:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>fmtA(c.raw)},backgroundColor:"rgba(0,0,0,.85)",titleColor:"#fff",bodyColor:"#94a3b8"}},
+      scales:{x:{grid:{display:false},ticks:{color:(window.OfUiDesign?OfUiDesign.ink(.3):"rgba(255,255,255,.3)"),font:{size:9},maxTicksLimit:10}},y:{grid:{color:(window.OfUiDesign?OfUiDesign.ink(.04):"rgba(255,255,255,.04)")},ticks:{color:(window.OfUiDesign?OfUiDesign.ink(.3):"rgba(255,255,255,.3)"),font:{size:9},callback:v=>"$"+v}}}}});
   };
   if(window.MiniAppChartLoader){
     MiniAppChartLoader.ensureChartJs().then(drawFinanceChart).catch(()=>{});
@@ -1289,38 +1478,62 @@ function drawAnalyticsFinanceChart(){
 
 function drawAnalyticsOpChart(){
   if(_aOpChartInst){ _aOpChartInst.destroy(); _aOpChartInst=null; }
-  const op=OPS.find(o=>o.tg===S.analyticsOpId)||OPS[0]; if(!op) return;
+  const op= getAnalyticsSelectedOperator(); if(!op) return;
   const {from:periodFrom, to:periodTo}=getAnalyticsRange();
-  const rows=buildDailyRowsFromEntries(getAnalyticsApprovedEntries({opTg:op.tg}), periodFrom, periodTo);
+  const rows=buildDailyRowsFromEntries(getAnalyticsApprovedEntries({opTg:op.tg, opId:op._uuid}), periodFrom, periodTo);
   const data=rows.map(r=>Math.round(r.value||0));
-  const targetInfo=getTeamOperatorTarget(op);
-  const goalInfo=getTeamGoalPeriodInfo();
-  const planLine=rows.map(()=>Math.round((Number(targetInfo.targetAmount||op.goal||0))/Math.max(goalInfo.daysTotal||DAYS_IN_MONTH,1)));
+  const planLine=rows.map(r=>Math.round(
+    typeof operatorPlanForRange === "function" ? operatorPlanForRange(op, r.date, r.date) : 0
+  ));
   const ctx=document.getElementById("a-op-chart"); if(!ctx) return;
-  _aOpChartInst=new Chart(ctx,{type:"bar",
-    data:{labels:rows.map(r=>r.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit"})),datasets:[
-      {data,backgroundColor:"rgba(251,146,60,.55)",borderColor:"#fb923c",borderWidth:1,borderRadius:3},
-      {data:planLine,type:"line",borderColor:"rgba(255,255,255,.3)",borderDash:[4,3],borderWidth:1.5,fill:false,pointRadius:0,label:"План"}]},
-    options:{responsive:true,maintainAspectRatio:false,animation:{duration:300},plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>`${c.dataset.label||"Факт"}: ${fmtA(c.raw)}`},backgroundColor:"rgba(0,0,0,.85)",titleColor:"#fff",bodyColor:"#94a3b8"}},
-      scales:{x:{grid:{display:false},ticks:{color:"rgba(255,255,255,.3)",font:{size:9},maxTicksLimit:10}},y:{grid:{color:"rgba(255,255,255,.04)"},ticks:{color:"rgba(255,255,255,.3)",font:{size:9},callback:v=>"$"+v}}}}});
+  const paint = () => {
+    if(typeof Chart === "undefined") return;
+    _aOpChartInst=new Chart(ctx,{type:"bar",
+      data:{labels:rows.map(r=>r.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit"})),datasets:[
+        {data,backgroundColor:"rgba(251,146,60,.55)",borderColor:"#fb923c",borderWidth:1,borderRadius:3},
+        {data:planLine,type:"line",borderColor:(window.OfUiDesign?OfUiDesign.ink(.3):"rgba(255,255,255,.3)"),borderDash:[4,3],borderWidth:1.5,fill:false,pointRadius:0,label:"План"}]},
+      options:{responsive:true,maintainAspectRatio:false,animation:{duration:300},plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>`${c.dataset.label||"Факт"}: ${fmtA(c.raw)}`},backgroundColor:"rgba(0,0,0,.85)",titleColor:"#fff",bodyColor:"#94a3b8"}},
+        scales:{x:{grid:{display:false},ticks:{color:(window.OfUiDesign?OfUiDesign.ink(.3):"rgba(255,255,255,.3)"),font:{size:9},maxTicksLimit:10}},y:{grid:{color:(window.OfUiDesign?OfUiDesign.ink(.04):"rgba(255,255,255,.04)")},ticks:{color:(window.OfUiDesign?OfUiDesign.ink(.3):"rgba(255,255,255,.3)"),font:{size:9},callback:v=>"$"+v}}}}});
+  };
+  if(window.MiniAppChartLoader){
+    MiniAppChartLoader.ensureChartJs().then(paint).catch(()=>{});
+  } else {
+    paint();
+  }
 }
 
 function drawAnalyticsModelsChart(){
+  const drawToken = ++__analyticsModelsChartToken;
   if(_aModChartInst){ _aModChartInst.destroy(); _aModChartInst=null; }
   const approvedEntries=getAnalyticsApprovedEntries();
   const totalRev=sumEntriesAmount(approvedEntries);
   const mData=buildModelBreakdown(approvedEntries, totalRev);
   const ctx=document.getElementById("a-mod-chart"); if(!ctx) return;
   if(!mData.length) return;
-  _aModChartInst=new Chart(ctx,{type:"doughnut",
-    data:{labels:mData.map(m=>m.name),datasets:[{data:mData.map(m=>Math.round(m.amount||0)),backgroundColor:mData.map(m=>m.color+"cc"),borderColor:mData.map(m=>m.color),borderWidth:2,borderRadius:4}]},
-    options:{responsive:true,maintainAspectRatio:false,animation:{duration:400},cutout:"58%",
-      plugins:{legend:{display:false},
-        tooltip:{callbacks:{label:c=>`${c.label}: ${fmtA(c.raw)} (${totalRev>0?Math.round(c.raw/totalRev*100):0}%)`},backgroundColor:"rgba(0,0,0,.85)",titleColor:"#fff",bodyColor:"#94a3b8"}}}});
+  const labels=mData.map(m=>`${m.name}${m.deleted ? " (удалена)" : ""}`);
+  const chartData={
+    labels,
+    datasets:[{
+      data:mData.map(m=>Math.round(m.amount||0)),
+      backgroundColor:mData.map(m=>m.color+"cc"),
+      borderColor:mData.map(m=>m.color),
+      borderWidth:2,
+      borderRadius:4,
+    }],
+  };
+  const paint=()=>{
+    if(drawToken!==__analyticsModelsChartToken || !document.getElementById("a-mod-chart")?.isConnected) return;
+    _aModChartInst=new Chart(ctx,{type:"doughnut",data:chartData,
+      options:{responsive:true,maintainAspectRatio:false,animation:{duration:400},cutout:"58%",
+        plugins:{legend:{display:false},
+          tooltip:{callbacks:{label:c=>`${c.label}: ${fmtA(c.raw)} (${totalRev>0?Math.round(c.raw/totalRev*100):0}%)`},backgroundColor:"rgba(0,0,0,.85)",titleColor:"#fff",bodyColor:"#94a3b8"}}}});
+  };
+  if(typeof Chart !== "undefined") paint();
+  else if(window.MiniAppChartLoader) MiniAppChartLoader.ensureChartJs().then(paint).catch(()=>{});
   const legendEl = document.getElementById("a-mod-legend");
   if(legendEl){
     legendEl.innerHTML = mData.map(m=>`<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:2px 0;font-size:10px;line-height:1.2">
-      <span style="display:flex;align-items:center;gap:5px;min-width:0"><span style="width:8px;height:8px;border-radius:50%;background:${m.color};flex-shrink:0"></span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(m.name)}</span></span>
+      <span style="display:flex;align-items:center;gap:5px;min-width:0"><span style="width:8px;height:8px;border-radius:50%;background:${m.color};flex-shrink:0"></span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(m.name)}${m.deleted ? " (удалена)" : ""}</span></span>
       <span style="font-weight:800;color:var(--text);white-space:nowrap">${fmtA(m.amount||0)}</span>
     </div>`).join("");
   }
@@ -1391,38 +1604,30 @@ function showAnalyticsExpenseFilterSheet(){
 }
 
 function showAnalyticsFilterSheet(){
-  const fmtPeriodDate=v=>{
-    const d=_dateFromDM(v||"");
-    return d?d.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit",year:"numeric"}):"—";
-  };
-  const periods=[
-    {id:"alltime",label:"За все время"},
-    {id:"today",label:"Сегодня"},
-    {id:"yesterday",label:"Вчера"},
-    {id:"week",label:"7 дней"},
-    {id:"month",label:"Этот месяц"},
-    {id:"prevmonth",label:"Прошлый месяц"}
-  ];
-  showSheet(`<h3>Период аналитики</h3>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
-      ${periods.map(p=>`<button onclick="setAnalyticsPeriod('${p.id}')" style="padding:8px 12px;border-radius:999px;border:1px solid ${S.analyticsPeriod===p.id?"rgba(96,165,250,.45)":"rgba(255,255,255,.08)"};background:${S.analyticsPeriod===p.id?"rgba(37,99,235,.18)":"rgba(255,255,255,.04)"};color:${S.analyticsPeriod===p.id?"var(--blue)":"var(--text)"};font-size:12px;font-weight:700;cursor:pointer">${p.label}</button>`).join("")}
-    </div>
-    <div style="font-size:11px;color:var(--hint);font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-bottom:10px">Календарь периода</div>
-    ${renderAnalyticsCalendarPicker()}
-    <div style="display:flex;justify-content:space-between;gap:8px;margin-top:12px;font-size:12px;color:var(--hint)">
-      <span>С: <b style="color:var(--text)">${fmtPeriodDate(S.analyticsCustomFrom)}</b></span>
-      <span>По: <b style="color:var(--text)">${fmtPeriodDate(S.analyticsCustomTo)}</b></span>
-    </div>
-    <button class="sheetbtn" onclick="applyCustomPeriod()">Применить период</button>
-    <button class="sheetbtn cancel" onclick="closeSheet()">Закрыть</button>`);
+  S.analyticsFilterOpen=true;
+  renderAnalytics();
 }
 
 function setAnalyticsPeriod(p){
   S.analyticsPeriod=p;
+  S.analyticsPeriodShift=0;
+  S.analyticsFilterOpen=false;
   if(p!=="custom"){ S.analyticsCustomFrom=""; S.analyticsCustomTo=""; }
   closeSheet();
   window.MiniAppStore?.invalidateScreens?.(["analytics"]);
-  reloadAnalyticsScreen(true).then(()=>renderAnalytics()).catch(()=>renderAnalytics());
+  // Paint from the already loaded entries immediately. Network refresh runs
+  // in the background so a global filter never blocks the analytics shell.
+  renderAnalytics();
+  reloadAnalyticsScreen(true).then(()=>renderAnalytics()).catch(()=>null);
+}
+
+function shiftAnalyticsGlobalPeriod(delta){
+  const p = String(S.analyticsPeriod || "month");
+  if(!["yesterday","week","month"].includes(p)) return;
+  const step = Number(delta || 0);
+  S.analyticsPeriodShift = Number(S.analyticsPeriodShift || 0) + step;
+  renderAnalytics();
+  reloadAnalyticsScreen(true).then(()=>renderAnalytics()).catch(()=>null);
 }
 function toggleAnalyticsModelIncomeSort(){
   S.analyticsModelIncomeSort = S.analyticsModelIncomeSort === "asc" ? "desc" : "asc";
@@ -1433,29 +1638,116 @@ function applyCustomPeriod(){
   const to=S.analyticsCustomTo||"";
   if(!from){ toast("Укажите начало периода"); return; }
   S.analyticsPeriod="custom"; S.analyticsCustomFrom=from; S.analyticsCustomTo=to||from;
-  closeSheet();
+  S.analyticsPeriodShift=0;
+  S.analyticsFilterOpen=false;
   window.MiniAppStore?.invalidateScreens?.(["analytics"]);
-  reloadAnalyticsScreen(true).then(()=>renderAnalytics()).catch(()=>renderAnalytics());
+  renderAnalytics();
+  reloadAnalyticsScreen(true).then(()=>renderAnalytics()).catch(()=>null);
 }
-function toggleOpDropdown(){
-  const dd=document.getElementById("op-dropdown");
-  if(!dd) return;
-  dd.style.display=dd.style.display==="none"?"block":"none";
-  // Close on outside click
-  if(dd.style.display==="block"){
-    setTimeout(()=>{
-      document.addEventListener("click",function h(e){
-        const wrap=document.getElementById("op-dd-wrap");
-        if(wrap&&!wrap.contains(e.target)){ dd.style.display="none"; document.removeEventListener("click",h); }
-      });
-    },10);
+function buildAnalyticsOperatorPeriodTotals(){
+  const byTg = new Map();
+  const byId = new Map();
+  getAnalyticsApprovedEntries().forEach((e)=>{
+    const amt = Math.max(0, Number(e.amt || 0));
+    const tg = String(e.tg || "");
+    const id = String(e.operatorId || "");
+    if(tg) byTg.set(tg, (byTg.get(tg) || 0) + amt);
+    if(id) byId.set(id, (byId.get(id) || 0) + amt);
+  });
+  return { byTg, byId };
+}
+function analyticsOperatorPeriodTotal(op, maps){
+  if(!op) return 0;
+  const id = String(op._uuid || "");
+  const tg = String(op.tg || "");
+  let total = 0;
+  if(id && maps.byId.has(id)) total = Math.max(total, maps.byId.get(id) || 0);
+  if(tg && maps.byTg.has(tg)) total = Math.max(total, maps.byTg.get(tg) || 0);
+  return total;
+}
+function analyticsOperatorPickerLabel(op, maps){
+  const total = analyticsOperatorPeriodTotal(op, maps);
+  return `${op.name} · ${fmtA(total)}`;
+}
+function analyticsOperatorPickerItems(operators, maps){
+  return (operators || [])
+    .slice()
+    .sort((a, b)=> analyticsOperatorPeriodTotal(b, maps) - analyticsOperatorPeriodTotal(a, maps))
+    .map((o)=>[String(o._uuid), analyticsOperatorPickerLabel(o, maps)]);
+}
+function showAnalyticsActiveOperatorPickerPop(anchorBtn){
+  const J = window.JournalFilterSheets;
+  if(!J || !anchorBtn) return;
+  const maps = buildAnalyticsOperatorPeriodTotals();
+  const items = analyticsOperatorPickerItems(OPS, maps);
+  const sel = getAnalyticsSelectedOperator();
+  const selActive = sel && !isAnalyticsDeletedOperator(sel);
+  J.showJournalSingleSelectPopover(anchorBtn, {
+    title: "Работающие",
+    items,
+    selectedId: selActive ? String(sel._uuid || "") : "",
+    onPick: (uuid)=>selectAnalyticsOperatorByUuid(uuid),
+  });
+}
+function showAnalyticsDeletedOperatorPickerPop(anchorBtn){
+  const J = window.JournalFilterSheets;
+  if(!J || !anchorBtn) return;
+  const maps = buildAnalyticsOperatorPeriodTotals();
+  const items = analyticsOperatorPickerItems(analyticsDeletedOperatorsList(), maps);
+  const sel = getAnalyticsSelectedOperator();
+  const selDeleted = sel && isAnalyticsDeletedOperator(sel);
+  J.showJournalSingleSelectPopover(anchorBtn, {
+    title: "Удалённые",
+    items,
+    selectedId: selDeleted ? String(sel._uuid || "") : "",
+    onPick: (uuid)=>selectAnalyticsOperatorByUuid(uuid),
+  });
+}
+function openAnalyticsActiveOperatorPicker(anchorBtn){
+  showAnalyticsActiveOperatorPickerPop(anchorBtn);
+}
+async function openAnalyticsDeletedOperatorPicker(anchorBtn){
+  const J = window.JournalFilterSheets;
+  if(!J || !anchorBtn) return;
+  if(typeof ensureDeletedOperatorsLoaded === "function"){
+    await ensureDeletedOperatorsLoaded().catch(()=>null);
   }
+  if(!analyticsDeletedOperatorsList().length && typeof loadDeletedOperators === "function"){
+    await loadDeletedOperators().catch(()=>null);
+  }
+  if(S.page !== "analytics") return;
+  showAnalyticsDeletedOperatorPickerPop(anchorBtn);
 }
-function selectAnalyticsOp(tg){
-  S.analyticsOpId=tg;
-  const dd=document.getElementById("op-dropdown");
-  if(dd) dd.style.display="none";
+function selectAnalyticsOperatorByUuid(opUuid){
+  const op = findOperatorByUuid(opUuid);
+  if(!op) return;
+  S.analyticsSelectedOpUuid = String(op._uuid || "");
+  S.analyticsOpId = op.tg || 0;
   renderAnalytics();
 }
-function setAnalyticsTab(t){ S.analyticsTab=t; renderAnalytics(); }
+function selectAnalyticsOp(tg){
+  const op = findOperatorByTg(tg);
+  if(!op) return;
+  S.analyticsSelectedOpUuid = String(op._uuid || "");
+  S.analyticsOpId = op.tg || 0;
+  renderAnalytics();
+}
+function setAnalyticsTab(t){
+  const next = String(t || "finance");
+  if(String(S.analyticsTab || "finance") === next) return;
+  S.analyticsTab = next;
+  const el = document.getElementById("page-analytics");
+  if(S.page === "analytics" && el && analyticsCanSoftPaint()){
+    const token = ++__renderAnalyticsToken;
+    clearTimeout(__renderAnalyticsTimer);
+    if(analyticsNeedsIncomeEntries() && !analyticsHasOperatorsModelsEntries()){
+      __analyticsTabDataLoading = true;
+    }
+    _paintAnalyticsPage(el);
+    analyticsRefreshAfterAsync(token);
+    return;
+  }
+  renderAnalytics();
+}
+window.setAnalyticsTab = setAnalyticsTab;
 

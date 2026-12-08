@@ -35,7 +35,7 @@ function renderOpProfile(){
     const dateLabel=p.created_at
       ? new Date(p.created_at).toLocaleString("ru-RU",{day:"2-digit",month:"2-digit",year:"2-digit",hour:"2-digit",minute:"2-digit"})
       : (p.date || "");
-    return `<div style="display:grid;grid-template-columns:1.1fr .9fr .8fr;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.06)">
+    return `<div style="display:grid;grid-template-columns:1.1fr .9fr .8fr;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--wa-60)">
       <div>
         <div style="font-size:12px;font-weight:700;color:var(--text)">${fmtA(total)}</div>
         <div style="font-size:10px;color:var(--hint)">${period?period+" · ":""}Доход ${fmtA(revenue)} · по процентам моделей</div>
@@ -47,7 +47,7 @@ function renderOpProfile(){
 
   // ── Шапка ──
   const opChange=changePct(op.earned, op.prev_earned);
-  const changeBadge=`<span style="background:${opChange===null?"rgba(255,255,255,.06)":opChange>=0?"rgba(74,222,128,.15)":"rgba(248,113,113,.15)"};color:${changeBadgeColor(opChange)};font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px">${changeBadgeText(opChange)}</span>`;
+  const changeBadge=`<span style="background:${opChange===null?(window.OfUiDesign?OfUiDesign.ink(.06):"rgba(255,255,255,.06)"):opChange>=0?"rgba(74,222,128,.15)":"rgba(248,113,113,.15)"};color:${changeBadgeColor(opChange)};font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px">${changeBadgeText(opChange)}</span>`;
 
   const header=`<div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
     ${opAva(op,48)}
@@ -72,19 +72,19 @@ function renderOpProfile(){
       ${lastPaidAt?`<div style="font-size:11px;color:var(--hint);text-align:right">Последняя выплата<br><b style="color:var(--text)">${new Date(lastPaidAt).toLocaleDateString("ru-RU")}</b></div>`:`<div style="font-size:11px;color:var(--hint);text-align:right">Выплат ещё не было</div>`}
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
-      <div style="background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.06);border-radius:12px;padding:10px 12px">
+      <div style="background:var(--wa-50);border:1px solid var(--wa-60);border-radius:12px;padding:10px 12px">
         <div style="font-size:10px;color:var(--hint);margin-bottom:4px">Доход</div>
         <div style="font-size:15px;font-weight:700;color:var(--green)">${fmtA(revenuePay)}</div>
       </div>
-      <div style="background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.06);border-radius:12px;padding:10px 12px">
+      <div style="background:var(--wa-50);border:1px solid var(--wa-60);border-radius:12px;padding:10px 12px">
         <div style="font-size:10px;color:var(--hint);margin-bottom:4px">К выплате</div>
         <div style="font-size:15px;font-weight:700;color:var(--green)">${fmtA(totalPay)}</div>
       </div>
     </div>
-    <button onclick="toggleOpPayDetails()" style="width:100%;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08);color:var(--text);border-radius:12px;padding:10px 12px;font-size:12px;font-weight:700;cursor:pointer">
+    <button onclick="toggleOpPayDetails()" style="width:100%;background:var(--wa-60);border:1px solid var(--wa-80);color:var(--text);border-radius:12px;padding:10px 12px;font-size:12px;font-weight:700;cursor:pointer">
       ${S.opPayDetailsOpen?"Скрыть детализацию":"Детализация"}
     </button>
-    ${S.opPayDetailsOpen?`<div style="margin-top:10px;background:rgba(7,13,25,.22);border:1px solid rgba(255,255,255,.06);border-radius:14px;padding:10px 12px">
+    ${S.opPayDetailsOpen?`<div style="margin-top:10px;background:rgba(7,13,25,.22);border:1px solid var(--wa-60);border-radius:14px;padding:10px 12px">
       <div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;font-weight:700;margin-bottom:6px">Последние 10 выплат</div>
       ${payRows||`<div style="font-size:12px;color:var(--hint);padding:8px 0">Выплат ещё не было</div>`}
     </div>`:""}
@@ -94,7 +94,7 @@ function renderOpProfile(){
   const opNewCount = opNotifs.filter(n=>n.status==="new").length;
   const opRecent = opNotifs.filter(n=>n.status==="new").slice(0,10);
   const topActions = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">
-      <button onclick="openOperatorJournal('all')" style="background:rgba(245,158,11,.16);border:1px solid rgba(245,158,11,.36);color:#fbbf24;font-size:12px;font-weight:900;padding:10px 8px;border-radius:10px;cursor:pointer">📒 Журнал</button>
+      <button onclick="openOperatorJournal('all')" style="background:rgba(245,158,11,.16);border:1px solid rgba(245,158,11,.36);color:var(--c-fbbf24,#fbbf24);font-size:12px;font-weight:900;padding:10px 8px;border-radius:10px;cursor:pointer">📒 Журнал</button>
       <button onclick="showOperatorNotificationsHistory()" style="background:rgba(37,99,235,.12);border:1px solid rgba(37,99,235,.28);color:var(--blue);font-size:11px;font-weight:700;padding:10px 8px;border-radius:10px;cursor:pointer">История</button>
     </div>`;
 
@@ -103,7 +103,7 @@ function renderOpProfile(){
       <div class="ct" style="margin-bottom:0">Уведомления</div>
       <div style="display:flex;align-items:center;gap:8px">
         <span style="font-size:11px;color:${opNewCount?'var(--blue)':'var(--hint)'}">${opNewCount} новых</span>
-        <button onclick="markOperatorNotificationsReadAll()" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:var(--hint);font-size:10px;font-weight:800;padding:4px 8px;border-radius:999px;cursor:pointer">${opNewCount?"Прочитать все":"Прочитано"}</button>
+        <button onclick="markOperatorNotificationsReadAll()" style="background:var(--wa-60);border:1px solid var(--wa-120);color:var(--hint);font-size:10px;font-weight:800;padding:4px 8px;border-radius:999px;cursor:pointer">${opNewCount?"Прочитать все":"Прочитано"}</button>
       </div>
     </div>
     ${opRecent.length?opRecent.map(n=>{
@@ -116,7 +116,7 @@ function renderOpProfile(){
         : "";
       const isPayrollPaid=(n.kind||"").includes("payroll_paid");
       const isPositive=(n.kind||"").includes("approved")||isPayrollPaid;
-      return `<div style="background:${n.kind.includes('rejected')?'rgba(248,113,113,.06)':isPositive?'rgba(74,222,128,.06)':'rgba(255,255,255,.03)'};border:1px solid ${n.kind.includes('rejected')?'rgba(248,113,113,.2)':isPositive?'rgba(74,222,128,.2)':'rgba(255,255,255,.07)'};border-radius:11px;padding:8px 9px;margin-bottom:6px">
+      return `<div style="background:${n.kind.includes('rejected')?'rgba(248,113,113,.06)':isPositive?'rgba(74,222,128,.06)':(window.OfUiDesign?OfUiDesign.ink(.03):'rgba(255,255,255,.03)')};border:1px solid ${n.kind.includes('rejected')?'rgba(248,113,113,.2)':isPositive?'rgba(74,222,128,.2)':(window.OfUiDesign?OfUiDesign.ink(.07):'rgba(255,255,255,.07)')};border-radius:11px;padding:8px 9px;margin-bottom:6px">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
         <div style="font-size:12px;font-weight:700">${n.title||"Уведомление"}</div>
         <span style="font-size:10px;color:${n.status==='new'?'var(--blue)':'var(--hint)'}">${n.status==='new'?'новое':'прочитано'}</span>
@@ -128,7 +128,7 @@ function renderOpProfile(){
       <div style="font-size:10px;color:var(--hint);margin-top:2px">Отправка: ${fmtDT(n.requestedAt||n.createdAt)}${n.decisionAt?` · Решение: ${fmtDT(n.decisionAt)}`:""}</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
         ${n.screenToken?`<button onclick="openIncomeScreen('${n.screenToken}')" style="background:rgba(37,99,235,.16);border:1px solid rgba(37,99,235,.28);color:var(--blue);font-size:10px;font-weight:700;padding:6px 9px;border-radius:9px;cursor:pointer">Скрин</button>`:""}
-        ${n.operatorTgId?`<button onclick="openTelegramChat(${n.operatorTgId||0},'')" style="background:rgba(14,165,233,.16);border:1px solid rgba(14,165,233,.3);color:#38bdf8;font-size:10px;font-weight:700;padding:6px 9px;border-radius:9px;cursor:pointer">✈ Telegram</button>`:""}
+        ${n.operatorTgId?`<button onclick="openTelegramChat(${n.operatorTgId||0},'')" style="background:rgba(14,165,233,.16);border:1px solid rgba(14,165,233,.3);color:var(--c-38bdf8,#38bdf8);font-size:10px;font-weight:700;padding:6px 9px;border-radius:9px;cursor:pointer">✈ Telegram</button>`:""}
       </div>
     </div>`;}).join(""):`<div style="font-size:12px;color:var(--hint);padding:8px 0">Пока нет уведомлений</div>`}
   </div>`;
@@ -310,7 +310,7 @@ function _renderOpTeamTab(op){
     </div>
     ${kpiPack.hasGoal ? kpiPack.rows.map(row=>{
       const reached=row.count>=row.target;
-      return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.05)">
+      return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--wa-50)">
       <span style="font-size:12px;font-weight:700;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${row.name}</span>
       <span style="flex-shrink:0;background:${reached?"rgba(34,197,94,.18)":"rgba(34,197,94,.1)"};border:1px solid ${reached?"rgba(34,197,94,.35)":"rgba(34,197,94,.1)"};color:var(--green);font-size:12px;font-weight:900;padding:5px 10px;border-radius:9px">${row.count}/${row.target}</span>
     </div>`;
@@ -336,7 +336,7 @@ function _renderOpTeamTab(op){
           <span style="font-size:12px;font-weight:600">${p.name}</span>
           <span style="font-size:12px;font-weight:700;color:var(--gold)">${fmtA(p.amt)} <span style="color:var(--hint);font-weight:400">(${pctA}%)</span></span>
         </div>
-        <div style="height:4px;background:rgba(255,255,255,.07);border-radius:2px;overflow:hidden">
+        <div style="height:4px;background:var(--wa-70);border-radius:2px;overflow:hidden">
           <div style="height:100%;width:${Math.max(4,pctA)}%;background:#f59e0b;border-radius:2px"></div>
         </div>
       </div>`;
@@ -361,9 +361,13 @@ function _drawOpTeamChart(op, retry=0){
   const { goalInfo } = getOperatorTeamContext(op);
   const dailySeries = buildOperatorGoalPeriodDailySeries(op, goalInfo);
   const earned=Number(targetInfo.total || dailySeries.totals.reduce((sum, value)=>sum + value, 0) || op.earned || 0);
+  const opGoal=Number(targetInfo.targetAmount||op.goal||0);
   const drawChart = ()=>{
     if(typeof drawGoalPeriodBarChart === "function"){
-      _opProfChart = drawGoalPeriodBarChart("op-prof-chart", dailySeries, earned);
+      _opProfChart = drawGoalPeriodBarChart("op-prof-chart", dailySeries, earned, {
+        goalAmount: opGoal,
+        daysTotal: goalInfo?.daysTotal,
+      });
       return;
     }
     if(typeof Chart === "undefined") return;
@@ -383,10 +387,10 @@ function _drawOpTeamChart(op, retry=0){
   const avgVal=Math.round(earned/Math.max(dLabels.length,1));
     _opProfChart=new Chart(cc,{type:"bar",data:{labels:dLabels,datasets:[
       {label:"Факт",data:dData,backgroundColor:"rgba(251,146,60,.55)",borderColor:"#fb923c",borderWidth:1,borderRadius:3},
-      {label:"Среднее",data:dLabels.map(()=>avgVal),type:"line",borderColor:"rgba(255,255,255,.25)",borderDash:[4,3],borderWidth:1.5,fill:false,pointRadius:0},
+      {label:"Среднее",data:dLabels.map(()=>avgVal),type:"line",borderColor:(window.OfUiDesign?OfUiDesign.ink(.25):"rgba(255,255,255,.25)"),borderDash:[4,3],borderWidth:1.5,fill:false,pointRadius:0},
     ]},options:{responsive:true,maintainAspectRatio:false,animation:{duration:300},plugins:{legend:{display:false}},scales:{
-      x:{grid:{display:false},ticks:{color:"rgba(255,255,255,.25)",font:{size:9},maxTicksLimit:10}},
-      y:{grid:{color:"rgba(255,255,255,.04)"},ticks:{color:"rgba(255,255,255,.25)",font:{size:9},callback:v=>"$"+v}}
+      x:{grid:{display:false},ticks:{color:(window.OfUiDesign?OfUiDesign.ink(.25):"rgba(255,255,255,.25)"),font:{size:9},maxTicksLimit:10}},
+      y:{grid:{color:(window.OfUiDesign?OfUiDesign.ink(.04):"rgba(255,255,255,.04)")},ticks:{color:(window.OfUiDesign?OfUiDesign.ink(.25):"rgba(255,255,255,.25)"),font:{size:9},callback:v=>"$"+v}}
     }}});
   };
   if(window.MiniAppChartLoader){
@@ -418,10 +422,10 @@ function showOpAllDaysSheet(){
     const isBest=bestRow && row.key===bestRow.key;
     const isWorst=worstRow && row.key===worstRow.key;
     const click=total>0?`showOpDayDetailSheet(${d.getDate()}, ${d.getFullYear()}, ${d.getMonth()})`:"void 0";
-    return `<div onclick="${click}" style="display:flex;justify-content:space-between;align-items:center;padding:10px 8px;border-radius:10px;cursor:${total>0?"pointer":"default"};border-bottom:1px solid rgba(255,255,255,.04)" ontouchstart="this.style.background='rgba(255,255,255,.06)'" ontouchend="this.style.background='transparent'">
+    return `<div onclick="${click}" style="display:flex;justify-content:space-between;align-items:center;padding:10px 8px;border-radius:10px;cursor:${total>0?"pointer":"default"};border-bottom:1px solid var(--wa-40)" ontouchstart="this.style.background=(window.OfUiDesign?OfUiDesign.ink(.06):'rgba(255,255,255,.06)')" ontouchend="this.style.background='transparent'">
       <div style="font-size:13px;color:var(--hint)">${ds}${isBest?" 🔥":isWorst?" 📉":""}</div>
       <div style="display:flex;align-items:center;gap:8px">
-        <div style="font-size:14px;font-weight:700;color:${total>0?"var(--blue)":"rgba(255,255,255,.2)"}">${total>0?fmtA(total):"—"}</div>
+        <div style="font-size:14px;font-weight:700;color:${total>0?"var(--blue)":(window.OfUiDesign?OfUiDesign.ink(.2):"rgba(255,255,255,.2)")}">${total>0?fmtA(total):"—"}</div>
         ${total>0?`<span style="color:var(--hint)">›</span>`:""}
       </div>
     </div>`;
@@ -444,16 +448,16 @@ function renderOperatorFinanceCalendar(op){
   const dailyTotals=_buildDailyTotalsForMonth(entries, monthDate);
   const maxVal=Math.max(...dailyTotals,1);
   let cells="";
-  for(let i=0;i<firstDow;i++) cells+=`<div style="aspect-ratio:1;border-radius:8px;background:rgba(255,255,255,.02)"></div>`;
+  for(let i=0;i<firstDow;i++) cells+=`<div style="aspect-ratio:1;border-radius:8px;background:var(--wa-20)"></div>`;
   for(let d=1; d<=daysInMon; d++){
     const val=dailyTotals[d-1]||0;
     const isFuture=offset===0 && d>NOW.getDate();
     const intensity=val>0?Math.min(val/maxVal,1):0;
-    const bg=isFuture?"rgba(255,255,255,.03)":val>0?`rgba(37,99,235,${0.1+intensity*0.45})`:"rgba(255,255,255,.04)";
+    const bg=isFuture?(window.OfUiDesign?OfUiDesign.ink(.03):"rgba(255,255,255,.03)"):val>0?`rgba(37,99,235,${0.1+intensity*0.45})`:(window.OfUiDesign?OfUiDesign.ink(.04):"rgba(255,255,255,.04)");
     const click=(!isFuture && val>0)?`showOpDayDetailSheet(${d}, ${y}, ${m})`:"void 0";
-    cells+=`<div onclick="${click}" style="aspect-ratio:1;border-radius:8px;background:${bg};border:1px solid rgba(255,255,255,.06);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;cursor:${(!isFuture && val>0)?"pointer":"default"}"><span style="font-size:9px;color:${isFuture?"rgba(255,255,255,.2)":"rgba(255,255,255,.65)"}">${d}</span>${val>0?`<span style="font-size:8px;font-weight:700;color:#fff">$${val>=1000?(val/1000).toFixed(1)+"k":Math.round(val)}</span>`:""}</div>`;
+    cells+=`<div onclick="${click}" style="aspect-ratio:1;border-radius:8px;background:${bg};border:1px solid var(--wa-60);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;cursor:${(!isFuture && val>0)?"pointer":"default"}"><span style="font-size:9px;color:${isFuture?(window.OfUiDesign?OfUiDesign.ink(.2):"rgba(255,255,255,.2)"):"rgba(255,255,255,.65)"}">${d}</span>${val>0?`<span style="font-size:8px;font-weight:700;color:#fff">$${val>=1000?(val/1000).toFixed(1)+"k":Math.round(val)}</span>`:""}</div>`;
   }
-  return `<div style="margin-top:10px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button onclick="S.opStatsDetailMonthOffset=Math.min(0,(S.opStatsDetailMonthOffset||0)-1);renderStats();" style="background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);color:#fff;border-radius:9px;padding:7px 11px;cursor:pointer">←</button><div style="flex:1;text-align:center;font-size:12px;font-weight:700;color:var(--blue);text-transform:capitalize">${monthDate.toLocaleString("ru-RU",{month:"long",year:"numeric"})}</div><button onclick="if((S.opStatsDetailMonthOffset||0)<0){S.opStatsDetailMonthOffset=(S.opStatsDetailMonthOffset||0)+1;renderStats();}" ${(S.opStatsDetailMonthOffset||0)>=0?"disabled":""} style="background:${(S.opStatsDetailMonthOffset||0)>=0?"rgba(255,255,255,.04)":"rgba(255,255,255,.08)"};border:1px solid rgba(255,255,255,.14);color:${(S.opStatsDetailMonthOffset||0)>=0?"var(--hint)":"#fff"};border-radius:9px;padding:7px 11px;cursor:${(S.opStatsDetailMonthOffset||0)>=0?"default":"pointer"}">→</button></div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-bottom:4px">${wk.map(w=>`<div style="text-align:center;font-size:9px;color:var(--hint);font-weight:600;padding:4px 0">${w}</div>`).join("")}</div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px">${cells}</div></div>`;
+  return `<div style="margin-top:10px"><div style="display:flex;align-items:center;gap:8px;margin-bottom:8px"><button onclick="S.opStatsDetailMonthOffset=Math.min(0,(S.opStatsDetailMonthOffset||0)-1);renderStats();" style="background:var(--wa-80);border:1px solid var(--wa-140);color:#fff;border-radius:9px;padding:7px 11px;cursor:pointer">←</button><div style="flex:1;text-align:center;font-size:12px;font-weight:700;color:var(--blue);text-transform:capitalize">${monthDate.toLocaleString("ru-RU",{month:"long",year:"numeric"})}</div><button onclick="if((S.opStatsDetailMonthOffset||0)<0){S.opStatsDetailMonthOffset=(S.opStatsDetailMonthOffset||0)+1;renderStats();}" ${(S.opStatsDetailMonthOffset||0)>=0?"disabled":""} style="background:${(S.opStatsDetailMonthOffset||0)>=0?(window.OfUiDesign?OfUiDesign.ink(.04):"rgba(255,255,255,.04)"):(window.OfUiDesign?OfUiDesign.ink(.08):"rgba(255,255,255,.08)")};border:1px solid var(--wa-140);color:${(S.opStatsDetailMonthOffset||0)>=0?"var(--hint)":"#fff"};border-radius:9px;padding:7px 11px;cursor:${(S.opStatsDetailMonthOffset||0)>=0?"default":"pointer"}">→</button></div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-bottom:4px">${wk.map(w=>`<div style="text-align:center;font-size:9px;color:var(--hint);font-weight:600;padding:4px 0">${w}</div>`).join("")}</div><div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px">${cells}</div></div>`;
 }
 
 function renderOpStatsDetailToolbar(surface){
@@ -474,7 +478,7 @@ function showOpDayDetailSheet(dayNum, yearArg=null, monthArg=null){
   const types = buildTypeBreakdown(entries, dayAmt).slice(0,4);
   const listRows = `
     <div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">Модели</div>
-    ${models.length ? models.map(m=>`<div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.05)">
+    ${models.length ? models.map(m=>`<div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--wa-50)">
       <span style="font-size:13px">${m.name}</span>
       <span style="font-size:13px;font-weight:600;color:var(--green)">${fmtA(m.amount)}</span>
     </div>`).join("") : `<div style="font-size:12px;color:var(--hint);padding:6px 0">Нет подтвержденных записей</div>`}
@@ -483,7 +487,7 @@ function showOpDayDetailSheet(dayNum, yearArg=null, monthArg=null){
       <span style="font-size:12px;color:var(--hint)">${e.name}</span>
       <span style="font-size:12px;font-weight:600;color:${e.color}">${fmtA(e.amount)}</span>
     </div>`).join("")}
-    <div style="display:flex;justify-content:space-between;padding:10px 0 0;border-top:1px solid rgba(255,255,255,.08);margin-top:6px">
+    <div style="display:flex;justify-content:space-between;padding:10px 0 0;border-top:1px solid var(--wa-80);margin-top:6px">
       <span style="font-size:12px;font-weight:700;color:var(--hint)">ИТОГО</span>
       <span style="font-size:16px;font-weight:800;color:var(--green)">${fmtA(dayAmt)}</span>
     </div>`;
@@ -571,7 +575,7 @@ function renderOpStatsPeriodChips(surface){
     ${items.map(pp=>{
       const action = pp.id==="custom" ? `showOpCustomPeriodSheet('${surface}')` : `setOpStatsPeriod('${pp.id}','${surface}')`;
       return `<button onclick="${action}"
-      style="flex-shrink:0;padding:7px 14px;border-radius:20px;border:1.5px solid ${S.opStatsPeriod===pp.id?"var(--btn)":"rgba(255,255,255,.1)"};background:${S.opStatsPeriod===pp.id?"rgba(37,99,235,.2)":"transparent"};color:${S.opStatsPeriod===pp.id?"var(--blue)":"var(--hint)"};font-size:12px;font-weight:700;cursor:pointer">${pp.l}</button>`;
+      style="flex-shrink:0;padding:7px 14px;border-radius:20px;border:1.5px solid ${S.opStatsPeriod===pp.id?"var(--btn)":(window.OfUiDesign?OfUiDesign.ink(.1):"rgba(255,255,255,.1)")};background:${S.opStatsPeriod===pp.id?"rgba(37,99,235,.2)":"transparent"};color:${S.opStatsPeriod===pp.id?"var(--blue)":"var(--hint)"};font-size:12px;font-weight:700;cursor:pointer">${pp.l}</button>`;
     }).join("")}
   </div>`;
 }
@@ -687,13 +691,13 @@ function renderOperatorKpiExecutionCard(op){
   return `<div class="card" style="margin-bottom:10px">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
       <div class="ct" style="margin-bottom:0">KPI выполнение</div>
-      <span style="background:${hasGoal?"rgba(34,197,94,.14)":"rgba(255,255,255,.06)"};border:1px solid ${hasGoal?"rgba(34,197,94,.3)":"rgba(255,255,255,.1)"};color:${hasGoal?"var(--green)":"var(--hint)"};font-size:12px;font-weight:900;padding:5px 10px;border-radius:9px">${hasGoal?`${totalDone}/${totalTarget}`:"цель не задана"}</span>
+      <span style="background:${hasGoal?"rgba(34,197,94,.14)":(window.OfUiDesign?OfUiDesign.ink(.06):"rgba(255,255,255,.06)")};border:1px solid ${hasGoal?"rgba(34,197,94,.3)":(window.OfUiDesign?OfUiDesign.ink(.1):"rgba(255,255,255,.1)")};color:${hasGoal?"var(--green)":"var(--hint)"};font-size:12px;font-weight:900;padding:5px 10px;border-radius:9px">${hasGoal?`${totalDone}/${totalTarget}`:"цель не задана"}</span>
     </div>
     ${rows.length?rows.map(row=>{
       const reached=row.target>0 && row.done>=row.target;
       const maxDots=Math.max(row.target,row.done,1);
-      const dots=Array.from({length:maxDots},(_,i)=>`<span style="width:12px;height:12px;border-radius:50%;display:inline-block;flex-shrink:0;background:${i<row.done?row.color:"rgba(255,255,255,.1)"}"></span>`).join("");
-      return `<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.05)">
+      const dots=Array.from({length:maxDots},(_,i)=>`<span style="width:12px;height:12px;border-radius:50%;display:inline-block;flex-shrink:0;background:${i<row.done?row.color:(window.OfUiDesign?OfUiDesign.ink(.1):"rgba(255,255,255,.1)")}"></span>`).join("");
+      return `<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--wa-50)">
         <span style="background:${row.color}22;color:${row.color};font-size:11px;padding:3px 8px;border-radius:7px;min-width:74px;text-align:center;font-weight:700;flex-shrink:0">${row.name}</span>
         <div style="flex:1;display:flex;gap:3px;flex-wrap:wrap">${dots}</div>
         <span style="font-size:12px;font-weight:900;color:${row.target>0?(reached?"var(--green)":"var(--hint)"):"var(--hint)"};min-width:36px;text-align:right">${row.target>0?`${row.done}/${row.target}`:"—"}</span>
@@ -731,7 +735,7 @@ function _renderOpGoalsTab(op){
       <span style="font-size:13px;font-weight:700">🎯 KPI периода цели</span>
       <span style="font-size:14px;font-weight:700;color:${overallPct>=100?"var(--green)":"var(--blue)"}">${overallPct}%</span>
     </div>
-    <div style="height:7px;background:rgba(255,255,255,.08);border-radius:4px;overflow:hidden;margin-bottom:6px">
+    <div style="height:7px;background:var(--wa-80);border-radius:4px;overflow:hidden;margin-bottom:6px">
       <div style="height:100%;width:${Math.min(overallPct,100)}%;background:${overallPct>=100?"var(--green)":"var(--btn)"};border-radius:4px;transition:width .5s"></div>
     </div>
     <div style="font-size:11px;color:var(--hint)">Выполнено ${totalDone} из ${totalTarget} KPI-событий</div>
@@ -740,10 +744,10 @@ function _renderOpGoalsTab(op){
   const kpiRows=kpiPack.hasGoal?kpi.map(k=>{
     const maxDots=Math.max(k.target,k.done,1);
     const dots=Array.from({length:maxDots},(_,i)=>
-      `<span style="width:14px;height:14px;border-radius:50%;display:inline-block;flex-shrink:0;background:${i<k.done?k.color:"rgba(255,255,255,.1)"}"></span>`
+      `<span style="width:14px;height:14px;border-radius:50%;display:inline-block;flex-shrink:0;background:${i<k.done?k.color:(window.OfUiDesign?OfUiDesign.ink(.1):"rgba(255,255,255,.1)")}"></span>`
     ).join("");
     const done=k.target>0 && k.done>=k.target;
-    return `<div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.05)">
+    return `<div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--wa-50)">
       <span style="background:${k.color}22;color:${k.color};font-size:11px;padding:4px 10px;border-radius:7px;min-width:74px;text-align:center;font-weight:700;flex-shrink:0">${k.type}</span>
       <div style="flex:1;display:flex;gap:3px;flex-wrap:wrap">${dots}</div>
       <span style="font-size:13px;font-weight:700;color:${done?"var(--green)":"var(--hint)"};min-width:32px;text-align:right">${k.done}/${k.target||"—"}</span>
@@ -753,7 +757,7 @@ function _renderOpGoalsTab(op){
 
   const legend=kpiPack.hasGoal?`<div style="margin-top:12px;font-size:12px;color:var(--hint);display:flex;gap:14px;flex-wrap:wrap">
     <span style="display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:50%;background:var(--green);display:inline-block"></span>Выполнено</span>
-    <span style="display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:50%;background:rgba(255,255,255,.1);display:inline-block"></span>Осталось</span>
+    <span style="display:flex;align-items:center;gap:4px"><span style="width:10px;height:10px;border-radius:50%;background:var(--wa-100);display:inline-block"></span>Осталось</span>
   </div>`:"";
 
   // ── Статистика ──
@@ -797,14 +801,14 @@ function _renderOpGoalsTab(op){
     <div class="ct">Структура дохода</div>
     ${incomeTypes.map(it=>{
       const amt=Math.round(it.amount||0);
-      return `<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.04)">
+      return `<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--wa-40)">
         <span style="font-size:14px;flex-shrink:0">${it.icon}</span>
         <div style="flex:1">
           <div style="display:flex;justify-content:space-between;margin-bottom:3px">
             <span style="font-size:12px">${it.name}</span>
             <span style="font-size:12px;font-weight:700;color:${it.color}">${fmtA(amt)} <span style="color:var(--hint);font-weight:400">(${it.pct}%)</span></span>
           </div>
-          <div style="height:3px;background:rgba(255,255,255,.07);border-radius:2px;overflow:hidden">
+          <div style="height:3px;background:var(--wa-70);border-radius:2px;overflow:hidden">
             <div style="height:100%;width:${Math.max(4,it.pct)}%;background:${it.color};border-radius:2px"></div>
           </div>
         </div>
@@ -826,7 +830,7 @@ function _renderOpGoalsTab(op){
           </div>
           <span style="font-size:13px;font-weight:700;color:var(--green)">${fmtA(amt)} <span style="color:var(--hint);font-weight:400;font-size:11px">(${pctm}%)</span></span>
         </div>
-        <div style="height:5px;background:rgba(255,255,255,.08);border-radius:3px;overflow:hidden">
+        <div style="height:5px;background:var(--wa-80);border-radius:3px;overflow:hidden">
           <div style="height:100%;width:${Math.max(4,pctm)}%;background:${m.color};border-radius:3px"></div>
         </div>
       </div>`;
@@ -887,14 +891,14 @@ function _renderOpStatsContent(op){
     <div class="ct">Структура дохода</div>
     ${incomeTypes.map(it=>{
       const amt=Math.round(it.amount||0);
-      return `<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.04)">
+      return `<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--wa-40)">
         <span style="font-size:14px;flex-shrink:0">${it.icon}</span>
         <div style="flex:1">
           <div style="display:flex;justify-content:space-between;margin-bottom:3px">
             <span style="font-size:12px">${it.name}</span>
             <span style="font-size:12px;font-weight:700;color:${it.color}">${fmtA(amt)} <span style="color:var(--hint);font-weight:400">(${it.pct}%)</span></span>
           </div>
-          <div style="height:3px;background:rgba(255,255,255,.07);border-radius:2px;overflow:hidden">
+          <div style="height:3px;background:var(--wa-70);border-radius:2px;overflow:hidden">
             <div style="height:100%;width:${Math.max(4,it.pct)}%;background:${it.color};border-radius:2px"></div>
           </div>
         </div>
@@ -916,7 +920,7 @@ function _renderOpStatsContent(op){
           </div>
           <span style="font-size:13px;font-weight:700;color:var(--green)">${fmtA(amt)} <span style="color:var(--hint);font-weight:400;font-size:11px">(${pctm}%)</span></span>
         </div>
-        <div style="height:5px;background:rgba(255,255,255,.08);border-radius:3px;overflow:hidden">
+        <div style="height:5px;background:var(--wa-80);border-radius:3px;overflow:hidden">
           <div style="height:100%;width:${Math.max(4,pctm)}%;background:${m.color};border-radius:3px"></div>
         </div>
       </div>`;
@@ -1048,7 +1052,7 @@ function showOpCustomPeriodSheet(surface="stats"){
     const cellDate=new Date(year,month,d);
     const inRange = fromDate && toDate && cellDate>=new Date(Math.min(fromDate,toDate)) && cellDate<=new Date(Math.max(fromDate,toDate));
     const marked = hasData.has(d);
-    cells+=`<button onclick="pickOpCustomPeriodDay(${d})" style="position:relative;aspect-ratio:1;border-radius:10px;border:1px solid ${inRange?"rgba(96,165,250,.45)":"rgba(255,255,255,.08)"};background:${inRange?"rgba(37,99,235,.18)":"rgba(255,255,255,.04)"};color:${inRange?"var(--blue)":"var(--text)"};font-size:12px;font-weight:${inRange?"800":"600"};cursor:pointer">
+    cells+=`<button onclick="pickOpCustomPeriodDay(${d})" style="position:relative;aspect-ratio:1;border-radius:10px;border:1px solid ${inRange?"rgba(96,165,250,.45)":(window.OfUiDesign?OfUiDesign.ink(.08):"rgba(255,255,255,.08)")};background:${inRange?"rgba(37,99,235,.18)":(window.OfUiDesign?OfUiDesign.ink(.04):"rgba(255,255,255,.04)")};color:${inRange?"var(--blue)":"var(--text)"};font-size:12px;font-weight:${inRange?"800":"600"};cursor:pointer">
       ${d}
       ${marked?`<span style="position:absolute;left:50%;bottom:5px;transform:translateX(-50%);width:6px;height:6px;border-radius:50%;background:#22c55e;box-shadow:0 0 6px rgba(34,197,94,.55)"></span>`:""}
     </button>`;
@@ -1065,9 +1069,9 @@ function showOpCustomPeriodSheet(surface="stats"){
         <span style="font-size:12px;font-weight:800;color:var(--blue)">${rangeTxt}</span>
       </div>
       <div style="display:flex;align-items:center;justify-content:space-between;margin-top:10px">
-        <button onclick="shiftOpCustomMonth(-1)" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:var(--text);border-radius:9px;padding:7px 10px;font-size:13px;font-weight:800;cursor:pointer">‹</button>
+        <button onclick="shiftOpCustomMonth(-1)" style="background:var(--wa-60);border:1px solid var(--wa-120);color:var(--text);border-radius:9px;padding:7px 10px;font-size:13px;font-weight:800;cursor:pointer">‹</button>
         <div style="font-size:12px;font-weight:800;text-transform:capitalize">${new Date(year,month,1).toLocaleDateString("ru-RU",{month:"long",year:"numeric"})}</div>
-        <button onclick="shiftOpCustomMonth(1)" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:var(--text);border-radius:9px;padding:7px 10px;font-size:13px;font-weight:800;cursor:pointer">›</button>
+        <button onclick="shiftOpCustomMonth(1)" style="background:var(--wa-60);border:1px solid var(--wa-120);color:var(--text);border-radius:9px;padding:7px 10px;font-size:13px;font-weight:800;cursor:pointer">›</button>
       </div>
     </div>
     <div class="journal-list">
@@ -1204,7 +1208,7 @@ function buildShiftCalHTMLLegacy(){
     const allColors=(isShift?["#2563eb"]:[] ).concat(others);
     let cellBg;
     if(allColors.length===0){
-      cellBg=isPast?"rgba(255,255,255,.03)":"rgba(255,255,255,.05)";
+      cellBg=isPast?(window.OfUiDesign?OfUiDesign.ink(.03):"rgba(255,255,255,.03)"):(window.OfUiDesign?OfUiDesign.ink(.05):"rgba(255,255,255,.05)");
     } else if(allColors.length===1){
       cellBg=allColors[0]+"99";
     } else {
@@ -1216,7 +1220,7 @@ function buildShiftCalHTMLLegacy(){
       });
       cellBg=`linear-gradient(90deg,${stops.join(",")})`;
     }
-    const numColor=allColors.length>0?"#fff":isToday?"var(--blue)":isPast?"rgba(255,255,255,.25)":"rgba(255,255,255,.55)";
+    const numColor=allColors.length>0?"#fff":isToday?"var(--blue)":isPast?(window.OfUiDesign?OfUiDesign.ink(.25):"rgba(255,255,255,.25)"):"rgba(255,255,255,.55)";
 
     cells+=`<div onclick="${canEdit?`toggleShiftDay(${d})`:"void 0"}"
       style="aspect-ratio:1;border-radius:8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;position:relative;cursor:${canEdit?"pointer":"default"};
@@ -1225,7 +1229,7 @@ function buildShiftCalHTMLLegacy(){
       transition:transform .1s"
       ${canEdit?`ontouchstart="this.style.transform='scale(.92)'" ontouchend="this.style.transform='scale(1)'"`:""}>
       <span style="font-size:10px;font-weight:${isToday?"700":"400"};color:${numColor};text-shadow:${allColors.length>0?"0 1px 2px rgba(0,0,0,.6)":""}">${d}</span>
-      ${isShift?`<span style="font-size:7px;color:rgba(255,255,255,.85);text-shadow:0 1px 2px rgba(0,0,0,.5)">✓</span>`:""}
+      ${isShift?`<span style="font-size:7px;color:var(--wa-850);text-shadow:0 1px 2px rgba(0,0,0,.5)">✓</span>`:""}
     </div>`;
   }
 
@@ -1240,9 +1244,9 @@ function buildShiftCalHTMLLegacy(){
   return `<div style="background:var(--sec);border-radius:16px;padding:14px;margin-bottom:10px">
 
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
-      <button onclick="navShiftCal(-1)" style="background:rgba(255,255,255,.06);border:none;color:#fff;width:34px;height:34px;border-radius:10px;cursor:pointer;font-size:16px;display:flex;align-items:center;justify-content:center">‹</button>
+      <button onclick="navShiftCal(-1)" style="background:var(--wa-60);border:none;color:#fff;width:34px;height:34px;border-radius:10px;cursor:pointer;font-size:16px;display:flex;align-items:center;justify-content:center">‹</button>
       <span style="font-size:14px;font-weight:700;text-transform:capitalize">${monthName}</span>
-      <button onclick="navShiftCal(1)" style="background:rgba(255,255,255,.06);border:none;color:#fff;width:34px;height:34px;border-radius:10px;cursor:pointer;font-size:16px;display:flex;align-items:center;justify-content:center">›</button>
+      <button onclick="navShiftCal(1)" style="background:var(--wa-60);border:none;color:#fff;width:34px;height:34px;border-radius:10px;cursor:pointer;font-size:16px;display:flex;align-items:center;justify-content:center">›</button>
     </div>
 
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
@@ -1250,7 +1254,7 @@ function buildShiftCalHTMLLegacy(){
         <span style="width:12px;height:12px;border-radius:3px;background:rgba(37,99,235,.5);display:inline-block"></span>
         <span style="font-size:11px;color:var(--hint)">Мои смены: <b style="color:var(--text)">${S.myShifts.size}</b></span>
       </div>
-      <button id="other-shifts-btn" onclick="showOtherShiftsSelector(this)" style="display:flex;align-items:center;gap:5px;background:${S.showOtherShifts?"rgba(37,99,235,.2)":"rgba(255,255,255,.05)"};border:1.5px solid ${S.showOtherShifts?"var(--btn)":"rgba(255,255,255,.1)"};color:${S.showOtherShifts?"var(--blue)":"var(--hint)"};font-size:11px;font-weight:600;padding:5px 10px;border-radius:8px;cursor:pointer">
+      <button id="other-shifts-btn" onclick="showOtherShiftsSelector(this)" style="display:flex;align-items:center;gap:5px;background:${S.showOtherShifts?"rgba(37,99,235,.2)":(window.OfUiDesign?OfUiDesign.ink(.05):"rgba(255,255,255,.05)")};border:1.5px solid ${S.showOtherShifts?"var(--btn)":(window.OfUiDesign?OfUiDesign.ink(.1):"rgba(255,255,255,.1)")};color:${S.showOtherShifts?"var(--blue)":"var(--hint)"};font-size:11px;font-weight:600;padding:5px 10px;border-radius:8px;cursor:pointer">
         👥 Коллеги ${S.showOtherShifts&&S.otherShiftsVisible.size>0?`<span style="background:var(--btn);color:#fff;border-radius:4px;padding:0 4px;font-size:10px">${S.otherShiftsVisible.size}</span>`:""}
       </button>
     </div>
@@ -1270,7 +1274,7 @@ function buildShiftCalHTMLLegacy(){
         <button onclick="submitShifts()" style="flex:2;background:var(--btn);color:#fff;border:none;border-radius:12px;padding:12px;font-size:14px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px">
           ✅ Утвердить
         </button>
-        <button onclick="resetShifts()" style="flex:1;background:rgba(255,255,255,.06);border:1.5px solid rgba(255,255,255,.1);color:var(--hint);border-radius:12px;padding:12px;font-size:13px;font-weight:600;cursor:pointer">
+        <button onclick="resetShifts()" style="flex:1;background:var(--wa-60);border:1.5px solid var(--wa-100);color:var(--hint);border-radius:12px;padding:12px;font-size:13px;font-weight:600;cursor:pointer">
           🔄 Сбросить
         </button>
       `:`
@@ -1311,8 +1315,8 @@ function buildShiftWeekCalHTML(){
     const pendingMode=mode==="pending";
     const approvedMode=mode==="approved";
     const days=weekDays(offset);
-    const bg=approvedMode?"rgba(74,222,128,.07)":pendingMode?"rgba(245,158,11,.08)":"rgba(255,255,255,.035)";
-    const border=approvedMode?"rgba(74,222,128,.24)":pendingMode?"rgba(245,158,11,.25)":"rgba(255,255,255,.08)";
+    const bg=approvedMode?"rgba(74,222,128,.07)":pendingMode?"rgba(245,158,11,.08)":(window.OfUiDesign?OfUiDesign.ink(.035):"rgba(255,255,255,.035)");
+    const border=approvedMode?"rgba(74,222,128,.24)":pendingMode?"rgba(245,158,11,.25)":(window.OfUiDesign?OfUiDesign.ink(.08):"rgba(255,255,255,.08)");
     const activeBg=approvedMode?"rgba(74,222,128,.22)":pendingMode?"rgba(245,158,11,.22)":"rgba(116,196,160,.18)";
     const activeBorder=approvedMode?"rgba(74,222,128,.55)":pendingMode?"rgba(245,158,11,.48)":"rgba(116,196,160,.48)";
     const activeColor=approvedMode?"#a8edc5":pendingMode?"#ffd28a":"#a8edc5";
@@ -1322,9 +1326,9 @@ function buildShiftWeekCalHTML(){
       const isPast=dt<todayDate;
       const disabled=editable && !isEditingApproved && isPast;
       const clickable=editable && !disabled;
-      const cellBg=selected?activeBg:(disabled?"rgba(255,255,255,.025)":"rgba(255,255,255,.045)");
-      const cellBorder=selected?activeBorder:(key===todayKey?"rgba(157,189,255,.55)":"rgba(255,255,255,.06)");
-      const color=selected?activeColor:(disabled?"rgba(255,255,255,.24)":key===todayKey?"var(--blue)":"rgba(255,255,255,.72)");
+      const cellBg=selected?activeBg:(disabled?(window.OfUiDesign?OfUiDesign.ink(.025):"rgba(255,255,255,.025)"):(window.OfUiDesign?OfUiDesign.ink(.045):"rgba(255,255,255,.045)"));
+      const cellBorder=selected?activeBorder:(key===todayKey?"rgba(157,189,255,.55)":(window.OfUiDesign?OfUiDesign.ink(.06):"rgba(255,255,255,.06)"));
+      const color=selected?activeColor:(disabled?(window.OfUiDesign?OfUiDesign.ink(.24):"rgba(255,255,255,.24)"):key===todayKey?"var(--blue)":"rgba(255,255,255,.72)");
       return `<button type="button" ${clickable?`onclick="toggleShiftDay('${key}',event)"`:"disabled"}
         style="appearance:none;-webkit-appearance:none;width:100%;min-width:0;aspect-ratio:1;border-radius:10px;display:flex;align-items:center;justify-content:center;background:${cellBg};border:1px solid ${cellBorder};padding:0;min-height:34px;cursor:${clickable?"pointer":"default"};touch-action:manipulation;-webkit-tap-highlight-color:transparent;user-select:none">
         <span style="font-size:13px;font-weight:${selected?"900":"700"};color:${color}">${selected?"✓":dt.getDate()}</span>
@@ -1375,8 +1379,8 @@ function buildShiftWeekCalHTML(){
   const actionBtns=(!pending && pickerOpen)
     ? `<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px">
         <button type="button" onclick="addNextShiftWeek()" style="background:rgba(74,222,128,.12);border:1px solid rgba(74,222,128,.28);color:var(--green);border-radius:12px;padding:11px 8px;font-size:12px;font-weight:900;cursor:pointer">+ неделя</button>
-        <button type="button" onclick="removeNextShiftWeek()" ${(S.shiftCalWeeksVisible||1)<=1?'disabled style="background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);color:rgba(255,255,255,.28);border-radius:12px;padding:11px 8px;font-size:12px;font-weight:800;cursor:default"':'style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:var(--hint);border-radius:12px;padding:11px 8px;font-size:12px;font-weight:800;cursor:pointer"'}>- неделя</button>
-        <button type="button" onclick="submitShifts()" ${selectedCount===0?'disabled style="grid-column:1/-1;background:rgba(74,222,128,.16);color:rgba(255,255,255,.45);border:none;border-radius:12px;padding:12px;font-size:13px;font-weight:800;cursor:default"':'style="grid-column:1/-1;background:var(--green);color:#0b1a14;border:none;border-radius:12px;padding:12px;font-size:13px;font-weight:900;cursor:pointer;touch-action:manipulation"'}>Отправить на утверждение</button>
+        <button type="button" onclick="removeNextShiftWeek()" ${(S.shiftCalWeeksVisible||1)<=1?'disabled style="background:var(--wa-40);border:1px solid var(--wa-80);color:var(--wa-280);border-radius:12px;padding:11px 8px;font-size:12px;font-weight:800;cursor:default"':'style="background:var(--wa-60);border:1px solid var(--wa-120);color:var(--hint);border-radius:12px;padding:11px 8px;font-size:12px;font-weight:800;cursor:pointer"'}>- неделя</button>
+        <button type="button" onclick="submitShifts()" ${selectedCount===0?'disabled style="grid-column:1/-1;background:rgba(74,222,128,.16);color:var(--wa-450);border:none;border-radius:12px;padding:12px;font-size:13px;font-weight:800;cursor:default"':'style="grid-column:1/-1;background:var(--green);color:#0b1a14;border:none;border-radius:12px;padding:12px;font-size:13px;font-weight:900;cursor:pointer;touch-action:manipulation"'}>Отправить на утверждение</button>
       </div>`
     : "";
   const approvedBtns=hasApproved && !pending && !pickerOpen
@@ -1384,7 +1388,7 @@ function buildShiftWeekCalHTML(){
         <button type="button" onclick="startShiftPickNextWeek()" style="background:rgba(37,99,235,.15);border:1px solid rgba(37,99,235,.28);color:var(--blue);border-radius:12px;padding:12px;font-size:13px;font-weight:800;cursor:pointer">Добавить смены</button>
       </div>`
     : "";
-  const pendingHint=pending?`<div style="background:rgba(245,158,11,.08);border:1px solid rgba(245,158,11,.22);color:#ffd28a;border-radius:12px;padding:9px 10px;font-size:12px;font-weight:800;margin-top:8px">Ожидает подтверждения админа</div>`:"";
+  const pendingHint=pending?`<div style="background:rgba(245,158,11,.08);border:1px solid rgba(245,158,11,.22);color:var(--c-ffd28a,#ffd28a);border-radius:12px;padding:9px 10px;font-size:12px;font-weight:800;margin-top:8px">Ожидает подтверждения админа</div>`:"";
 
   return `<div style="background:var(--sec);border-radius:16px;padding:10px;margin-bottom:10px;max-width:100%;overflow:hidden;box-sizing:border-box">
     ${approvedHtml}
@@ -1528,10 +1532,10 @@ function _buildOpPopoverRows(){
     const checked=S.otherShiftsVisible.has(op.tg);
     return `<div onclick="toggleOtherShiftOp(${op.tg})"
       style="display:flex;align-items:center;gap:10px;padding:8px 6px;border-radius:8px;cursor:pointer;transition:background .1s"
-      ontouchstart="this.style.background='rgba(255,255,255,.06)'" ontouchend="this.style.background='transparent'">
+      ontouchstart="this.style.background=(window.OfUiDesign?OfUiDesign.ink(.06):'rgba(255,255,255,.06)')" ontouchend="this.style.background='transparent'">
       <span style="width:10px;height:10px;border-radius:3px;background:${op.color};display:inline-block;flex-shrink:0"></span>
       <div style="flex:1;font-size:13px;font-weight:600">${op.name}</div>
-      <div style="width:18px;height:18px;border-radius:5px;border:1.5px solid ${checked?op.color:"rgba(255,255,255,.2)"};background:${checked?op.color+"33":"transparent"};display:flex;align-items:center;justify-content:center;flex-shrink:0">
+      <div style="width:18px;height:18px;border-radius:5px;border:1.5px solid ${checked?op.color:(window.OfUiDesign?OfUiDesign.ink(.2):"rgba(255,255,255,.2)")};background:${checked?op.color+"33":"transparent"};display:flex;align-items:center;justify-content:center;flex-shrink:0">
         ${checked?`<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="${op.color}" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>`:""}
       </div>
     </div>`;
@@ -1546,15 +1550,15 @@ function showOtherShiftsSelector(btn){
   const rect=btn.getBoundingClientRect();
   const pop=document.createElement("div");
   pop.id="shift-op-popover";
-  pop.style.cssText=`position:fixed;z-index:9999;background:#1a2035;border:1.5px solid rgba(255,255,255,.12);border-radius:14px;padding:10px 10px 8px;width:210px;box-shadow:0 8px 32px rgba(0,0,0,.6);`;
+  pop.style.cssText=`position:fixed;z-index:9999;background:#1a2035;border:1.5px solid var(--wa-120);border-radius:14px;padding:10px 10px 8px;width:210px;box-shadow:0 8px 32px rgba(0,0,0,.6);`;
   pop.style.top=(rect.bottom+6)+"px";
   pop.style.right=(window.innerWidth-rect.right)+"px";
   pop.innerHTML=`
     <div style="font-size:11px;color:var(--hint);font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px;padding:0 4px">Смены коллег</div>
     <div id="shift-op-rows">${_buildOpPopoverRows()}</div>
-    <div style="display:flex;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.07)">
+    <div style="display:flex;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid var(--wa-70)">
       <button onclick="applyOtherShifts(true)" style="flex:1;background:rgba(37,99,235,.25);border:1px solid rgba(37,99,235,.4);color:var(--blue);border-radius:8px;padding:7px 4px;font-size:12px;font-weight:700;cursor:pointer">Показать</button>
-      <button onclick="applyOtherShifts(false)" style="flex:1;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);color:var(--hint);border-radius:8px;padding:7px 4px;font-size:12px;font-weight:600;cursor:pointer">Скрыть все</button>
+      <button onclick="applyOtherShifts(false)" style="flex:1;background:var(--wa-50);border:1px solid var(--wa-100);color:var(--hint);border-radius:8px;padding:7px 4px;font-size:12px;font-weight:600;cursor:pointer">Скрыть все</button>
     </div>`;
   document.body.appendChild(pop);
 
@@ -1599,9 +1603,15 @@ function _drawOpStatsChart(op){
   const labels=stat.dayRows.map(r=>r.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit"}));
   const data=stat.dayRows.map(r=>Math.round(Number(r.value||0)));
   const earned=Number(stat.total || data.reduce((a,b)=>a+b,0) || 0);
+  const targetInfo=typeof getTeamOperatorTarget === "function" ? getTeamOperatorTarget(op) : null;
+  const { goalInfo } = typeof getOperatorTeamContext === "function" ? getOperatorTeamContext(op) : {};
+  const opGoal=Number(targetInfo?.targetAmount||op.goal||0);
   const draw = () => {
     if(typeof drawGoalPeriodBarChart === "function"){
-      drawGoalPeriodBarChart("op-stats-chart", { labels, totals: data }, earned);
+      drawGoalPeriodBarChart("op-stats-chart", { labels, totals: data }, earned, {
+        goalAmount: opGoal,
+        daysTotal: goalInfo?.daysTotal,
+      });
       return;
     }
     const cc=document.getElementById("op-stats-chart");
@@ -1609,10 +1619,10 @@ function _drawOpStatsChart(op){
     const avg=Math.round(earned/Math.max(labels.length,1));
     _opProfStatsChart=new Chart(cc,{type:"bar",data:{labels,datasets:[
       {label:"Факт",data,backgroundColor:"rgba(96,165,250,.45)",borderColor:"#60a5fa",borderWidth:1,borderRadius:3},
-      {label:"Среднее",data:labels.map(()=>avg),type:"line",borderColor:"rgba(255,255,255,.25)",borderDash:[4,3],borderWidth:1.5,fill:false,pointRadius:0},
+      {label:"Среднее",data:labels.map(()=>avg),type:"line",borderColor:(window.OfUiDesign?OfUiDesign.ink(.25):"rgba(255,255,255,.25)"),borderDash:[4,3],borderWidth:1.5,fill:false,pointRadius:0},
     ]},options:{responsive:true,maintainAspectRatio:false,animation:{duration:300},plugins:{legend:{display:false}},scales:{
-      x:{grid:{display:false},ticks:{color:"rgba(255,255,255,.25)",font:{size:9},maxTicksLimit:10}},
-      y:{grid:{color:"rgba(255,255,255,.04)"},ticks:{color:"rgba(255,255,255,.25)",font:{size:9},callback:v=>"$"+v}}
+      x:{grid:{display:false},ticks:{color:(window.OfUiDesign?OfUiDesign.ink(.25):"rgba(255,255,255,.25)"),font:{size:9},maxTicksLimit:10}},
+      y:{grid:{color:(window.OfUiDesign?OfUiDesign.ink(.04):"rgba(255,255,255,.04)")},ticks:{color:(window.OfUiDesign?OfUiDesign.ink(.25):"rgba(255,255,255,.25)"),font:{size:9},callback:v=>"$"+v}}
     }}});
   };
   if(window.MiniAppChartLoader){

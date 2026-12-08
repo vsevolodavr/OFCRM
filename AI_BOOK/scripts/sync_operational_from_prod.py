@@ -22,8 +22,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 load_dotenv(ROOT / ".env")
 
-DEFAULT_PROD = "postgresql://ofbot:REMOVED_DB_PASSWORD@localhost:5432/ofbot_db"
-DEFAULT_CLONE = os.environ.get("DATABASE_URL", "postgresql://ofbot:REMOVED_DB_PASSWORD@localhost:5432/ofbot_clone_db")
+DEFAULT_PROD = "postgresql://ofbot@localhost:5432/ofbot_db"
+DEFAULT_CLONE = os.environ.get("DATABASE_URL", "postgresql://ofbot@localhost:5432/ofbot_clone_db")
 
 # Confirmed payouts for period 1-15 May 2026 (USD), keyed by substring in display_name.
 PAID_1_15_MAY_2026: dict[str, float] = {
@@ -115,8 +115,8 @@ def _dump_restore_prod_tables(prod_url: str, clone_url: str, dump_path: Path, dr
     if dry_run:
         print(f"[dry-run] pg_dump tables: {tables}")
         return
-    _run(dump_args, env={**os.environ, "PGPASSWORD": os.environ.get("PGPASSWORD", "REMOVED_DB_PASSWORD")})
-    env = {**os.environ, "PGPASSWORD": os.environ.get("PGPASSWORD", "REMOVED_DB_PASSWORD")}
+    _run(dump_args, env={**os.environ, "PGPASSWORD": os.environ.get("PGPASSWORD", "")})
+    env = {**os.environ, "PGPASSWORD": os.environ.get("PGPASSWORD", "")}
     subprocess.run(
         ["psql", clone_url, "-c", "SET session_replication_role = replica;"],
         check=True,

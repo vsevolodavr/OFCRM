@@ -50,3 +50,10 @@ body.app-bg-managed .page {
 body.app-bg-stars-warp #page-dashboard .phone-wrap {
   background: none;
 }
+
+
+/* hide leftover stars after classic background */
+#star-container .star {
+  display: none !important;
+  animation: none !important;
+}

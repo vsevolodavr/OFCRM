@@ -66,6 +66,8 @@
       }
       try { tg.ready(); } catch (_e) {}
       try { tg.expand(); } catch (_e) {}
+      try { if (tg.setBackgroundColor) tg.setBackgroundColor("#09111f"); } catch (_e) {}
+      try { if (tg.setHeaderColor) tg.setHeaderColor("#09111f"); } catch (_e) {}
       bindViewport();
     },
     bindViewport: bindViewport,

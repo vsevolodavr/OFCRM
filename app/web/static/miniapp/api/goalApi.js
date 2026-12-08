@@ -38,8 +38,10 @@
     });
   }
 
-  function getAgencyGoal() {
-    return global.MiniAppApi.request(`/api/miniapp/agency-goal?_ts=${Date.now()}`, { cache: "no-store" });
+  function getAgencyGoal(period) {
+    const query = new URLSearchParams({ _ts: String(Date.now()) });
+    if (period) query.set("period", period);
+    return global.MiniAppApi.request(`/api/miniapp/agency-goal?${query.toString()}`, { cache: "no-store" });
   }
 
   function saveAgencyGoal(payload) {

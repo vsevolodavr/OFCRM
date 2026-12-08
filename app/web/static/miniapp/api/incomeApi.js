@@ -21,9 +21,11 @@
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload || {}),
+      miniappPriority: "critical",
     };
     if (options.signal) init.signal = options.signal;
     const timeoutMs = Number(options.timeoutMs || 0);
+    if (timeoutMs > 0) init.miniappTimeoutMs = timeoutMs;
     if (timeoutMs > 0 && typeof AbortController !== "undefined" && !init.signal) {
       const controller = new AbortController();
       init.signal = controller.signal;
@@ -52,6 +54,8 @@
     return global.MiniAppApi.request("/api/miniapp/income/screens/upload", {
       method: "POST",
       body: formData,
+      miniappPriority: "critical",
+      miniappTimeoutMs: 60000,
     });
   }
 

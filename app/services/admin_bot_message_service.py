@@ -34,7 +34,7 @@ _PAYMENT_TYPE_LABELS = {
     "paypal": "PayPal",
 }
 
-_DISPLAY_TZ = ZoneInfo("Europe/Moscow")
+_DISPLAY_TZ = ZoneInfo("Europe/Kyiv")
 
 
 def _fmt_occurred_at(value: str) -> str:

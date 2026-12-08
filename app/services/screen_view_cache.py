@@ -70,4 +70,4 @@ def invalidate_for_write_path(path: str) -> None:
     elif "/expenses" in p:
         invalidate_routes(["analytics", "salary", "dashboard"])
     elif "/operators" in p or "/models" in p:
-        invalidate_routes(["stats", "project", "salary", "income"])
+        invalidate_routes(["stats", "project", "salary", "income", "dashboard", "analytics"])

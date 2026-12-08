@@ -3,9 +3,10 @@
 from app.db.pg import pg_exec, pg_fetch
 
 
-def get_models_sorted():
+def get_models_sorted(include_inactive: bool = False):
+    active_where = "" if include_inactive else "WHERE m.is_active = true"
     return pg_fetch(
-        """SELECT m.*,
+        f"""SELECT m.*,
                   COALESCE(inc.total_earned, 0) AS total_earned,
                   COALESCE(inc.standard_earned, 0) AS standard_earned,
                   COALESCE(inc.alt_earned, 0) AS alt_earned,
@@ -20,7 +21,8 @@ def get_models_sorted():
              FROM income_entries ie
              GROUP BY ie.model_id
            ) inc ON inc.model_id = m.id
-           ORDER BY m.is_active DESC, m.name ASC"""
+           {active_where}
+           ORDER BY m.name ASC"""
     )
 
 

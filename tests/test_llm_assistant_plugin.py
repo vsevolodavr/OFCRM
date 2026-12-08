@@ -109,7 +109,9 @@ class CompressTests(unittest.TestCase):
         encoded = snapshot_to_json(compact)
         self.assertNotIn("photo_url", encoded)
         self.assertNotIn("telegram_id", encoded)
-        self.assertLessEqual(len(encoded.encode("utf-8")), 12 * 1024)
+        from app.plugins.llm_assistant.compress import MAX_JSON_BYTES
+
+        self.assertLessEqual(len(encoded.encode("utf-8")), MAX_JSON_BYTES)
 
 
 class SnapshotScopeTests(unittest.TestCase):
@@ -119,11 +121,14 @@ class SnapshotScopeTests(unittest.TestCase):
         self.assertFalse(question_needs_snapshot("а гоголь ?"))
         self.assertTrue(question_needs_snapshot("какой доход у команды"))
 
+    @patch("app.plugins.llm_assistant.context._admin_payroll_pair", return_value=(None, None))
     @patch("app.plugins.llm_assistant.context.get_admin_permissions", return_value={})
     @patch("app.plugins.llm_assistant.context.income_screen_payload")
     @patch("app.plugins.llm_assistant.context.stats_screen_payload")
     @patch("app.plugins.llm_assistant.context.teams_overview_payload")
-    def test_teamlead_snapshot_uses_visible_teams(self, teams_overview, stats_payload, income_payload, _perms):
+    def test_teamlead_snapshot_uses_visible_teams(
+        self, teams_overview, stats_payload, income_payload, _perms, _payroll
+    ):
         teams_overview.return_value = (
             {"ok": True, "teams": [{"id": "team-a", "name": "A"}]},
             200,
@@ -135,6 +140,26 @@ class SnapshotScopeTests(unittest.TestCase):
         self.assertEqual(snap["visible_team_ids"], ["team-a"])
         self.assertNotIn("agency_goal", snap)
         teams_overview.assert_called_once()
+
+
+class MemoryTests(unittest.TestCase):
+    def test_history_roundtrip_and_trim(self):
+        from app.plugins.llm_assistant.memory import append_turn, clear_session, get_history
+
+        user_data = {}
+        append_turn(user_data, user="привет", assistant="здравствуйте")
+        append_turn(user_data, user="как дела?", assistant="нормально")
+        history = get_history(user_data)
+        self.assertEqual(len(history), 4)
+        clear_session(user_data)
+        self.assertEqual(get_history(user_data), [])
+
+    def test_followup_detection(self):
+        from app.plugins.llm_assistant.memory import looks_like_followup
+
+        hist = [{"role": "user", "content": "доход команды"}, {"role": "assistant", "content": "1000"}]
+        self.assertTrue(looks_like_followup("а по AIZA?", hist))
+        self.assertFalse(looks_like_followup("расскажи про Пушкина", []))
 
 
 class OpenAIClientTests(unittest.IsolatedAsyncioTestCase):
@@ -233,14 +258,12 @@ class HandlerTests(unittest.IsolatedAsyncioTestCase):
     @patch("app.plugins.llm_assistant.handler.LLM_RICH_ENABLED", True)
     @patch("app.plugins.llm_assistant.handler.RichResponseDeliverer")
     @patch("app.plugins.llm_assistant.handler.complete_chat", new_callable=AsyncMock)
-    @patch("app.plugins.llm_assistant.handler.snapshot_to_json", return_value="{}")
     @patch("app.plugins.llm_assistant.handler.build_snapshot", return_value={})
     @patch("app.plugins.llm_assistant.handler.resolve_ai_scope")
     async def test_handler_returns_model_text(
         self,
         resolve_scope,
         _build_snapshot,
-        _snapshot_json,
         complete_chat,
         deliverer_cls,
     ):
@@ -268,6 +291,7 @@ class HandlerTests(unittest.IsolatedAsyncioTestCase):
         await handle_ai_message(update, ctx)
         deliverer.send_once.assert_awaited_once()
         update.effective_message.reply_text.assert_not_awaited()
+        self.assertEqual(len(ctx.user_data.get("llm_assistant_history") or []), 2)
 
     @patch("app.plugins.llm_assistant.handler.LLM_RICH_ENABLED", False)
     @patch("app.plugins.llm_assistant.handler.complete_chat", new_callable=AsyncMock)

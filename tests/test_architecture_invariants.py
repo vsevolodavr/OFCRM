@@ -61,6 +61,21 @@ class ArchitectureInvariantTests(unittest.TestCase):
         ]:
             self.assertIn(needle, text)
 
+    def test_bootstrap_supports_critical_mode_without_notifications(self):
+        route = (ROOT / "app" / "web" / "routes" / "bootstrap_routes.py").read_text(encoding="utf-8")
+        service = (ROOT / "app" / "services" / "bootstrap_service.py").read_text(encoding="utf-8")
+        api = (ROOT / "app" / "web" / "static" / "miniapp" / "api" / "bootstrapApi.js").read_text(encoding="utf-8")
+        self.assertIn("include_notifications=not critical", route)
+        self.assertIn("include_notifications", service)
+        self.assertIn("critical=1", api)
+
+    def test_frontend_request_policy_is_centralized(self):
+        client = (ROOT / "app" / "web" / "static" / "miniapp" / "api" / "client.js").read_text(encoding="utf-8")
+        init = (ROOT / "app" / "web" / "static" / "miniapp" / "bootstrap" / "init.js").read_text(encoding="utf-8")
+        self.assertIn("MAX_BACKGROUND_REQUESTS", client)
+        self.assertIn("AbortController", client)
+        self.assertIn('priority: "critical"', init)
+
     def test_snapshot_cache_supports_prefix_invalidation(self):
         text = (ROOT / "app" / "web" / "snapshot_cache.py").read_text(encoding="utf-8")
         for needle in [
@@ -126,7 +141,7 @@ class ArchitectureInvariantTests(unittest.TestCase):
         screen_routes = (ROOT / "app" / "web" / "routes" / "screen_routes.py").read_text(encoding="utf-8")
         for needle in ["_payroll_payload_ready", "payroll_ready", "_admin_payroll_pair_for_screen"]:
             self.assertIn(needle, screen_routes)
-        self.assertNotIn("warm_payroll_cache_background", screen_routes)
+        self.assertIn("_refresh_admin_payroll_pair_parallel", screen_routes)
         self.assertNotIn('"revenue_amount"', screen_routes)
         actions = (ROOT / "app" / "web" / "static" / "miniapp" / "actions" / "dataActions.js").read_text(encoding="utf-8")
         self.assertIn("function salaryScreenReady", actions)
@@ -228,6 +243,29 @@ class ArchitectureInvariantTests(unittest.TestCase):
                 if needle in text:
                     offenders.append(f"{rel}: {needle}")
         self.assertEqual(offenders, [], f"Legacy summary loaders remain: {offenders}")
+
+    def test_achievements_ribbon_disabled_globally(self):
+        config = (ROOT / "app" / "web" / "static" / "miniapp" / "insights" / "insightConfig.js").read_text(encoding="utf-8")
+        visibility = (ROOT / "app" / "web" / "static" / "miniapp" / "insights" / "insightVisibility.js").read_text(encoding="utf-8")
+        self.assertIn("ACHIEVEMENTS_RIBBON_ENABLED: false", config)
+        self.assertIn('sectionId !== "achievements"', visibility)
+        self.assertIn("applyInsightSectionPolicy", visibility)
+
+    def test_main_pages_reserve_space_above_bottom_nav(self):
+        app_css = (ROOT / "app" / "web" / "static" / "miniapp" / "styles" / "app.css").read_text(encoding="utf-8")
+        design_css = (ROOT / "app" / "web" / "static" / "miniapp" / "styles" / "design-system.css").read_text(encoding="utf-8")
+        for needle in [
+            "--bnav-clearance:",
+            "--bnav-scroll-pad:",
+            "padding:14px 14px var(--bnav-scroll-pad)",
+            "padding:var(--app-page-pad) var(--app-page-pad) var(--bnav-scroll-pad)",
+        ]:
+            self.assertIn(needle, app_css)
+        for needle in [
+            "padding:12px 12px var(--bnav-scroll-pad)",
+            "padding-bottom:var(--bnav-scroll-pad)",
+        ]:
+            self.assertIn(needle, design_css)
 
 
 if __name__ == "__main__":

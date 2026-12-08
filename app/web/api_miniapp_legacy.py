@@ -32,10 +32,13 @@ from app.services.operator_service import (
 from app.services.model_service import create_model_payload, delete_model_payload, get_models_payload, update_model_payload
 from app.services.requisite_service import (
     delete_payment_requisite_payload,
+    entry_subtype_matches_crypto_requisite,
     get_payment_requisites_payload,
+    normalize_requisite_network as _normalize_requisite_network,
     update_payment_requisite_payload,
     create_payment_requisite_payload,
 )
+from app.repositories.requisites_repo import get_requisite_group_by_id
 from app.services.payroll_service import (
     create_model_payout_payload,
     create_operator_payout_payload,
@@ -47,7 +50,7 @@ from app.services.payroll_service import (
     update_model_payroll_payload,
     validate_late_income_occurred_at,
 )
-from app.repositories.operators_repo import list_active_operators
+from app.repositories.operators_repo import list_operators_for_payroll
 from app.services.shift_service import (
     close_shift_session_payload,
     get_shift_session_payload,
@@ -85,9 +88,9 @@ from app.services.goal_service import (
 api_miniapp = Blueprint("api_miniapp", __name__, url_prefix="/api/miniapp")
 
 BOT_TOKEN    = os.getenv("BOT_TOKEN", "")
-MINI_APP_URL = os.getenv("MINI_APP_URL", "https://45-130-127-118.sslip.io:8443/miniapp")
+MINI_APP_URL = os.getenv("MINI_APP_URL", "https://onlycashsyndicate.duckdns.org/miniapp")
 SUPER_ADMINS = [int(x) for x in os.getenv("SUPER_ADMIN_IDS", "").split(",") if x.strip()]
-PAYROLL_TIMEZONE = os.getenv("PAYROLL_TIMEZONE", "Europe/Moscow")
+PAYROLL_TIMEZONE = os.getenv("PAYROLL_TIMEZONE", "Europe/Kyiv")
 AGENCY_GOAL_EDITOR_IDS = {8325953717, 5521486242}
 
 _storage_root = Path(os.getenv("MINIAPP_STORAGE_DIR", Path.cwd() / "storage" / "miniapp"))
@@ -103,9 +106,6 @@ _allowed_screen_mime = {
     "image/heif": ".heif",
 }
 _max_screen_size = 25 * 1024 * 1024
-_ocr_paddle_python = os.getenv("PADDLE_OCR_PYTHON", "/opt/of_bot_main/ocr_venv/bin/python").strip()
-_ocr_paddle_runner = os.getenv("PADDLE_OCR_RUNNER", "/opt/of_bot_main/scripts/ocr_paddle_runner.py").strip()
-_ocr_paddle_url = os.getenv("PADDLE_OCR_URL", "http://127.0.0.1:5017/ocr").strip()
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────
@@ -638,86 +638,14 @@ def _format_amount(value) -> str:
         return "0.00"
 
 
-def _ocr_url_is_remote(url: str) -> bool:
-    host = (urlsplit(url).hostname or "").strip().lower()
-    return bool(host) and host not in {"127.0.0.1", "localhost", "::1"}
-
-
-def _run_shift_ocr_paddle(screen_file) -> dict:
-    import subprocess, sys as _sys
-    if _ocr_paddle_url:
-        try:
-            screen_path = Path(screen_file)
-            if not screen_path.exists():
-                return {"provider": "paddle", "ok": False, "error": "screen_file_not_found", "amounts": [], "raw_text": ""}
-            image_b64 = base64.b64encode(screen_path.read_bytes()).decode("ascii")
-            payload = {"image_b64": image_b64}
-            if not _ocr_url_is_remote(_ocr_paddle_url):
-                payload["path"] = str(screen_path)
-            body = json.dumps(payload).encode("utf-8")
-            req = Request(
-                _ocr_paddle_url,
-                data=body,
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            with urlopen(req, timeout=90) as resp:
-                payload = json.loads(resp.read().decode("utf-8", errors="replace") or "{}")
-            amounts = [_cents_to_amount(_amount_to_cents(x)) for x in (payload.get("amounts") or []) if float(x or 0) > 0]
-            return {
-                "provider": "paddle",
-                "ok": bool(payload.get("ok")),
-                "error": str(payload.get("error") or ""),
-                "amounts": amounts,
-                "raw_text": str(payload.get("raw_text") or ""),
-            }
-        except Exception as exc:
-            print(f"[OCR] paddle service failed: {exc}", file=_sys.stderr, flush=True)
-
-    runner = Path(_ocr_paddle_runner)
-    python_bin = _ocr_paddle_python
-    if not runner.exists():
-        return {"provider": "paddle", "ok": False, "error": "paddle_runner_not_found", "amounts": [], "raw_text": ""}
-    try:
-        proc = subprocess.run(
-            [python_bin, str(runner), str(screen_file)],
-            capture_output=True,
-            timeout=180,
-            check=False,
-        )
-    except FileNotFoundError:
-        return {"provider": "paddle", "ok": False, "error": "paddle_python_not_found", "amounts": [], "raw_text": ""}
-    except subprocess.TimeoutExpired:
-        return {"provider": "paddle", "ok": False, "error": "paddle_timeout", "amounts": [], "raw_text": ""}
-    except Exception as exc:
-        return {"provider": "paddle", "ok": False, "error": f"paddle_error:{exc}", "amounts": [], "raw_text": ""}
-
-    stdout = (proc.stdout or b"").decode("utf-8", errors="replace").strip()
-    stderr = (proc.stderr or b"").decode("utf-8", errors="replace").strip()
-    if proc.returncode != 0:
-        print(f"[OCR] paddle rc={proc.returncode}: {stderr[:500]}", file=_sys.stderr, flush=True)
-        return {"provider": "paddle", "ok": False, "error": f"paddle_rc:{proc.returncode}", "amounts": [], "raw_text": stdout}
-    try:
-        payload = json.loads(stdout.splitlines()[-1] if stdout else "{}")
-    except Exception as exc:
-        print(f"[OCR] paddle bad json: {stdout[:500]} / {stderr[:300]}", file=_sys.stderr, flush=True)
-        return {"provider": "paddle", "ok": False, "error": f"paddle_bad_json:{exc}", "amounts": [], "raw_text": stdout}
-    amounts = [_cents_to_amount(_amount_to_cents(x)) for x in (payload.get("amounts") or []) if float(x or 0) > 0]
-    return {
-        "provider": "paddle",
-        "ok": bool(payload.get("ok")),
-        "error": str(payload.get("error") or ""),
-        "amounts": amounts,
-        "raw_text": str(payload.get("raw_text") or ""),
-    }
-
-
 def _run_money_ocr(screen_meta: dict) -> dict:
-    """PaddleOCR for OF money screenshots. Raw OCR text is kept out of DB payloads."""
+    """Money screenshot OCR. Raw OCR text is kept out of DB payloads."""
+    from app.services.screenshot_ocr import run_money_ocr
+
     screen_file = _screen_file_from_meta(screen_meta)
     if not screen_file or not screen_file.exists():
-        return {"provider": "paddle", "ok": False, "error": "screen_file_not_found", "amounts": [], "raw_text": ""}
-    return _run_shift_ocr_paddle(screen_file)
+        return {"provider": "none", "ok": False, "error": "screen_file_not_found", "amounts": [], "raw_text": ""}
+    return run_money_ocr(screen_file)
 
 
 def _build_standard_income_ocr_review(amount: float, screen_token: str, screen_meta: dict) -> dict:
@@ -1176,26 +1104,6 @@ def delete_model(model_id):
 
 
 # ══════════════════════════════════════════════════════════════════════════════
-def _normalize_requisite_network(payment_type: str, value: str) -> str:
-    network = (value or "").strip()
-    if payment_type != "crypto":
-        return ""
-    aliases = {
-        "usdt trc20": "USDT TRC 20",
-        "usdt trc-20": "USDT TRC 20",
-        "usdt trc 20": "USDT TRC 20",
-        "usdc ethereum erc20": "USDC Ethereum erc 20",
-        "usdc ethereum erc 20": "USDC Ethereum erc 20",
-        "btc": "Bitcoin",
-        "bitcoin": "Bitcoin",
-        "eth": "Ethereum",
-        "ethereum": "Ethereum",
-        "sol": "Solana",
-        "solana": "Solana",
-    }
-    return aliases.get(network.lower(), network)
-
-
 @api_miniapp.route("/payment-requisites", methods=["GET"])
 @require_auth
 def list_payment_requisites():
@@ -1431,6 +1339,7 @@ def _agency_goal_row():
            )"""
     )
     pg_exec("ALTER TABLE miniapp_agency_goal_settings ADD COLUMN IF NOT EXISTS photo_url text NOT NULL DEFAULT ''")
+    pg_exec("ALTER TABLE miniapp_agency_goal_settings ADD COLUMN IF NOT EXISTS first_half_goal_amount numeric(12,2) NOT NULL DEFAULT 0")
     pg_exec(
         """INSERT INTO miniapp_agency_goal_settings (id, goal_amount, date_from, date_to)
            VALUES (
@@ -1749,7 +1658,7 @@ def list_operator_payroll():
     payload, status = list_operator_payroll_payload(
         ensure_payroll_schema_fn=_ensure_payroll_schema,
         materialize_operator_periods_fn=_materialize_operator_payroll_periods,
-        list_active_operators_fn=list_active_operators,
+        list_active_operators_fn=list_operators_for_payroll,
         to_str_fn=_str,
         payroll_period_for_fn=_payroll_period_for,
         operator_period_calc_fn=_operator_period_calc,
@@ -2228,13 +2137,14 @@ def create_income():
                 return _jsonify({"ok": False, "error": "requisite_not_active"}, 409)
             req_type = req.get("payment_type") or ""
             req_network = req.get("network") or ""
-            subtype_norm = _normalize_requisite_network("crypto", entry_subtype) if req_type == "crypto" else ""
             if req_type == "paypal" and entry_subtype != "PayPal":
                 return _jsonify({"ok": False, "error": "requisite_type_mismatch"}, 400)
             if req_type == "card" and entry_subtype != "Карта":
                 return _jsonify({"ok": False, "error": "requisite_type_mismatch"}, 400)
-            if req_type == "crypto" and req_network != subtype_norm:
-                return _jsonify({"ok": False, "error": "requisite_network_mismatch"}, 400)
+            if req_type == "crypto":
+                group = get_requisite_group_by_id(_str(req.get("group_id"))) if req.get("group_id") else None
+                if not entry_subtype_matches_crypto_requisite(entry_subtype, req_network, group):
+                    return _jsonify({"ok": False, "error": "requisite_network_mismatch"}, 400)
             meta["requisite"] = {
                 "id": _str(req.get("id")),
                 "payment_type": req_type,
@@ -2415,9 +2325,12 @@ def create_income():
 
     if target_status == "approved":
         _maybe_send_goal_milestone_bot(entry)
-        from app.services.payroll_service import reconcile_operator_payroll_after_income
+        from app.services.payroll_service import reconcile_payroll_after_income_change
 
-        reconcile_operator_payroll_after_income(operator_id)
+        reconcile_payroll_after_income_change(
+            operator_ids=[operator_id],
+            model_ids=[_str(model["id"])],
+        )
 
     if target_status == "pending_admin":
         op_data = _operator_telegram_info(operator_id)

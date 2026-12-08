@@ -310,6 +310,62 @@ class TeamServiceTests(unittest.TestCase):
         self.assertIn(("2026-06-01", "2026-06-15"), team_metric_periods)
         self.assertIn(("2026-05-16", "2026-05-31"), team_metric_periods)
 
+    def test_team_goal_history_normalizes_closed_snapshot(self):
+        row = {
+            "id": "goal-1",
+            "team_id": "team-1",
+            "status": "closed",
+            "date_from": "2026-06-01",
+            "date_to": "2026-06-30",
+            "goal_amount": 1000,
+            "updated_at": "2026-07-01T10:00:00+00:00",
+            "payload_json": {
+                "close_reason": "reached",
+                "closed_at": "2026-07-01T10:00:00+00:00",
+                "snapshot": {
+                    "schema_version": 1,
+                    "team_id": "team-1",
+                    "team_name": "Alpha",
+                    "goal_id": "goal-1",
+                    "goal_amount": 1000,
+                    "date_from": "2026-06-01",
+                    "date_to": "2026-06-30",
+                    "team_total": 1200,
+                    "goal_percent": 120,
+                    "operators": [{
+                        "operator_id": "op-1",
+                        "name": "Alice",
+                        "target_amount": 600,
+                        "total_amount": 700,
+                        "standard_amount": 500,
+                        "alt_amount": 200,
+                    }],
+                },
+            },
+        }
+        item = team_service._team_goal_history_item(row)
+        self.assertEqual(item["team_name"], "Alpha")
+        self.assertEqual(item["team_pct"], 120)
+        self.assertEqual(item["operators"][0]["total"], 700)
+        self.assertEqual(item["operators"][0]["status"], "overperformed")
+
+    @patch("app.services.team_service.teams_repo.list_closed_team_goals", return_value=[])
+    @patch("app.services.team_service.teams_repo.get_team_any_status", return_value={"id": "team-1", "name": "Alpha"})
+    def test_team_goal_history_is_scoped_to_visible_teams(self, _team, _goals):
+        scope = SimpleNamespace(is_owner=False, visible_team_ids=("team-2",))
+        payload, status = team_service.team_goal_history_payload("team-1", scope)
+        self.assertEqual(status, 403)
+        self.assertEqual(payload["error"], "forbidden")
+
+    @patch(
+        "app.services.team_service.teams_repo.get_latest_goal",
+        return_value={"status": "closed", "date_to": "2026-08-31"},
+    )
+    def test_next_goal_period_cannot_skip_calendar_half(self, _latest):
+        self.assertTrue(team_service._validate_next_goal_period("team-1", "2026-09-01", "2026-09-15"))
+        self.assertTrue(team_service._validate_next_goal_period("team-1", "2026-09-01", "2026-09-30"))
+        self.assertFalse(team_service._validate_next_goal_period("team-1", "2026-09-16", "2026-09-30"))
+
 
 if __name__ == "__main__":
     unittest.main()

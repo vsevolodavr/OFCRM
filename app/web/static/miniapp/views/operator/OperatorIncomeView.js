@@ -1,9 +1,14 @@
 // ═══════════════════════════════════════════════════════════════
 // INCOME PAGE (operator view)
 // ═══════════════════════════════════════════════════════════════
-function renderIncome(){
+function renderIncome(force){
   const el=document.getElementById("page-income");
   if(!el) return;
+  if(!force && typeof _isIncomeWizardFieldFocused === "function" && _isIncomeWizardFieldFocused()){
+    S.__incomeRenderDeferred = true;
+    return;
+  }
+  S.__incomeRenderDeferred = false;
   try{
     renderIncomeForm(el);
     schedulePersist();
@@ -19,7 +24,7 @@ function renderIncome(){
   const hasKpi = !!((incomeVm?.kpi_subtypes || []).length || (KPI_SUBTYPES || []).length);
   if(!hasKpi && typeof loadKpiSubtypes === "function"){
     loadKpiSubtypes().finally(()=>{
-      if(S.page === "income") renderIncome();
+      if(S.page === "income" && !(typeof _isIncomeWizardFieldFocused === "function" && _isIncomeWizardFieldFocused())) renderIncome();
     });
   }
   if(typeof _ensureIncomeScreenHydration === "function") _ensureIncomeScreenHydration();
@@ -101,20 +106,14 @@ function incomeCrumbNav(level){
     S.incType = null;
     S.incSub = null;
     S.incMeta = {};
-    S.incScreenAttached = false;
-    S.incScreenToken = "";
-    S.incScreenViewUrl = "";
+    _resetIncomeScreenDraft();
   } else if(level === "type"){
     S.incSub = null;
     S.incMeta = {};
-    S.incScreenAttached = false;
-    S.incScreenToken = "";
-    S.incScreenViewUrl = "";
+    _resetIncomeScreenDraft();
   } else if(level === "sub"){
     S.incMeta = {};
-    S.incScreenAttached = false;
-    S.incScreenToken = "";
-    S.incScreenViewUrl = "";
+    _resetIncomeScreenDraft();
   } else if(level === "req"){
     S.incMeta.requisiteId = "";
   }
@@ -144,11 +143,61 @@ function iSetCryptoGroup(groupId, label, matchKind, matchValue, icon){
     requisiteId: "",
     cryptoSub: kind === "crypto_network" ? String(matchValue || "") : "",
   };
+  _resetIncomeScreenDraft();
+  renderIncome();
+}
+function _resetIncomeScreenDraft(){
   S.incScreenAttached = false;
   S.incScreenToken = "";
   S.incScreenViewUrl = "";
-  renderIncome();
+  S.incScreenUploading = false;
 }
+
+function renderIncomeScreenAttachButton(opts={}){
+  const pickLabel = opts.pickLabel || "Прикрепить скрин";
+  const wrapStyle = opts.wrapStyle || "padding:0 14px 10px";
+  if(S.incScreenAttached && S.incScreenToken){
+    const token = String(S.incScreenToken).replace(/'/g, "\\'");
+    const requiredFlag = opts.required ? "true" : "false";
+    return `<div style="${wrapStyle}" id="income-screen-btn-wrap">
+      <button type="button" class="sbtn inc-screen-btn inc-screen-btn--view" style="width:100%" onclick="openIncomeScreenWithOpts('${token}', true, ${requiredFlag})">Посмотреть скрин</button>
+    </div>`;
+  }
+  if(S.incScreenUploading){
+    return `<div style="${wrapStyle}" id="income-screen-btn-wrap">
+      <button type="button" class="sbtn inc-screen-btn inc-screen-btn--loading" disabled aria-busy="true" style="width:100%;display:flex;align-items:center;justify-content:center;min-height:44px;opacity:.45;cursor:not-allowed;pointer-events:none">
+        <span class="spin" style="width:20px;height:20px;border-width:2.5px;margin:0"></span>
+      </button>
+    </div>`;
+  }
+  const required = !!opts.required;
+  return `<div style="${wrapStyle}" id="income-screen-btn-wrap">
+    <button type="button" class="sbtn inc-screen-btn" style="width:100%" onclick="attachIncomeScreen(${required})">${pickLabel}</button>
+  </div>`;
+}
+
+function _syncIncomeWizardActionButtons(){
+  const blocked = !!(S.incSaving || S.incScreenUploading);
+  document.querySelectorAll("#page-income .income-entry-panel .okbtn").forEach((btn)=>{
+    btn.disabled = blocked;
+  });
+}
+
+function _repaintIncomeScreenAttachButton(){
+  const host = document.getElementById("income-screen-btn-wrap");
+  if(!host) return false;
+  let opts = { pickLabel: "Прикрепить скрин" };
+  if(S.incType?.id === "standard") opts = { required: true, pickLabel: "Прикрепить скрин OF" };
+  else if(S.incType?.id === "alt") opts = { wrapStyle: "padding:10px 14px 0" };
+  const next = document.createElement("div");
+  next.innerHTML = renderIncomeScreenAttachButton(opts).trim();
+  const fresh = next.firstElementChild;
+  if(!fresh || !host.parentElement) return false;
+  host.replaceWith(fresh);
+  _syncIncomeWizardActionButtons();
+  return true;
+}
+
 function renderIncomeStepBody(){
   const incomeModels = getIncomeModelsForSelect();
   if(!S.incMod){
@@ -172,17 +221,13 @@ function renderIncomeStepBody(){
     return `<div class="scard"><div class="shead">Сумма</div>
       <input class="ainput" id="amt-input" type="text" inputmode="decimal" data-amount-input="true" placeholder="0.00" value="${S.incMeta.stdAmt||""}" oninput="setIncomeAmountField('stdAmt', this, true)">
       <div id="amt-warn" class="warn-hint" style="display:none">⚠️ Необычно большая сумма — перепроверьте</div>
-      <div style="padding:0 14px 10px;font-size:11px;color:var(--hint)">Введите общую NET-сумму по выбранной модели и прикрепите скрин OF. OCR сложит все суммы со скрина и сравнит с введённым итогом.</div>
       <label style="display:flex;align-items:center;gap:8px;padding:0 14px 8px;font-size:12px;font-weight:700;color:var(--text);cursor:pointer">
         <input type="checkbox" ${S.incSplit?"checked":""} onchange="toggleIncomeSplit(this.checked)" style="width:16px;height:16px">
         Разделить чек с коллегой из команды
       </label>
       ${S.incSplit?`<div style="padding:0 14px 10px"><button class="sbtn" style="width:100%" onclick="showIncomeSplitPartnerSheet()">${S.incSplitWithName?`Партнёр: ${S.incSplitWithName}`:"Выбрать оператора"}</button></div>`:""}
-      <div style="padding:0 14px 10px">
-        <button class="sbtn" style="width:100%" onclick="attachIncomeScreen(true)">${S.incScreenAttached?"Скрин прикреплён":"Прикрепить скрин OF"}</button>
-        ${S.incScreenAttached&&S.incScreenToken?`<button class="sbtn" style="width:100%;margin-top:8px" onclick="openIncomeScreen('${S.incScreenToken}')">Предпросмотр скрина</button>`:""}
-      </div>
-      <button class="okbtn" onclick="iSave()" ${S.incSaving?"disabled":""}>${S.incSaving?"Сверяю OCR...":(S.incSplit?"Отправить разделённый чек":"Сверить и сохранить")}</button></div>`;
+      ${renderIncomeScreenAttachButton({ required: true, pickLabel: "Прикрепить скрин OF" })}
+      <button class="okbtn" onclick="iSave()" ${S.incSaving || S.incScreenUploading?"disabled":""}>${S.incSaving?"Сверяю OCR...":(S.incSplit?"Отправить разделённый чек":"Сверить и сохранить")}</button></div>`;
   }
   if(!S.incSub){
     if(S.incType.id === "kpi"){
@@ -211,11 +256,8 @@ function renderIncomeStepBody(){
       <div class="field" style="padding:0 14px 10px"><label>Ссылка OnlyFans</label><input id="link-input" placeholder="https://onlyfans.com/..." value="${S.incMeta.link||""}" oninput="S.incMeta.link=this.value"></div>
       <div class="field" style="padding:0 14px 4px"><label>Telegram ник</label><input id="tg-input" placeholder="@username" value="${S.incMeta.tg||""}" oninput="S.incMeta.tg=this.value"></div>
       <div style="padding:0 14px 10px;font-size:11px;color:var(--hint)">Поля необязательные, KPI сохраняется сразу</div>
-      <div style="padding:0 14px 10px">
-        <button class="sbtn" style="width:100%" onclick="attachIncomeScreen(false)">${S.incScreenAttached?"Скрин прикреплён":"Прикрепить скрин"}</button>
-        ${S.incScreenAttached&&S.incScreenToken?`<button class="sbtn" style="width:100%;margin-top:8px" onclick="openIncomeScreen('${S.incScreenToken}')">Предпросмотр скрина</button>`:""}
-      </div>
-      <button class="okbtn" onclick="iSave()">Сохранить</button></div>`;
+      ${renderIncomeScreenAttachButton()}
+      <button class="okbtn" onclick="iSave()" ${S.incScreenUploading?"disabled":""}>Сохранить</button></div>`;
   }
   if(S.incType.id === "alt" && S.incSub){
     const mk = String(S.incSub.match_kind||"").trim();
@@ -235,53 +277,92 @@ function renderIncomeStepBody(){
         Разделить чек с коллегой из команды
       </label>
       ${S.incSplit?`<div style="padding:0 14px 10px"><button class="sbtn" style="width:100%" onclick="showIncomeSplitPartnerSheet()">${S.incSplitWithName?`Партнёр: ${S.incSplitWithName}`:"Выбрать оператора"}</button></div>`:""}
-      <div style="padding:10px 14px 0">
-        <button class="sbtn" style="width:100%" onclick="attachIncomeScreen(false)">${S.incScreenAttached?"Скрин прикреплён":"Прикрепить скрин"}</button>
-        ${S.incScreenAttached&&S.incScreenToken?`<button class="sbtn" style="width:100%;margin-top:8px" onclick="openIncomeScreen('${S.incScreenToken}')">Предпросмотр скрина</button>`:""}
-      </div>
-      <button class="okbtn" onclick="iSave()">${S.incSplit?"Отправить разделённый чек":"Отправить админу на подтверждение"}</button>
+      ${renderIncomeScreenAttachButton({ wrapStyle: "padding:10px 14px 0" })}
+      <button class="okbtn" onclick="iSave()" ${S.incScreenUploading?"disabled":""}>${S.incSplit?"Отправить разделённый чек":"Отправить админу на подтверждение"}</button>
     </div>`;
   }
   return `<div style="padding:14px;font-size:12px;color:var(--hint)">Выберите параметры выше</div>`;
 }
 
+const LATE_INCOME_BUSINESS_TZ = "Europe/Kyiv";
+
 function _pad2(v){ return String(v).padStart(2, "0"); }
 function _dateToYmd(dt){ return `${dt.getFullYear()}-${_pad2(dt.getMonth()+1)}-${_pad2(dt.getDate())}`; }
 function _timeToHm(dt){ return `${_pad2(dt.getHours())}:${_pad2(dt.getMinutes())}`; }
-function _lateIncomeBoundsLocal(){
-  const now = new Date();
+function _mskNowParts(){
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: LATE_INCOME_BUSINESS_TZ,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(new Date());
+  const get = (type)=>parts.find((p)=>p.type === type)?.value || "";
   return {
-    now,
-    minDate: "",
-    maxDate: _dateToYmd(now),
-    maxTime: _timeToHm(now),
-    monthLabel: "",
+    maxDate: `${get("year")}-${get("month")}-${get("day")}`,
+    maxTime: `${get("hour")}:${get("minute")}`,
+  };
+}
+function _normalizeLateIncomeBounds(raw){
+  if(!raw) return null;
+  const maxDate = String(raw.max_date || raw.maxDate || "").trim();
+  if(!maxDate) return null;
+  return {
+    minDate: String(raw.min_date || raw.minDate || "").trim(),
+    maxDate,
+    maxTime: String(raw.max_time || raw.maxTime || "").trim(),
+    monthLabel: String(raw.month_label || raw.monthLabel || "").trim(),
+    timezone: String(raw.timezone || LATE_INCOME_BUSINESS_TZ).trim(),
   };
 }
 function _lateIncomeBounds(){
-  const vmBounds = window.MiniAppStore?.getScreenVm?.("income")?.late_income_bounds;
-  if(vmBounds && (vmBounds.max_date || vmBounds.maxDate)){
-    const now = new Date();
-    return {
-      now,
-      minDate: vmBounds.min_date || vmBounds.minDate || "",
-      maxDate: vmBounds.max_date || vmBounds.maxDate || _dateToYmd(now),
-      maxTime: vmBounds.max_time || vmBounds.maxTime || _timeToHm(now),
-      monthLabel: vmBounds.month_label || vmBounds.monthLabel || "",
-    };
-  }
-  const cached = S.lateIncomeBoundsCache;
-  if(cached && cached.maxDate){
-    const now = new Date();
-    return {
-      now,
-      minDate: cached.minDate || "",
-      maxDate: cached.maxDate,
-      maxTime: cached.maxTime || _timeToHm(now),
-      monthLabel: cached.monthLabel || "",
-    };
-  }
-  return _lateIncomeBoundsLocal();
+  const vmBounds = _normalizeLateIncomeBounds(window.MiniAppStore?.getScreenVm?.("income")?.late_income_bounds);
+  if(vmBounds) return vmBounds;
+  const cached = _normalizeLateIncomeBounds(S.lateIncomeBoundsCache);
+  if(cached) return cached;
+  const msk = _mskNowParts();
+  return {
+    minDate: "",
+    maxDate: msk.maxDate,
+    maxTime: msk.maxTime,
+    monthLabel: "",
+    timezone: LATE_INCOME_BUSINESS_TZ,
+  };
+}
+function _defaultLateIncomeDraft(){
+  const bounds = _lateIncomeBounds();
+  return {
+    date: bounds.maxDate,
+    time: bounds.maxTime,
+  };
+}
+function _lateIncomeOccurredAtIso(dateVal, timeVal){
+  const date = String(dateVal || "").trim();
+  const time = String(timeVal || "").trim();
+  if(!date || !time) return "";
+  const hm = time.length === 5 ? `${time}:00` : time;
+  return `${date}T${hm}${_businessUtcOffset(date, hm)}`;
+}
+function _businessUtcOffset(date, hm){
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  const t = /^(\d{2}):(\d{2})/.exec(hm);
+  if(!m || !t) return "+00:00";
+  const wall = Date.UTC(+m[1], +m[2]-1, +m[3], +t[1], +t[2], 0);
+  const fmt = new Intl.DateTimeFormat("en-CA", {
+    timeZone: LATE_INCOME_BUSINESS_TZ, hourCycle: "h23",
+    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+  });
+  const offsetAt = (utcMs)=>{
+    const p = Object.fromEntries(fmt.formatToParts(new Date(utcMs)).map((x)=>[x.type, x.value]));
+    return Math.round((Date.UTC(+p.year, +p.month-1, +p.day, +p.hour, +p.minute, 0) - utcMs) / 60000);
+  };
+  let off = offsetAt(wall);
+  off = offsetAt(wall - off * 60000);
+  const sign = off < 0 ? "-" : "+";
+  const abs = Math.abs(off);
+  return `${sign}${_pad2(Math.floor(abs/60))}:${_pad2(abs%60)}`;
 }
 async function _loadLateIncomeBounds(){
   try{
@@ -290,10 +371,11 @@ async function _loadLateIncomeBounds(){
       const data = await r.json().catch(()=>({}));
       if(r.ok && data.ok){
         S.lateIncomeBoundsCache = {
-          minDate: data.min_date,
-          maxDate: data.max_date,
-          maxTime: data.max_time,
-          monthLabel: data.month_label,
+          minDate: data.min_date || "",
+          maxDate: data.max_date || "",
+          maxTime: data.max_time || "",
+          monthLabel: data.month_label || "",
+          timezone: data.timezone || LATE_INCOME_BUSINESS_TZ,
         };
         return;
       }
@@ -333,10 +415,10 @@ function _validateLateIncomeDraft(dateRaw, timeRaw){
   if(dateVal > bounds.maxDate){
     return { ok:false, error:"Дата долета не может быть в будущем" };
   }
-  if(dateVal === bounds.maxDate && timeVal > bounds.maxTime){
+  if(dateVal === bounds.maxDate && bounds.maxTime && timeVal > bounds.maxTime){
     return { ok:false, error:"Время долета не может быть в будущем" };
   }
-  return { ok:true, lateIncomeOccurredAt:`${dateVal}T${timeVal}` };
+  return { ok:true, lateIncomeOccurredAt:_lateIncomeOccurredAtIso(dateVal, timeVal) };
 }
 
 function _shiftBannerActionBtns(primaryBtnHtml){
@@ -415,9 +497,9 @@ function renderShiftBanner(){
   if(S.shiftClosePending){
     return `<div class="card" style="margin-bottom:10px;display:flex;align-items:center;gap:10px;padding:12px 14px;background:rgba(245,158,11,.08);border:1px solid rgba(245,158,11,.24)">
       <span style="font-size:22px">⏳</span>
-      <div style="flex:1"><div style="font-size:13px;font-weight:700;color:#fbbf24">Закрытие смены на проверке</div>
+      <div style="flex:1"><div style="font-size:13px;font-weight:700;color:var(--c-fbbf24,#fbbf24)">Закрытие смены на проверке</div>
       <div style="font-size:11px;color:var(--hint);margin-top:2px">Новую смену можно открыть после подтверждения админа</div></div>
-      ${_shiftBannerActionBtns(`<button onclick="toast('Ожидается подтверждение админа')" style="background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.28);color:#fbbf24;font-size:12px;font-weight:700;padding:8px 14px;border-radius:10px;cursor:pointer">Ожидание</button>`)}
+      ${_shiftBannerActionBtns(`<button onclick="toast('Ожидается подтверждение админа')" style="background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.28);color:var(--c-fbbf24,#fbbf24);font-size:12px;font-weight:700;padding:8px 14px;border-radius:10px;cursor:pointer">Ожидание</button>`)}
     </div>`;
   }
   if(!shiftStartMs){
@@ -479,13 +561,13 @@ function renderShiftCloseSheet(review=null){
     <div class="journal-list">
       ${busyHtml}
       ${noticeHtml}
-      <div style="background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:14px 12px;text-align:center">
+      <div style="background:var(--wa-30);border:1px solid var(--wa-80);border-radius:12px;padding:14px 12px;text-align:center">
         <div style="font-size:32px;margin-bottom:8px">🔴</div>
         <div style="font-size:14px;font-weight:800">Завершить текущую смену?</div>
         <div style="font-size:12px;color:var(--hint);margin-top:5px">После подтверждения можно будет открыть новую смену.</div>
       </div>
     </div>
-    <div class="journal-footer" style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.06)">
+    <div class="journal-footer" style="margin-top:8px;padding-top:8px;border-top:1px solid var(--wa-60)">
       ${footerBtns}
     </div>
   </div>`);
@@ -611,16 +693,39 @@ function _ensureIncomeScreenHydration(){
   if(!loadIncomeScreen) return null;
   S.__incomeScreenHydratePromise = loadIncomeScreen()
     .then(()=>{
-      if(S.page === "income") renderIncome();
+      if(S.page === "income" && !(typeof _isIncomeWizardFieldFocused === "function" && _isIncomeWizardFieldFocused())) renderIncome();
     })
     .catch(()=>{
-      if(S.page === "income") renderIncome();
+      if(S.page === "income" && !(typeof _isIncomeWizardFieldFocused === "function" && _isIncomeWizardFieldFocused())) renderIncome();
     })
     .finally(()=>{
       S.__incomeScreenHydratePromise = null;
     });
   return S.__incomeScreenHydratePromise;
 }
+
+function _isIncomeWizardFieldFocused(){
+  const active = document.activeElement;
+  if(!active || !active.matches("input, textarea, select")) return false;
+  return !!active.closest("#page-income .income-entry-panel, #page-income .income-wizard-body");
+}
+
+function _flushDeferredIncomeRender(){
+  if(!S.__incomeRenderDeferred || S.page !== "income") return;
+  if(_isIncomeWizardFieldFocused()) return;
+  S.__incomeRenderDeferred = false;
+  renderIncome();
+}
+
+function _installIncomeFormFocusGuard(){
+  if(window.__incomeFormFocusGuardInstalled) return;
+  window.__incomeFormFocusGuardInstalled = true;
+  document.addEventListener("focusout", ()=>{
+    if(!S.__incomeRenderDeferred || S.page !== "income") return;
+    setTimeout(_flushDeferredIncomeRender, 0);
+  }, true);
+}
+_installIncomeFormFocusGuard();
 
 function renderIncomeForm(el){
   if(!el) return;
@@ -673,23 +778,23 @@ function renderIncomeForm(el){
   const lateIncomeNote=(!S.isAdmin && !shiftStartMs && S.lateIncomeMode)
     ? `<div style="background:rgba(74,222,128,.08);border:1px solid rgba(74,222,128,.24);color:var(--green);border-radius:12px;padding:10px 12px;margin-bottom:10px;font-size:12px;font-weight:800;display:flex;align-items:center;justify-content:space-between;gap:8px">
         <span>Долет вне смены</span>
-        <button onclick="resetIncomeFlow()" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:var(--hint);border-radius:8px;padding:5px 8px;font-size:11px;font-weight:800;cursor:pointer">Отмена</button>
+        <button onclick="resetIncomeFlow()" style="background:var(--wa-60);border:1px solid var(--wa-120);color:var(--hint);border-radius:8px;padding:5px 8px;font-size:11px;font-weight:800;cursor:pointer">Отмена</button>
       </div>`
     : "";
   const lateIncomeDatetimeHtml=(!S.isAdmin && S.lateIncomeMode)
     ? `<div class="card" style="padding:12px;margin-bottom:10px;border-color:rgba(245,158,11,.24);background:rgba(245,158,11,.06)">
-        <div style="font-size:11px;font-weight:900;color:#fbbf24;text-transform:uppercase;margin-bottom:8px">Когда деньги реально поступили</div>
-        <div style="font-size:11px;color:var(--hint);margin-bottom:8px">Любая прошлая дата, не из будущего. Если период уже выплачен, система сформирует доплату.</div>
+        <div style="font-size:11px;font-weight:900;color:var(--c-fbbf24,#fbbf24);text-transform:uppercase;margin-bottom:8px">Когда деньги реально поступили</div>
+        <div style="font-size:11px;color:var(--hint);margin-bottom:8px">Укажите, когда деньги реально поступили. Если период уже выплачен, система сформирует доплату.</div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-          <input id="late-income-date" type="date" max="${lateIncomeBounds.maxDate}" value="${S.lateIncomeDate||""}" oninput="S.lateIncomeDate=this.value" style="width:100%;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:var(--text);border-radius:10px;padding:10px;font-size:13px;font-weight:800;outline:none">
-          <input id="late-income-time" type="time"${lateTimeMaxAttr} value="${S.lateIncomeTime||""}" oninput="S.lateIncomeTime=this.value" style="width:100%;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:var(--text);border-radius:10px;padding:10px;font-size:13px;font-weight:800;outline:none">
+          <input id="late-income-date" type="date" max="${lateIncomeBounds.maxDate}" value="${S.lateIncomeDate||""}" oninput="S.lateIncomeDate=this.value" style="width:100%;background:var(--wa-70);border:1px solid var(--wa-120);color:var(--text);border-radius:10px;padding:10px;font-size:13px;font-weight:800;outline:none">
+          <input id="late-income-time" type="time"${lateTimeMaxAttr} value="${S.lateIncomeTime||""}" oninput="S.lateIncomeTime=this.value" style="width:100%;background:var(--wa-70);border:1px solid var(--wa-120);color:var(--text);border-radius:10px;padding:10px;font-size:13px;font-weight:800;outline:none">
         </div>
       </div>`
     : "";
   const histHtml=`<div class="card" style="margin-bottom:10px;padding:10px 12px">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
       <div class="ct" style="margin-bottom:0">Последние записи сегодня</div>
-      <button onclick="toggleIncomeHistory()" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08);color:var(--text);font-size:10px;font-weight:700;padding:6px 9px;border-radius:9px;cursor:pointer">${S.incomeHistoryOpen?"Скрыть":"Открыть"}</button>
+      <button onclick="toggleIncomeHistory()" style="background:var(--wa-60);border:1px solid var(--wa-80);color:var(--text);font-size:10px;font-weight:700;padding:6px 9px;border-radius:9px;cursor:pointer">${S.incomeHistoryOpen?"Скрыть":"Открыть"}</button>
     </div>
     ${S.incomeHistoryOpen?latest.map((h,i)=>{
       // Кнопка «Повтор» отключена для оператора (Последние записи сегодня)
@@ -714,7 +819,7 @@ function renderIncomeForm(el){
       const note = _parseIncomeNote(h.note || h.meta?.note || "");
       const amountText = typeId==="kpi" ? "KPI" : (h.amt>0 ? fmtPay(h.amt) : "—");
       const amountColor = typeId==="kpi" ? "#c4b5fd" : "var(--green)";
-      return `<div style="background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:9px 10px;margin-top:8px">
+      return `<div style="background:var(--wa-30);border:1px solid var(--wa-80);border-radius:12px;padding:9px 10px;margin-top:8px">
         <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px">
           <div style="min-width:0;flex:1">
             <div style="font-size:12px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${h.model || "—"} · ${h.subtype || h.type || "—"}</div>
@@ -755,16 +860,17 @@ async function startLateIncome(){
   S.incomeFormOpen = true;
   S.lateIncomeMode=true;
   S.incMod=null; S.incType=null; S.incSub=null; S.incMeta={};
-  S.incScreenAttached=false; S.incScreenToken=""; S.incScreenViewUrl=""; S.incSaving=false;
+  _resetIncomeScreenDraft();
+  S.incSaving=false;
   S.incSplit=false; S.incSplitWith=""; S.incSplitWithName="";
   renderIncome();
   Promise.resolve(typeof loadIncomeScreenFast === "function"
     ? loadIncomeScreenFast({ force: false, keepStale: true })
     : null).catch(()=>null);
   await _loadLateIncomeBounds();
-  const now = _lateIncomeBounds().now;
-  S.lateIncomeDate = _dateToYmd(now);
-  S.lateIncomeTime = _timeToHm(now);
+  const draft = _defaultLateIncomeDraft();
+  S.lateIncomeDate = draft.date;
+  S.lateIncomeTime = draft.time;
   renderIncome();
 }
 
@@ -778,7 +884,7 @@ function quickRepeat(i){
   S.incType={id:h.typeId||"standard",label:h.type||incomeEntryTypeLabel(h.typeId||"standard")};
   S.incSub=h.subtypeId?{id:h.subtypeId,label:h.subtype||"",icon:h.subtypeIcon||"•"}:null;
   S.incMeta={};
-  S.incScreenAttached=false;
+  _resetIncomeScreenDraft();
   renderIncome();
   setTimeout(()=>{
     const a=document.getElementById("amt-input");
@@ -790,7 +896,7 @@ function showCancelIncomeSheet(i){
   const h=_incomeTodayRows().slice(0,10)[i];
   if(!h) return;
   showSheet(`<h3>Отменить запись?</h3>
-    <div style="background:rgba(255,255,255,.04);border-radius:12px;padding:12px;margin-bottom:12px">
+    <div style="background:var(--wa-40);border-radius:12px;padding:12px;margin-bottom:12px">
       <div style="font-size:13px;font-weight:700">${h.model} · ${h.subtype?h.subtype+" · ":""}${h.type}</div>
       <div style="font-size:12px;color:var(--hint);margin-top:4px">${h.time} · ${h.amt>0?fmtPay(h.amt):"—"}</div>
     </div>
@@ -814,8 +920,11 @@ async function confirmCancelIncome(i){
     const d = await r.json();
     if(!r.ok || !d.ok){ toast("Ошибка: "+(d.error||"не удалось отменить")); return; }
     if(S.isAdmin){
-      await (typeof loadIncomeHistoryDomain === "function" ? loadIncomeHistoryDomain(true) : loadIncomeHistory());
-      await (typeof loadNotificationsDomain === "function" ? loadNotificationsDomain(true) : loadAdminNotifications());
+      await Promise.all([
+        typeof loadScreenData === "function" ? loadScreenData("income", { force: true, keepStale: true }) : null,
+        typeof loadIncomeHistoryDomain === "function" ? loadIncomeHistoryDomain(true) : loadIncomeHistory(),
+        typeof loadNotificationsDomain === "function" ? loadNotificationsDomain(true) : loadAdminNotifications(),
+      ].map(p=>Promise.resolve(p).catch(()=>null)));
     }else{
       await (typeof refreshOperatorIncomeScreen === "function" ? refreshOperatorIncomeScreen() : null);
     }
@@ -837,11 +946,11 @@ function showStandardOcrReview(review){
     <div style="background:rgba(248,113,113,.08);border:1px solid rgba(248,113,113,.25);border-radius:12px;padding:12px;margin-bottom:10px">
       <div style="font-size:13px;font-weight:900;color:var(--red);margin-bottom:8px">Суммы не совпали</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
-        <div style="background:rgba(255,255,255,.04);border-radius:10px;padding:10px">
+        <div style="background:var(--wa-40);border-radius:10px;padding:10px">
           <div style="font-size:10px;color:var(--hint);text-transform:uppercase;font-weight:800;margin-bottom:4px">Введено</div>
           <div style="font-size:20px;font-weight:900;color:var(--red)">${fmtPay(parseFloat(review?.entered_total||0))}</div>
         </div>
-        <div style="background:rgba(255,255,255,.04);border-radius:10px;padding:10px">
+        <div style="background:var(--wa-40);border-radius:10px;padding:10px">
           <div style="font-size:10px;color:var(--hint);text-transform:uppercase;font-weight:800;margin-bottom:4px">OCR найдено</div>
           <div style="font-size:20px;font-weight:900;color:var(--green)">${fmtPay(parseFloat(review?.detected_total||0))}</div>
         </div>
@@ -850,7 +959,7 @@ function showStandardOcrReview(review){
       ${amountChips}
     </div>
     <button class="sheetbtn" onclick="closeSheet()">Исправить сумму или скрин</button>
-    <button class="sheetbtn cancel" style="background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.28);color:#fbbf24" onclick="closeSheet();iSave(true)">Отправить админу на ручное подтверждение</button>`);
+    <button class="sheetbtn cancel" style="background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.28);color:var(--c-fbbf24,#fbbf24)" onclick="closeSheet();iSave(true)">Отправить админу на ручное подтверждение</button>`);
 }
 
 function getIncomeSplitCandidates(){
@@ -886,7 +995,9 @@ function selectIncomeSplitPartner(id, name){
   renderIncome();
 }
 function resetIncomeFlow(clearLateMode=true){
-  S.incMod=null; S.incType=null; S.incSub=null; S.incMeta={}; S.incScreenAttached=false; S.incScreenToken=""; S.incScreenViewUrl=""; S.incSaving=false;
+  S.incMod=null; S.incType=null; S.incSub=null; S.incMeta={};
+  _resetIncomeScreenDraft();
+  S.incSaving=false;
   S.incSplit=false; S.incSplitWith=""; S.incSplitWithName="";
   if(clearLateMode){
     S.lateIncomeMode=false;
@@ -922,11 +1033,12 @@ function iSetMod(id,name,uuid){
   if(!model){ toast("Модель не найдена"); return; }
   if(!S.isAdmin && !model.active){ toast("Модель отключена администратором"); return; }
   S.incMod={id:model.id,name:model.name,_uuid:model._uuid};
-  S.incType=null; S.incSub=null; S.incMeta={}; S.incScreenAttached=false; S.incScreenToken=""; S.incScreenViewUrl="";
+  S.incType=null; S.incSub=null; S.incMeta={};
+  _resetIncomeScreenDraft();
   renderIncome();
 }
-function iSetType(id,label){ S.incType={id,label}; S.incSub=null; S.incMeta={}; S.incScreenAttached=false; S.incScreenToken=""; S.incScreenViewUrl=""; renderIncome(); }
-function iSetSub(id,label,icon){ S.incSub={id,label,icon}; S.incMeta={}; S.incScreenAttached=false; S.incScreenToken=""; S.incScreenViewUrl=""; renderIncome(); }
+function iSetType(id,label){ S.incType={id,label}; S.incSub=null; S.incMeta={}; _resetIncomeScreenDraft(); renderIncome(); }
+function iSetSub(id,label,icon){ S.incSub={id,label,icon}; S.incMeta={}; _resetIncomeScreenDraft(); renderIncome(); }
 function setIncomeMeta(key,val){
   S.incMeta[key]=val;
   if(key==="cryptoSub") S.incMeta.requisiteId="";
@@ -966,6 +1078,7 @@ function syncIncomeDraftMeta(){
   if(lateTime) S.lateIncomeTime=(lateTime.value||"").trim();
 }
 function attachIncomeScreen(required){
+  if(S.incScreenUploading) return;
   if(!S.incType || (S.incType.id!=="standard" && !S.incSub)){
     toast(S.incType?.id==="standard" ? "Сначала выберите тип" : "Сначала выберите тип и подтип");
     return;
@@ -982,7 +1095,12 @@ function attachIncomeScreen(required){
 }
 
 async function uploadIncomeScreenFile(file, required=false){
-  if(!file) return;
+  if(!file || S.incScreenUploading) return;
+  S.incScreenUploading = true;
+  S.incScreenAttached = false;
+  S.incScreenToken = "";
+  S.incScreenViewUrl = "";
+  if(!_repaintIncomeScreenAttachButton()) renderIncome(true);
   syncIncomeDraftMeta();
   try{
     const fd=new FormData();
@@ -1000,9 +1118,11 @@ async function uploadIncomeScreenFile(file, required=false){
     S.incScreenToken=d.screen_token || "";
     S.incScreenViewUrl=d.view_url || (S.incScreenToken?IncomeApi.screenUrl(S.incScreenToken):"");
     toast(required?"Скрин прикреплён (обязательно)":"Скрин прикреплён");
-    renderIncome();
   }catch(e){
     toast("Ошибка загрузки скрина");
+  }finally{
+    S.incScreenUploading = false;
+    if(!_repaintIncomeScreenAttachButton()) renderIncome(true);
   }
 }
 
@@ -1011,6 +1131,7 @@ function installIncomePasteHandler(){
   window.__incomePasteHandlerInstalled = true;
   document.addEventListener("paste", async (event)=>{
     if(S.page!=="income") return;
+    if(S.incScreenUploading) return;
     if(!S.incType || (S.incType.id!=="standard" && !S.incSub)) return;
     const items = Array.from(event.clipboardData?.items || []);
     const imageItem = items.find(item=>String(item.type||"").startsWith("image/"));
@@ -1024,6 +1145,7 @@ function installIncomePasteHandler(){
 installIncomePasteHandler();
 async function iSave(submitForReview=false){
   if(S.incSaving) return;
+  if(S.incScreenUploading){ toast("Дождитесь загрузки скрина"); return; }
   syncIncomeDraftMeta();
   const amt=parseFloat(S.incMeta.stdAmt||document.getElementById("amt-input")?.value||"0")||0;
   let historyAmt=amt;
@@ -1035,9 +1157,9 @@ async function iSave(submitForReview=false){
   let lateIncomeOccurredAt="";
   if(S.lateIncomeMode){
     if(!S.lateIncomeDate || !S.lateIncomeTime){
-      const now = _lateIncomeBounds().now;
-      S.lateIncomeDate = _dateToYmd(now);
-      S.lateIncomeTime = _timeToHm(now);
+      const draft = _defaultLateIncomeDraft();
+      S.lateIncomeDate = draft.date;
+      S.lateIncomeTime = draft.time;
     }
     const lateValidation = _validateLateIncomeDraft(S.lateIncomeDate, S.lateIncomeTime);
     if(!lateValidation.ok){ toast(lateValidation.error); return; }
@@ -1074,7 +1196,7 @@ async function iSave(submitForReview=false){
     } else {
       historyAmt=parseFloat(document.getElementById("crypto-amt")?.value||"0")||0;
       if(historyAmt<=0){ toast("Введите сумму"); return; }
-      subtypeLabel = S.incSub.label || S.incMeta.cryptoSub || subtypeLabel;
+      subtypeLabel = S.incMeta.cryptoSub || S.incSub.match_value || S.incSub.label || subtypeLabel;
     }
     meta.requisite_id = req.id;
     if(S.incSub.groupId) meta.group_id = S.incSub.groupId;
@@ -1097,7 +1219,7 @@ async function iSave(submitForReview=false){
   try{
     S.incSaving=true;
     renderIncome();
-    const r = await IncomeApi.create(payload, { timeoutMs: 45000 });
+    const r = await IncomeApi.create(payload, { timeoutMs: 90000 });
     const d = await r.json();
     if(!r.ok || !d.ok){ toast("Ошибка: "+_lateIncomeValidationMessage(d.error, d.details)); return; }
     if(d.status==="review_required"){
@@ -1143,6 +1265,12 @@ async function iSave(submitForReview=false){
     }
   }
 }
+
+function openIncomeScreenWithOpts(token, allowReplace, screenRequired){
+  if(typeof openIncomeScreen !== "function") return;
+  openIncomeScreen(token, { allowReplace: !!allowReplace, screenRequired: !!screenRequired });
+}
+window.openIncomeScreenWithOpts = openIncomeScreenWithOpts;
 
 window.renderIncome = renderIncome;
 window.toggleShift = toggleShift;

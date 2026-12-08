@@ -54,6 +54,15 @@ def update_requisite_group(
     )
 
 
+def update_payment_requisites_network_for_group(group_id: str, network: str):
+    pg_exec(
+        """UPDATE miniapp_payment_requisites
+           SET network=%s, updated_at=now()
+           WHERE group_id=%s AND payment_type='crypto'""",
+        (network, group_id),
+    )
+
+
 def deactivate_requisite_group(group_id: str):
     return pg_exec(
         """UPDATE miniapp_requisite_groups

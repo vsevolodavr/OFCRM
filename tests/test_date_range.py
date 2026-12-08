@@ -1,8 +1,12 @@
 import unittest
+from datetime import timezone
 
 from app.db.date_range import (
     business_timezone_name,
+    business_today_iso,
     coalesce_timestamptz_business_date_sql,
+    entry_business_day,
+    inclusive_date_range_bounds,
     timestamptz_to_business_date_sql,
 )
 from app.db.pg import pg_fetch
@@ -28,6 +32,18 @@ class BusinessDateSqlTests(unittest.TestCase):
             "SELECT ((TIMESTAMP WITH TIME ZONE '2026-05-31 22:50:00+00' AT TIME ZONE 'Europe/Moscow')::date) AS d"
         )
         self.assertEqual(str(rows[0]["d"]), "2026-06-01")
+
+    def test_inclusive_date_range_bounds_use_moscow_midnight(self):
+        start_ts, end_ts = inclusive_date_range_bounds("2026-06-01", "2026-06-15")
+        self.assertEqual(start_ts.tzinfo, timezone.utc)
+        self.assertEqual(end_ts.tzinfo, timezone.utc)
+        self.assertEqual(start_ts.isoformat(), "2026-05-31T21:00:00+00:00")
+        self.assertEqual(end_ts.isoformat(), "2026-06-15T21:00:00+00:00")
+
+    def test_entry_business_day_uses_moscow_not_utc_slice(self):
+        # 2026-06-01 00:30 MSK == 2026-05-31 21:30 UTC
+        self.assertEqual(entry_business_day("2026-05-31T21:30:00+00:00"), "2026-06-01")
+        self.assertEqual(str("2026-05-31T21:30:00+00:00")[:10], "2026-05-31")
 
 
 class NotificationHistoryDateFilterTests(unittest.TestCase):

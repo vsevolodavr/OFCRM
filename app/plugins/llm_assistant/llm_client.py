@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator
 import httpx
 
 from app.config import (
+    LLM_CHAT_TEMPERATURE,
     OPENAI_API_KEY,
     OPENAI_BASE_URL,
     OPENAI_MODEL,
@@ -28,11 +29,15 @@ def _headers() -> dict[str, str]:
     }
 
 
-def _messages(system: str, user: str) -> list[dict[str, str]]:
-    return [
-        {"role": "system", "content": system},
-        {"role": "user", "content": user},
-    ]
+def _messages(system: str, user: str, history: list[dict[str, str]] | None = None) -> list[dict[str, str]]:
+    msgs: list[dict[str, str]] = [{"role": "system", "content": system}]
+    for row in history or []:
+        role = str(row.get("role") or "").strip()
+        content = str(row.get("content") or "").strip()
+        if role in ("user", "assistant") and content:
+            msgs.append({"role": role, "content": content})
+    msgs.append({"role": "user", "content": user})
+    return msgs
 
 
 def _responses_input(system: str, user: str) -> list[dict]:
@@ -66,15 +71,22 @@ def _extract_delta(payload: dict) -> str:
     return str(content or "")
 
 
-async def complete_chat(system: str, user: str, *, max_tokens: int = 4000) -> str:
+async def complete_chat(
+    system: str,
+    user: str,
+    *,
+    history: list[dict[str, str]] | None = None,
+    max_tokens: int = 8000,
+    temperature: float | None = None,
+) -> str:
     if not OPENAI_API_KEY:
         raise LLMClientError("missing_api_key")
 
     url = f"{OPENAI_BASE_URL.rstrip('/')}/chat/completions"
     payload = {
         "model": OPENAI_MODEL,
-        "messages": _messages(system, user),
-        "temperature": 0.4,
+        "messages": _messages(system, user, history),
+        "temperature": LLM_CHAT_TEMPERATURE if temperature is None else temperature,
         "max_completion_tokens": max_tokens,
     }
     timeout = httpx.Timeout(connect=15.0, write=30.0, read=float(OPENAI_TIMEOUT_SEC), pool=15.0)
@@ -113,7 +125,7 @@ def _extract_responses_text(payload: dict) -> str:
     return "".join(parts).strip()
 
 
-async def complete_chat_with_web_search(system: str, user: str, *, max_tokens: int = 4000) -> str:
+async def complete_chat_with_web_search(system: str, user: str, *, max_tokens: int = 8000) -> str:
     if not OPENAI_API_KEY:
         raise LLMClientError("missing_api_key")
 
@@ -141,15 +153,22 @@ async def complete_chat_with_web_search(system: str, user: str, *, max_tokens: i
     return content
 
 
-async def stream_chat(system: str, user: str, *, max_tokens: int = 4000) -> AsyncIterator[str]:
+async def stream_chat(
+    system: str,
+    user: str,
+    *,
+    history: list[dict[str, str]] | None = None,
+    max_tokens: int = 8000,
+    temperature: float | None = None,
+) -> AsyncIterator[str]:
     if not OPENAI_API_KEY:
         raise LLMClientError("missing_api_key")
 
     url = f"{OPENAI_BASE_URL.rstrip('/')}/chat/completions"
     payload = {
         "model": OPENAI_MODEL,
-        "messages": _messages(system, user),
-        "temperature": 0.4,
+        "messages": _messages(system, user, history),
+        "temperature": LLM_CHAT_TEMPERATURE if temperature is None else temperature,
         "max_completion_tokens": max_tokens,
         "stream": True,
     }

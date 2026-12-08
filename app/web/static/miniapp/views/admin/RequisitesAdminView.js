@@ -33,7 +33,7 @@ function setReqAdminBucket(bucket){
 }
 function _reqBucketTabHtml(){
   return `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
-    ${REQ_BUCKET_TABS.map(([id,label])=>`<button type="button" onclick="setReqAdminBucket('${id}')" style="flex:1;min-width:90px;background:${REQ_ADMIN_BUCKET===id?"rgba(74,222,128,.18)":"rgba(255,255,255,.04)"};border:1px solid ${REQ_ADMIN_BUCKET===id?"rgba(74,222,128,.35)":"rgba(255,255,255,.1)"};color:${REQ_ADMIN_BUCKET===id?"var(--green)":"var(--text)"};border-radius:10px;padding:8px 6px;font-size:11px;font-weight:900;cursor:pointer">${escapeHtml(label)}</button>`).join("")}
+    ${REQ_BUCKET_TABS.map(([id,label])=>`<button type="button" onclick="setReqAdminBucket('${id}')" style="flex:1;min-width:90px;background:${REQ_ADMIN_BUCKET===id?"rgba(74,222,128,.18)":(window.OfUiDesign?OfUiDesign.ink(.04):"rgba(255,255,255,.04)")};border:1px solid ${REQ_ADMIN_BUCKET===id?"rgba(74,222,128,.35)":(window.OfUiDesign?OfUiDesign.ink(.1):"rgba(255,255,255,.1)")};color:${REQ_ADMIN_BUCKET===id?"var(--green)":"var(--text)"};border-radius:10px;padding:8px 6px;font-size:11px;font-weight:900;cursor:pointer">${escapeHtml(label)}</button>`).join("")}
   </div>
   <label style="display:flex;align-items:center;gap:8px;font-size:11px;color:var(--hint);margin-bottom:8px;cursor:pointer">
     <input type="checkbox" ${REQ_SHOW_INACTIVE?"checked":""} onchange="_reqAdminToggleInactive()" style="width:14px;height:14px">
@@ -186,7 +186,7 @@ function _renderOnlyfansAdmin(){
 function _renderKpiAdmin(){
   const rows = (KPI_SUBTYPES||[]).slice().sort((a,b)=>(a.sort_order-b.sort_order)||a.label.localeCompare(b.label));
   const list = rows.length ? rows.map(s=>`
-    <div style="background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:10px;margin-bottom:8px;display:flex;justify-content:space-between;gap:8px;align-items:center">
+    <div style="background:var(--wa-30);border:1px solid var(--wa-80);border-radius:12px;padding:10px;margin-bottom:8px;display:flex;justify-content:space-between;gap:8px;align-items:center">
       <div>
         <div style="font-size:13px;font-weight:900">${escapeHtml(s.icon||"🎯")} ${escapeHtml(s.label)}${s.is_active?"":" · выкл"}</div>
         <div style="font-size:10px;color:var(--hint);margin-top:2px">id: ${escapeHtml(s.external_id||"—")}</div>

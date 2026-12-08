@@ -16,9 +16,7 @@ from app.services.runtime_support_service import cleanup_screen_token
 
 
 def can_delete_income(scope, settings: dict | None = None) -> bool:
-    if scope.is_owner:
-        return True
-    perms = settings or {}
+    perms = settings or get_admin_permissions(scope.user_id)
     return has_admin_permission(perms, "can_delete_income", is_owner=scope.is_owner)
 
 
@@ -101,6 +99,8 @@ def hard_delete_income_entry_in_conn(
     total_kpi = 0
     screen_tokens: list[str] = []
     operator_id = str(entry.get("operator_id") or "")
+    reconcile_operator_ids: set[str] = set()
+    reconcile_model_ids: set[str] = set()
     team_id = operator_team_id(operator_id, conn)
     meta = entry.get("meta_json") or {}
     decided_at = datetime.now(timezone.utc).isoformat()
@@ -114,6 +114,12 @@ def hard_delete_income_entry_in_conn(
         amt, kpi_n = entry_activity_fields(locked)
         total_amount += amt
         total_kpi += kpi_n
+        op_id = str(locked.get("operator_id") or "").strip()
+        if op_id:
+            reconcile_operator_ids.add(op_id)
+        model_id = str(locked.get("model_id") or "").strip()
+        if model_id:
+            reconcile_model_ids.add(model_id)
         tok = proof_screen_token(locked)
         if tok:
             screen_tokens.append(tok)
@@ -192,16 +198,38 @@ def hard_delete_income_entry_in_conn(
         "entry_id": entry_id,
         "operator_id": operator_id,
         "deleted_at": decided_at,
+        "reconcile_operator_ids": sorted(reconcile_operator_ids),
+        "reconcile_model_ids": sorted(reconcile_model_ids),
     }, 200
+
+
+def _collect_payroll_reconcile_targets(result: dict | None, operator_ids: set[str], model_ids: set[str]) -> None:
+    if not result or not result.get("ok"):
+        return
+    for op_id in result.get("reconcile_operator_ids") or []:
+        key = str(op_id or "").strip()
+        if key:
+            operator_ids.add(key)
+    if not result.get("reconcile_operator_ids") and result.get("operator_id"):
+        key = str(result.get("operator_id") or "").strip()
+        if key:
+            operator_ids.add(key)
+    for mid in result.get("reconcile_model_ids") or []:
+        key = str(mid or "").strip()
+        if key:
+            model_ids.add(key)
 
 
 def hard_delete_income_entry(entry_id: str, actor_user_id: str, **kwargs) -> tuple[dict, int]:
     with pg_conn() as conn:
         payload, status = hard_delete_income_entry_in_conn(entry_id, actor_user_id, conn, **kwargs)
-    if payload.get("ok") and payload.get("operator_id"):
-        from app.services.payroll_service import reconcile_operator_payroll_after_income
+    if payload.get("ok"):
+        from app.services.payroll_service import reconcile_payroll_after_income_change
 
-        reconcile_operator_payroll_after_income(payload["operator_id"])
+        reconcile_payroll_after_income_change(
+            operator_ids=payload.get("reconcile_operator_ids") or [payload.get("operator_id")],
+            model_ids=payload.get("reconcile_model_ids"),
+        )
     return payload, status
 
 

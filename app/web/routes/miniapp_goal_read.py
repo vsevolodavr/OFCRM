@@ -1,5 +1,7 @@
 """Read-only goal routes extracted from api_miniapp monolith."""
 
+from flask import request
+
 from app.services.goal_service import (
     get_agency_goal_history_payload,
     get_agency_goal_payload,
@@ -18,7 +20,11 @@ def register_miniapp_goal_read_routes(
     @bp.route("/agency-goal", methods=["GET"])
     @require_auth
     def get_agency_goal():
-        payload, status = get_agency_goal_payload(can_edit=bool(can_edit_agency_goal_fn()))
+        selected_period = request.args.get("period") or None
+        payload, status = get_agency_goal_payload(
+            can_edit=bool(can_edit_agency_goal_fn()),
+            selected_period=selected_period,
+        )
         return jsonify_fn(payload, status)
 
     @bp.route("/agency-goal/history", methods=["GET"])

@@ -402,6 +402,11 @@ function isCurrentOwner(){
   return S.scopeRole === "owner" || !!(S.scope && S.scope.is_owner);
 }
 
+function canAccessDashboard(){
+  return !!S.isAdmin;
+}
+window.canAccessDashboard = canAccessDashboard;
+
 function applyAuthPayload(data){
   if(!data || data.ok !== true) return false;
   S.isAdmin = (data.role === "admin");
@@ -542,7 +547,7 @@ function buildKpiRowsForMember(member, op, goalInfo){
 }
 
 const _goalPeriodChartInst = {};
-function drawGoalPeriodBarChart(canvasId, dailySeries, earned){
+function drawGoalPeriodBarChart(canvasId, dailySeries, earned, opts){
   const paint = () => {
     const cc = document.getElementById(canvasId);
     if(!cc || typeof Chart === "undefined") return null;
@@ -552,15 +557,24 @@ function drawGoalPeriodBarChart(canvasId, dailySeries, earned){
     }
     const labels = dailySeries?.labels || [];
     const totals = dailySeries?.totals || [];
+    const options = opts || {};
     const totalEarned = Number(earned || totals.reduce((s, v) => s + Number(v || 0), 0) || 0);
-    const avgVal = Math.round(totalEarned / Math.max(labels.length, 1));
+    const goalAmount = Number(options.goalAmount || 0);
+    const daysTotal = Math.max(1, Number(options.daysTotal || labels.length || 1));
+    // Daily plan from assigned goal (goal / period days). Fallback: average fact.
+    const planVal = goalAmount > 0
+      ? Math.round(goalAmount / daysTotal)
+      : Math.round(totalEarned / Math.max(labels.length, 1));
+    const lineLabel = goalAmount > 0 ? "План" : "Среднее";
+    const dataMax = totals.reduce((m, v) => Math.max(m, Number(v || 0)), 0);
+    const ySuggestedMax = Math.max(planVal, dataMax, 1);
     _goalPeriodChartInst[canvasId] = new Chart(cc, {
     type: "bar",
     data: {
       labels,
       datasets: [
-        { label: "Факт", data: totals, backgroundColor: "rgba(251,146,60,.55)", borderColor: "#fb923c", borderWidth: 1, borderRadius: 3 },
-        { label: "Среднее", data: labels.map(() => avgVal), type: "line", borderColor: "rgba(255,255,255,.25)", borderDash: [4, 3], borderWidth: 1.5, fill: false, pointRadius: 0 },
+        { label: "Факт", data: totals, backgroundColor: (window.OfUiDesign&&OfUiDesign.design()==="clean")?"#12b886":"rgba(251,146,60,.55)", borderColor: (window.OfUiDesign&&OfUiDesign.design()==="clean")?"#12b886":"#fb923c", borderWidth: (window.OfUiDesign&&OfUiDesign.design()==="clean")?0:1, borderRadius: (window.OfUiDesign&&OfUiDesign.design()==="clean")?8:3 },
+        { label: lineLabel, data: labels.map(() => planVal), type: "line", borderColor: (window.OfUiDesign?OfUiDesign.ink(.25):"rgba(255,255,255,.25)"), borderDash: [4, 3], borderWidth: 1.5, fill: false, pointRadius: 0 },
       ],
     },
     options: {
@@ -569,8 +583,12 @@ function drawGoalPeriodBarChart(canvasId, dailySeries, earned){
       animation: { duration: 300 },
       plugins: { legend: { display: false } },
       scales: {
-        x: { grid: { display: false }, ticks: { color: "rgba(255,255,255,.25)", font: { size: 9 }, maxTicksLimit: 10 } },
-        y: { grid: { color: "rgba(255,255,255,.04)" }, ticks: { color: "rgba(255,255,255,.25)", font: { size: 9 }, callback: v => "$" + v } },
+        x: { grid: { display: false }, ticks: { color: (window.OfUiDesign?OfUiDesign.ink(.25):"rgba(255,255,255,.25)"), font: { size: 9 }, maxTicksLimit: 10 } },
+        y: {
+          suggestedMax: ySuggestedMax,
+          grid: { color: (window.OfUiDesign?OfUiDesign.ink(.04):"rgba(255,255,255,.04)") },
+          ticks: { color: (window.OfUiDesign?OfUiDesign.ink(.25):"rgba(255,255,255,.25)"), font: { size: 9 }, callback: v => "$" + v },
+        },
       },
     },
     });
@@ -714,10 +732,82 @@ function mapVmIncomeEntries(rows){
   return (rows || []).map(e => typeof mapIncomeEntryFromApi === "function" ? mapIncomeEntryFromApi(e) : e);
 }
 
+const _adminOpPeriodEntriesCache = {};
+const _adminOpPeriodEntriesLoading = {};
+
+function _adminOpPeriodCacheKey(op, goalInfo){
+  const opId = String(op?._uuid || op?.operator_id || "");
+  const from = goalInfo?.isoFrom || (goalInfo?.from ? toIsoDate(_startOfDay(goalInfo.from)) : "");
+  const to = goalInfo?.isoTo || (goalInfo?.to ? toIsoDate(_startOfDay(goalInfo.to)) : "");
+  return `${opId}|${from}|${to}`;
+}
+
+function _mergeIncomeHistoryRows(rows){
+  if(!Array.isArray(rows) || !Array.isArray(INCOME_HISTORY)) return;
+  const seen = new Set(INCOME_HISTORY.map(h => String(h._uuid || h.id || "")));
+  rows.forEach((row) => {
+    const id = String(row?._uuid || row?.id || "");
+    if(id && seen.has(id)) return;
+    if(id) seen.add(id);
+    INCOME_HISTORY.push(row);
+  });
+}
+
+async function ensureAdminOperatorPeriodEntries(op, goalInfo){
+  if(!S.isAdmin || !op || !goalInfo?.from || !goalInfo?.to) return null;
+  if(typeof IncomeApi === "undefined" || typeof IncomeApi.list !== "function") return null;
+  const key = _adminOpPeriodCacheKey(op, goalInfo);
+  if(Array.isArray(_adminOpPeriodEntriesCache[key])) return _adminOpPeriodEntriesCache[key];
+  if(_adminOpPeriodEntriesLoading[key]) return _adminOpPeriodEntriesLoading[key];
+
+  const fromIso = goalInfo.isoFrom || toIsoDate(_startOfDay(goalInfo.from));
+  const toIso = goalInfo.isoTo || toIsoDate(_startOfDay(goalInfo.to));
+  const from = _startOfDay(goalInfo.from);
+  const rawTo = _endOfDay(goalInfo.to);
+  const today = _entryDate({ occurredAt: new Date().toISOString() });
+  const todayEnd = today ? _endOfDay(today) : null;
+  const to = rawTo && todayEnd ? (rawTo > todayEnd ? todayEnd : rawTo) : rawTo;
+  const filterOpts = _operatorEntryFilterOpts(op);
+  const local = _filterApprovedEntries(readAdminIncomeLegacy(), from, to, filterOpts);
+  if(local.length){
+    _adminOpPeriodEntriesCache[key] = local;
+    return local;
+  }
+
+  const task = IncomeApi.list({ from: fromIso, to: toIso })
+    .then((r) => r.json().catch(() => ({})))
+    .then((d) => {
+      const rows = Array.isArray(d.entries)
+        ? d.entries.map((e) => (typeof mapIncomeEntryFromApi === "function" ? mapIncomeEntryFromApi(e) : e))
+        : [];
+      _mergeIncomeHistoryRows(rows);
+      const filtered = _filterApprovedEntries(rows, from, to, filterOpts);
+      _adminOpPeriodEntriesCache[key] = filtered;
+      return filtered;
+    })
+    .catch(() => {
+      _adminOpPeriodEntriesCache[key] = [];
+      return [];
+    })
+    .finally(() => {
+      delete _adminOpPeriodEntriesLoading[key];
+    });
+  _adminOpPeriodEntriesLoading[key] = task;
+  return task;
+}
+window.ensureAdminOperatorPeriodEntries = ensureAdminOperatorPeriodEntries;
+
 function getOperatorGoalPeriodEntries(op, goalInfo, opts={}){
   const from = goalInfo?.from ? _startOfDay(goalInfo.from) : null;
-  const to = goalInfo?.to ? _endOfDay(goalInfo.to) : null;
-  const filterOpts = { opTg: op?.tg, ...opts };
+  const rawTo = goalInfo?.to ? _endOfDay(goalInfo.to) : null;
+  const today = _entryDate({ occurredAt: new Date().toISOString() });
+  const todayEnd = today ? _endOfDay(today) : null;
+  const to = rawTo && todayEnd ? (rawTo > todayEnd ? todayEnd : rawTo) : rawTo;
+  const filterOpts = _operatorEntryFilterOpts(op, opts);
+  if(S.isAdmin){
+    const cached = _adminOpPeriodEntriesCache[_adminOpPeriodCacheKey(op, goalInfo)];
+    if(Array.isArray(cached)) return cached;
+  }
   const vmEntries = getOperatorVmApprovedEntries();
   if(vmEntries){
     return _filterApprovedEntries(vmEntries, from, to, filterOpts);
@@ -727,6 +817,10 @@ function getOperatorGoalPeriodEntries(op, goalInfo, opts={}){
 window.getOperatorGoalPeriodEntries = getOperatorGoalPeriodEntries;
 
 function buildOperatorGoalPeriodDailySeries(op, goalInfo){
+  const rawGoalTo = goalInfo?.to ? _endOfDay(goalInfo.to) : null;
+  const today = _entryDate({ occurredAt: new Date().toISOString() });
+  const todayEnd = today ? _endOfDay(today) : null;
+  const effectiveTo = rawGoalTo && todayEnd ? (rawGoalTo > todayEnd ? todayEnd : rawGoalTo) : rawGoalTo;
   if(!S.isAdmin){
     const analytics = getOperatorStatsAnalyticsVm();
     const analyticsDaily = Array.isArray(analytics?.daily) ? analytics.daily : null;
@@ -737,7 +831,7 @@ function buildOperatorGoalPeriodDailySeries(op, goalInfo){
           .filter(([key]) => !!key)
       );
       const rows = [];
-      const periodEnd = _endOfDay(goalInfo.to);
+      const periodEnd = effectiveTo || _endOfDay(goalInfo.to);
       for(let d = _startOfDay(goalInfo.from); d <= periodEnd; d.setDate(d.getDate() + 1)){
         const key = dateKey(d);
         rows.push({ key, date: new Date(d), value: map.get(key) || 0 });
@@ -751,7 +845,7 @@ function buildOperatorGoalPeriodDailySeries(op, goalInfo){
     }
   }
   const entries = getOperatorGoalPeriodEntries(op, goalInfo);
-  const rows = buildDailyRowsFromEntries(entries, goalInfo.from, goalInfo.to);
+  const rows = buildDailyRowsFromEntries(entries, goalInfo.from, effectiveTo || goalInfo.to);
   return {
     entries,
     rows,
@@ -832,6 +926,68 @@ function getTeamOperatorTarget(op){
     shiftDaysMissed:0,
   };
 }
+
+function _coerceGoalDate(v){
+  if(v instanceof Date && !isNaN(v.getTime())) return _startOfDay(v);
+  const s = String(v || "").trim();
+  const isoDay = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if(isoDay){
+    const y=parseInt(isoDay[1],10), mon=parseInt(isoDay[2],10), day=parseInt(isoDay[3],10);
+    if(mon >= 1 && mon <= 12 && day >= 1 && day <= 31){
+      return _startOfDay(new Date(y, mon - 1, day));
+    }
+  }
+  const parsed = typeof _dateFromDM === "function" ? _dateFromDM(v) : null;
+  if(parsed && !isNaN(parsed.getTime())) return _startOfDay(parsed);
+  return null;
+}
+
+function _inclusiveCalendarDays(from, to){
+  const a = from ? _startOfDay(from) : null;
+  const b = to ? _startOfDay(to) : null;
+  if(!a || !b || isNaN(a.getTime()) || isNaN(b.getTime()) || b < a) return 0;
+  const utc1 = Date.UTC(a.getFullYear(), a.getMonth(), a.getDate());
+  const utc2 = Date.UTC(b.getFullYear(), b.getMonth(), b.getDate());
+  return Math.floor((utc2 - utc1) / 86400000) + 1;
+}
+
+function operatorGoalWindow(op){
+  const teams = (S.teamDashboard && Array.isArray(S.teamDashboard.teams)) ? S.teamDashboard.teams : [];
+  for(const team of teams){
+    const member = (team.members || []).find(m=>
+      String(m.operator_id || "") === String(op?._uuid || "") ||
+      String(m.telegram_id || "") === String(op?.tg || "")
+    );
+    if(!member) continue;
+    const g = team.goal || {};
+    const from = _coerceGoalDate(g.date_from);
+    const to = _coerceGoalDate(g.date_to);
+    if(from && to && to >= from) return { from, to };
+  }
+  const info = typeof getTeamGoalPeriodInfo === "function" ? getTeamGoalPeriodInfo() : null;
+  const from = _coerceGoalDate(info?.from) || _coerceGoalDate(typeof TEAM_GOAL_FROM !== "undefined" ? TEAM_GOAL_FROM : null);
+  const to = _coerceGoalDate(info?.to) || _coerceGoalDate(typeof TEAM_GOAL_TO !== "undefined" ? TEAM_GOAL_TO : null);
+  if(from && to && to >= from) return { from, to };
+  return null;
+}
+
+function operatorPlanForRange(op, from, to){
+  const targetAmount = pickTeamMetric(getTeamOperatorTarget(op)?.targetAmount, op?.goal);
+  if(!(targetAmount > 0)) return 0;
+  const win = operatorGoalWindow(op);
+  if(!win) return 0;
+  const goalDays = _inclusiveCalendarDays(win.from, win.to);
+  if(goalDays < 1) return 0;
+  const rangeFrom = from ? _startOfDay(from) : win.from;
+  const rangeTo = to ? _startOfDay(to) : win.to;
+  if(!rangeFrom || !rangeTo || isNaN(rangeFrom.getTime()) || isNaN(rangeTo.getTime())) return 0;
+  const overlapFrom = rangeFrom > win.from ? rangeFrom : win.from;
+  const overlapTo = rangeTo < win.to ? rangeTo : win.to;
+  const overlapDays = _inclusiveCalendarDays(overlapFrom, overlapTo);
+  if(overlapDays < 1) return 0;
+  return targetAmount * overlapDays / goalDays;
+}
+
 function humanizeApiError(err, msg){
   if(err==="admin_conflict_operator_exists") return "Этот ID уже назначен оператором. Сначала удалите его из операторов.";
   if(err==="operator_conflict_admin_exists") return "Этот ID уже назначен администратором. Сначала удалите его из админов.";
@@ -861,8 +1017,8 @@ function showSheet(html, opts={}){
 function closeSheet(){
   const sh = document.getElementById("sheet");
   const ov = document.getElementById("overlay");
-  sh.classList.remove("fullscreen");
-  ov.classList.remove("open", "over-subpage");
+  if (sh) sh.classList.remove("fullscreen");
+  if (ov) ov.classList.remove("open", "over-subpage");
 }
 
 const API_BASE = `${location.protocol}//${location.host}`;
@@ -1066,6 +1222,15 @@ function _withTimeout(promise, ms){
   ]);
 }
 
+function applyAgencyGoalPayload(agencyGoal, canEdit){
+  AGENCY_GOAL = agencyGoal || null;
+  if(canEdit != null) AGENCY_GOAL_CAN_EDIT = !!canEdit;
+  window.MiniAppQueryClient?.setQueryData?.("goals", {
+    agency: AGENCY_GOAL,
+    teamGoal: TEAM_GOAL || 0,
+  });
+}
+
 function applyTeamProgressPayload(progress, teamGoalRow){
   if(!progress) return false;
   const p = progress || {};
@@ -1123,7 +1288,7 @@ function applyScreenPayload(route, payload){
     if(!S.isAdmin && Array.isArray(statsEntries) && statsEntries.length){
       applyIncomeSummaryPayload({ ok: true, entries: statsEntries }, { skipRecalc: true });
     }
-    if(!S.isAdmin && S.page === "stats" && !S.statsOp && typeof renderOpGoalPage === "function"){
+    if(!S.isAdmin && S.page === "stats" && !S.statsOp && !S.__opStatsRefreshPending && typeof renderOpGoalPage === "function"){
       requestAnimationFrame(()=>renderOpGoalPage({ soft: true, refreshed: true }));
     }
     return true;
@@ -1295,7 +1460,18 @@ function _bootstrapIncomeModels(){
 function readOperatorIncomeVm(field){
   const vm = getIncomeScreenVmFull();
   if(!vm) return [];
-  const rows = Array.isArray(vm[field]) ? vm[field] : [];
+  let rows = Array.isArray(vm[field]) ? vm[field] : [];
+  if(!rows.length && S.operatorId){
+    const pool = Array.isArray(vm.entries) ? vm.entries : [];
+    const opId = String(S.operatorId);
+    const own = pool.filter(e => String(e.operator_id || e.operatorId || "") === opId);
+    if(field === "entries_today"){
+      const today = new Date().toISOString().slice(0, 10);
+      rows = own.filter(e => String(e.occurred_at || e.created_at || e.occurredAt || "").slice(0, 10) === today);
+    }else if(field === "entries_recent"){
+      rows = own.slice(0, 40);
+    }
+  }
   return rows.map(e=>typeof mapIncomeEntryFromApi === "function" ? mapIncomeEntryFromApi(e) : e);
 }
 window.readOperatorIncomeVm = readOperatorIncomeVm;
@@ -1306,7 +1482,6 @@ function readAdminIncomeLegacy(){
 window.readAdminIncomeLegacy = readAdminIncomeLegacy;
 
 async function refreshOperatorIncomeScreen(){
-  if(S.isAdmin) return;
   if(typeof loadScreenData === "function"){
     await loadScreenData("income", { force: true, keepStale: true }).catch(()=>null);
   }
@@ -1399,7 +1574,86 @@ function getAnalyticsScreenVm(){
 }
 window.getAnalyticsScreenVm = getAnalyticsScreenVm;
 
+function invalidateDashboardScreenCache(){
+  window.MiniAppStore?.invalidateScreens?.(["dashboard"]);
+  window.MiniAppQueryClient?.invalidate?.("screen:dashboard");
+}
+window.invalidateDashboardScreenCache = invalidateDashboardScreenCache;
+
+function ensureOwnerDashboardPeriod(){
+  if(!S.__ownerDashboardPeriodInitialized){
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Europe/Kyiv",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(new Date()).reduce((out, part) => {
+      if(part.type !== "literal") out[part.type] = part.value;
+      return out;
+    }, {});
+    const day = Number(parts.day || 1);
+    S.ownerDashboardPeriod = {
+      kind: day <= 15 ? "first_half" : "second_half",
+      month: `${parts.year}-${parts.month}`,
+      from: "",
+      to: "",
+    };
+    S.__ownerDashboardPeriodInitialized = true;
+  }
+  if(!S.ownerDashboardPeriod || !S.ownerDashboardPeriod.kind){
+    const now = new Date();
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Europe/Kyiv",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(now).reduce((out, part) => {
+      if(part.type !== "literal") out[part.type] = part.value;
+      return out;
+    }, {});
+    S.ownerDashboardPeriod = {
+      kind: Number(parts.day || 1) <= 15 ? "first_half" : "second_half",
+      month: `${parts.year}-${parts.month}`,
+      from: "",
+      to: "",
+    };
+  }
+  return S.ownerDashboardPeriod;
+}
+window.ensureOwnerDashboardPeriod = ensureOwnerDashboardPeriod;
+
+let __dashboardFetchSeq = 0;
+
+function dashboardVmMatchesPeriod(vm, period){
+  if(!vm || !vm.ok) return false;
+  const p = period || ensureOwnerDashboardPeriod();
+  const kind = p.kind || "today";
+  if(!vm.period || !vm.period.kind) return kind === "today";
+  if(kind === "today") return vm.period.kind === "today";
+  if(kind === "custom"){
+    return vm.period.kind === "custom"
+      && String(vm.period.from || "") === String(p.from || "")
+      && String(vm.period.to || "") === String(p.to || "");
+  }
+  if(kind === "first_half" || kind === "second_half" || kind === "month"){
+    const month = String(p.month || "").slice(0, 7);
+    const vmMonth = String(vm.period.month || vm.period.from || "").slice(0, 7);
+    if(vm.period.kind !== kind) return false;
+    return !month || vmMonth === month;
+  }
+  return true;
+}
+window.dashboardVmMatchesPeriod = dashboardVmMatchesPeriod;
+
+function _dashboardErrIsStaleForbidden(err){
+  if(!err) return false;
+  const status = Number(err.status || 0);
+  const code = String(err.code || err.message || "");
+  return status === 403 || code === "forbidden";
+}
+
 function getDashboardScreenVm(){
+  ensureOwnerDashboardPeriod();
   return getScreenVmOrNull("dashboard");
 }
 window.getDashboardScreenVm = getDashboardScreenVm;
@@ -1411,7 +1665,12 @@ function _screenQueryKey(route){
   if(route === "income") return "screen:income";
   if(route === "profile") return "screen:profile";
   if(route === "project") return "screen:project";
-  if(route === "dashboard") return "screen:dashboard";
+  if(route === "dashboard"){
+    const p = ensureOwnerDashboardPeriod();
+    return "screen:dashboard:" + JSON.stringify([
+      p.kind || "today", p.month || "", p.from || "", p.to || "",
+    ]);
+  }
   return "screen:" + String(route || "");
 }
 window._screenQueryKey = _screenQueryKey;
@@ -1503,8 +1762,16 @@ function screenErrorHtml(route, title, err){
 }
 window.screenErrorHtml = screenErrorHtml;
 
+function bumpDashboardFetchSeq(){
+  return ++__dashboardFetchSeq;
+}
+window.bumpDashboardFetchSeq = bumpDashboardFetchSeq;
+
 function _storeScreenPayload(page, payload){
   if(!payload || !payload.ok) throw new Error(payload?.error || "screen_load_failed");
+  if(page === "dashboard" && typeof dashboardVmMatchesPeriod === "function" && !dashboardVmMatchesPeriod(payload)){
+    return payload;
+  }
   applyScreenPayload(page, payload);
   window.MiniAppStore?.setScreenData?.(page, payload);
   return payload;
@@ -1518,12 +1785,14 @@ async function loadScreenData(route, opts){
   const key = _screenQueryKey(page);
   const spec = window.MiniAppDomainRegistry && window.MiniAppDomainRegistry.get(_screenDomainName(page));
   const ttl = spec ? spec.ttlMs : 30000;
+  const effectiveForce = !!options.force;
+  const effectiveServerRefresh = !!options.serverRefresh;
 
-  if(options.force && qc){
+  if(effectiveForce && qc){
     qc.invalidate(key);
   }
 
-  if(!options.force && qc && qc.isFresh(key, ttl)){
+  if(!effectiveForce && qc && qc.isFresh(key, ttl)){
     const cached = qc.getData(key);
     if(cached && cached.ok){
       return _storeScreenPayload(page, cached);
@@ -1535,8 +1804,24 @@ async function loadScreenData(route, opts){
     window.MiniAppStore?.markScreenLoading?.(page);
   }
   const loader = async () => {
-    const period = page === "analytics" ? (S.analyticsPeriod || "month") : "";
-    const r = await ScreenApi.load(page, { period, refresh: !!options.serverRefresh });
+    const fetchSeq = page === "dashboard" ? ++__dashboardFetchSeq : 0;
+    const period = page === "analytics"
+      ? (S.analyticsPeriod || "month")
+      : (page === "dashboard" ? ensureOwnerDashboardPeriod().kind : "");
+    const analyticsRange = page === "analytics" && Number(S.analyticsPeriodShift || 0) !== 0
+      && typeof getAnalyticsRange === "function" ? getAnalyticsRange() : null;
+    const dashboardPeriod = page === "dashboard" ? Object.assign({}, ensureOwnerDashboardPeriod()) : {};
+    const r = await ScreenApi.load(page, {
+      period,
+      customFrom: analyticsRange?.from ? toIsoDate(analyticsRange.from) : "",
+      customTo: analyticsRange?.to ? toIsoDate(analyticsRange.to) : "",
+      periodMonth: dashboardPeriod.month,
+      customFrom: dashboardPeriod.from,
+      customTo: dashboardPeriod.to,
+      refresh: effectiveServerRefresh,
+      miniappPriority: options.priority || (page === "dashboard" && effectiveForce ? "critical" : "background"),
+      miniappTimeoutMs: options.timeoutMs || (page === "dashboard" ? 20000 : undefined),
+    });
     const d = await r.json().catch(()=>({}));
     if(!r.ok || !d.ok){
       const err = new Error(d.error || "screen_load_failed");
@@ -1547,14 +1832,16 @@ async function loadScreenData(route, opts){
       }
       throw err;
     }
+    if(page === "dashboard" && fetchSeq !== __dashboardFetchSeq) return d;
     return _storeScreenPayload(page, d);
   };
   try{
     if(!qc) return loader();
-    const data = await qc.loadQuery(key, loader, { force: !!options.force, ttlMs: ttl });
-    const entry = window.MiniAppStore?.getScreenData?.(page);
-    if(entry && entry.status !== "ready" && data && data.ok){
-      _storeScreenPayload(page, data);
+    const data = await qc.loadQuery(key, loader, { force: effectiveForce, ttlMs: ttl });
+    if(data && data.ok){
+      if(page !== "dashboard" || dashboardVmMatchesPeriod(data)){
+        _storeScreenPayload(page, data);
+      }
     }
     return data;
   }catch(e){
@@ -1604,6 +1891,8 @@ async function ensureScreenLoaded(route, opts){
         force: !!options.force || i > 0,
         serverRefresh: !!options.serverRefresh && i === 0,
         keepStale: options.keepStale !== false,
+        priority: options.priority,
+        timeoutMs: options.timeoutMs,
       });
       if(data && _screenPayloadRenderable(page, data)) return data;
       if(data && data.ok && page === "income" && data.people?.models && data.shift){
@@ -1622,17 +1911,25 @@ async function ensureScreenLoaded(route, opts){
 window.ensureScreenLoaded = ensureScreenLoaded;
 
 function prefetchScreenRoutes(){
-  const routes = ["profile"];
-  if(!S.isAdmin) routes.push("income");
+  const lightRoutes = ["profile"];
+  if(!S.isAdmin) lightRoutes.push("income");
+  if(S.isAdmin) lightRoutes.push("project");
+  const heavyRoutes = [];
   if(S.isAdmin){
-    routes.push("project");
-    if(canManagePayroll()) routes.push("salary");
-    if(canViewAnalytics()) routes.push("analytics");
+    if(canManagePayroll()) heavyRoutes.push("salary");
+    if(canViewAnalytics()) heavyRoutes.push("analytics");
+    if(typeof canAccessDashboard === "function" && canAccessDashboard()) heavyRoutes.push("dashboard");
   }
-  if(typeof isCurrentOwner === "function" && isCurrentOwner()) routes.push("dashboard");
-  return Promise.all(
+  const loadRoutes = (routes)=>Promise.all(
     routes.map((route) => Promise.resolve(loadScreenData(route)).catch(()=>null))
   );
+  const lightPromise = loadRoutes(lightRoutes);
+  const heavyPromise = heavyRoutes.length
+    ? new Promise((resolve)=>{
+        setTimeout(()=>{ loadRoutes(heavyRoutes).then(resolve).catch(()=>resolve(null)); }, 4000);
+      })
+    : Promise.resolve(null);
+  return Promise.all([lightPromise, heavyPromise]).then(()=>null);
 }
 window.prefetchScreenRoutes = prefetchScreenRoutes;
 
@@ -1642,7 +1939,7 @@ async function refreshSalaryScreen(opts){
     tries: Number(options.tries || 4),
     delayMs: Number(options.delayMs || 1200),
     force: options.force !== false,
-    serverRefresh: !!options.serverRefresh,
+    serverRefresh: options.serverRefresh != null ? !!options.serverRefresh : !!S.isAdmin,
     keepStale: options.keepStale !== false,
   });
 }
@@ -1651,9 +1948,7 @@ window.refreshSalaryScreen = refreshSalaryScreen;
 function _applyPeoplePayload(people){
   if(!people || typeof people !== "object") return;
   if(Array.isArray(people.operators)){
-    const mapped = people.operators.map(apiOpToUi);
-    OPS.length = 0; DB_OPS.length = 0;
-    mapped.forEach(o => { OPS.push(o); DB_OPS.push(o); });
+    replaceOperatorsFromApi(people.operators);
   }
   if(Array.isArray(people.models)){
     replaceModelsFromApi(people.models);
@@ -1678,23 +1973,19 @@ function applyBootstrapPayload(payload){
     window.MiniAppStore?.bindDomains?.({ teams: payload.teams });
     window.MiniAppQueryClient?.setQueryData?.("teams", payload.teams);
   }
-  if(payload.goals && payload.goals.agency_goal){
-    const g = payload.goals.agency_goal;
-    AGENCY_GOAL = Object.assign(AGENCY_GOAL || {}, g);
-    AGENCY_GOAL_CAN_EDIT = payload.goals.agency_can_edit === true
-      || payload.goals.can_edit === true
-      || g.can_edit === true;
+  if(payload.goals && (payload.goals.agency_goal || payload.goals.agency_can_edit || payload.goals.can_edit)){
+    applyAgencyGoalPayload(
+      payload.goals.agency_goal || null,
+      payload.goals.agency_can_edit === true
+        || payload.goals.can_edit === true
+        || payload.goals.agency_goal?.can_edit === true
+    );
   }
   if(!AGENCY_GOAL_CAN_EDIT && payload.scope && payload.scope.is_owner === true){
     AGENCY_GOAL_CAN_EDIT = true;
   }
   if(payload.goals && (payload.goals.agency_goal || AGENCY_GOAL_CAN_EDIT)){
     window.MiniAppStore?.bindDomains?.({ goals: payload.goals });
-    window.MiniAppQueryClient?.setQueryData?.("goals", {
-      agency: AGENCY_GOAL,
-      teamGoal: TEAM_GOAL || 0,
-      seededFromBootstrap: true,
-    });
   }
   if(payload.goals && payload.goals.team_progress){
     applyTeamProgressPayload(payload.goals.team_progress, payload.goals.team_goal || null);
@@ -1806,10 +2097,6 @@ async function loadCriticalBootstrap(){
     try{
       const data = await BootstrapApi.load();
       if(applyBootstrapPayload(data)){
-        await Promise.all([
-          Promise.resolve(loadPeopleDomain(true)).catch(()=>null),
-          Promise.resolve(loadGoalsDomain(true)).catch(()=>null),
-        ]);
         if(window.MiniAppPerf) MiniAppPerf.measure("bootstrap:request", "bootstrap:request:start");
         return;
       }
@@ -1840,6 +2127,7 @@ function hydrateNonCriticalDomains(){
     jobs.push(Promise.resolve(loadKpiSubtypes(S.isAdmin)).catch(()=>null));
   }
   if(S.isAdmin) jobs.push(Promise.resolve(loadExpenses()).catch(()=>null));
+  if(S.isAdmin) jobs.push(Promise.resolve(loadShiftsDomain(false)).catch(()=>null));
   jobs.push(Promise.resolve(prefetchScreenRoutes()).catch(()=>null));
   S.__initialSecondaryLoads = Promise.all(jobs).then(()=>{
     if(window.MiniAppPerf){
@@ -1884,6 +2172,7 @@ function mapIncomeEntryFromApi(e){
   return {
     _uuid: e.id,
     operatorId: e.operator_id || "",
+    modelId: e.model_id || "",
     operatorName: op?.name || e.operator_name || "",
     model: e.model_name || "—",
     type: toIncomeTypeLabel(entryTypeId),
@@ -1905,7 +2194,7 @@ function mapIncomeEntryFromApi(e){
     approvedAt: e.approved_at || "",
     occurredAt: e.occurred_at || e.created_at || "",
     dayIndex: created && !isNaN(created.getTime()) ? created.getDate()-1 : (DAY_OF_MONTH-1),
-    tg: op?.tg || S.meTg || 0,
+    tg: op?.tg || 0,
     status: e.status || "new",
   };
 }
@@ -2048,9 +2337,9 @@ function toIncomeStatusLabel(s){
 
 const INCOME_TYPE_META = {
   standard: { label:"OnlyFans", color:"#2563eb", icon:"💵" },
-  split:    { label:"Разделение", color:"#38bdf8", icon:"➗" },
+  split:    { label:"Разделение", color:(window.OfUiDesign?OfUiDesign.accent("#38bdf8"):"#38bdf8"), icon:"➗" },
   kpi:      { label:"KPI",      color:"#8b5cf6", icon:"🏆" },
-  alt:      { label:"Crypto",   color:"#f59e0b", icon:"💳" },
+  alt:      { label:"Crypto",   color:(window.OfUiDesign?OfUiDesign.accent("#f59e0b"):"#f59e0b"), icon:"💳" },
 };
 const MODEL_COLOR_POOL = ["#ec4899","#8b5cf6","#06b6d4","#f59e0b","#10b981","#2563eb","#fb7185","#22c55e","#0ea5e9","#a78bfa"];
 
@@ -2084,24 +2373,54 @@ function _dateFromDM(v){
   if(day < 1 || day > 31 || mon < 1 || mon > 12) return null;
   return new Date(NOW.getFullYear(), mon - 1, day);
 }
+let __businessDayFormatter = null;
+function _businessDayFormatter(){
+  if(!__businessDayFormatter){
+    __businessDayFormatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Europe/Kyiv",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+  }
+  return __businessDayFormatter;
+}
+function _businessDateKeyFromTimestamp(value){
+  const d = new Date(value || "");
+  if(isNaN(d.getTime())) return "";
+  const parts = _businessDayFormatter().formatToParts(d);
+  const year = parts.find((p)=>p.type === "year")?.value || "";
+  const month = parts.find((p)=>p.type === "month")?.value || "";
+  const day = parts.find((p)=>p.type === "day")?.value || "";
+  return year && month && day ? `${year}-${month}-${day}` : "";
+}
 function getAnalyticsRange(){
   const p = S.analyticsPeriod;
-  const now = new Date();
+  const now = _entryDate({ occurredAt: new Date().toISOString() }) || new Date();
+  const shift = Number(S.analyticsPeriodShift || 0);
   if(p==="alltime") return { from: null, to: _endOfDay(now) };
-  if(p==="today") return { from: _startOfDay(now), to: _endOfDay(now) };
+  if(p==="today"){
+    const day = new Date(now);
+    day.setDate(day.getDate() + shift);
+    return { from: _startOfDay(day), to: _endOfDay(day) };
+  }
   if(p==="yesterday"){
     const y = new Date(now);
-    y.setDate(y.getDate() - 1);
+    y.setDate(y.getDate() - 1 + shift);
     return { from: _startOfDay(y), to: _endOfDay(y) };
   }
   if(p==="week"){
     const from = new Date(now);
-    from.setDate(from.getDate() - 6);
-    return { from: _startOfDay(from), to: _endOfDay(now) };
+    from.setDate(from.getDate() - 6 + shift * 7);
+    const to = new Date(now);
+    to.setDate(to.getDate() + shift * 7);
+    return { from: _startOfDay(from), to: _endOfDay(to) };
   }
   if(p==="month"){
-    const from = new Date(now.getFullYear(), now.getMonth(), 1);
-    return { from: _startOfDay(from), to: _endOfDay(now) };
+    const month = new Date(now.getFullYear(), now.getMonth() + shift, 1);
+    const from = new Date(month.getFullYear(), month.getMonth(), 1);
+    const to = new Date(month.getFullYear(), month.getMonth() + 1, 0);
+    return { from: _startOfDay(from), to: _endOfDay(to) };
   }
   if(p==="prevmonth"){
     const from = new Date(now.getFullYear(), now.getMonth() - 1, 1);
@@ -2120,18 +2439,33 @@ function getAnalyticsRange(){
 }
 function _entryDate(h){
   const raw = h?.occurredAt || h?.createdAt || "";
-  const d = new Date(raw);
-  return isNaN(d.getTime()) ? null : d;
+  const key = _businessDateKeyFromTimestamp(raw);
+  return key ? new Date(`${key}T00:00:00`) : null;
 }
+function _operatorEntryFilterOpts(op, extra={}){
+  return {
+    opTg: op?.tg,
+    opId: op?._uuid || op?.operator_id || "",
+    ...extra,
+  };
+}
+
 function _filterApprovedEntries(entries, from, to, opts={}){
-  const onlyOpTg = opts.opTg != null ? String(opts.opTg) : null;
+  const onlyOpTg = opts.opTg != null && opts.opTg !== "" ? String(opts.opTg) : null;
+  const onlyOpId = opts.opId != null && opts.opId !== "" ? String(opts.opId) : null;
+  const fromKey = from ? dateKey(_startOfDay(from)) : "";
+  const toKey = to ? dateKey(_startOfDay(to)) : "";
   return (entries || []).filter(h=>{
     if((h.status || "") !== "approved") return false;
-    if(onlyOpTg && String(h.tg || "") !== onlyOpTg) return false;
-    const d = _entryDate(h);
-    if(!d) return false;
-    if(from && d < from) return false;
-    if(to && d > to) return false;
+    if(onlyOpTg || onlyOpId){
+      const tgMatch = !!(onlyOpTg && String(h.tg || "") === onlyOpTg);
+      const idMatch = !!(onlyOpId && String(h.operatorId || "") === onlyOpId);
+      if(!tgMatch && !idMatch) return false;
+    }
+    const key = _businessDateKeyFromTimestamp(h?.occurredAt || h?.createdAt || "");
+    if(!key) return false;
+    if(fromKey && key < fromKey) return false;
+    if(toKey && key > toKey) return false;
     return true;
   });
 }
@@ -2173,7 +2507,8 @@ function buildDailyRowsFromEntries(entries, from=null, to=null){
   });
   if(from && to){
     const rows = [];
-    for(let d = _startOfDay(from); d <= to; d.setDate(d.getDate()+1)){
+    const periodEnd = _endOfDay(to);
+    for(let d = _startOfDay(from); d <= periodEnd; d.setDate(d.getDate()+1)){
       const k = dateKey(d);
       rows.push({ key:k, date:new Date(d), value:map.get(k) || 0 });
     }
@@ -2206,7 +2541,7 @@ function buildTypeBreakdown(entries, totalFallback=0){
   const map = new Map();
   (entries || []).forEach(e=>{
     const id = (e.typeId || "").trim() || "standard";
-    const meta = INCOME_TYPE_META[id] || { label: (e.type || id), color:"#60a5fa", icon:"•" };
+    const meta = INCOME_TYPE_META[id] || { label: (e.type || id), color:(window.OfUiDesign?OfUiDesign.accent("#60a5fa"):"#60a5fa"), icon:"•" };
     const prev = map.get(id) || { id, name: meta.label, color: meta.color, icon: meta.icon, amount:0, count:0 };
     prev.amount += Math.max(0, Number(e.amt || 0));
     prev.count += 1;
@@ -2292,7 +2627,7 @@ function operatorIncomeDetailHtml(op, opts={}){
   }
   return `<div style="margin-top:4px">
     <div style="font-size:22px;font-weight:800;color:var(--green);margin-bottom:8px">${fmtA(alltime)}</div>
-    <div style="background:rgba(255,255,255,.04);border-radius:10px;padding:10px;font-size:11px;line-height:1.5">
+    <div style="background:var(--wa-40);border-radius:10px;padding:10px;font-size:11px;line-height:1.5">
       <div>OnlyFans: <b style="color:var(--text)">${fmtA(standard)}</b></div>
       <div>Crypto: <b style="color:var(--text)">${fmtA(alt)}</b></div>
       <div>KPI: <b style="color:var(--text)">${kpi}</b></div>
@@ -2301,7 +2636,7 @@ function operatorIncomeDetailHtml(op, opts={}){
 }
 
 function modelIncomeDetailHtml(m){
-  return `<div style="margin-top:8px;background:rgba(255,255,255,.04);border-radius:10px;padding:10px;font-size:11px;line-height:1.5">
+  return `<div style="margin-top:8px;background:var(--wa-40);border-radius:10px;padding:10px;font-size:11px;line-height:1.5">
     <div>Всего: <b style="color:var(--green)">${fmtA(m.alltime_earned||0)}</b></div>
     <div>OnlyFans: <b>${fmtA(m.standard_earned||0)}</b> · Crypto: <b>${fmtA(m.alt_earned||0)}</b> · KPI: <b>${m.kpi_count||0}</b></div>
   </div>`;
@@ -2329,8 +2664,13 @@ function buildModelBreakdown(entries, totalFallback=0){
   const map = new Map();
   (entries || []).forEach(e=>{
     const name = (e.model || "—").trim() || "—";
+    const modelId = String(e.modelId || e.model_id || "").trim();
+    const deletedModel = (typeof DELETED_MODELS !== "undefined" ? DELETED_MODELS : [])
+      .some(m => (modelId && String(m.id || m._uuid) === modelId) || (!modelId && String(m.name || "").trim() === name));
     const prev = map.get(name) || {
       name,
+      modelId,
+      deleted: false,
       color:modelColorByName(name),
       amount:0,
       standardAmount:0,
@@ -2338,6 +2678,8 @@ function buildModelBreakdown(entries, totalFallback=0){
       count:0,
       byType:new Map()
     };
+    prev.modelId = prev.modelId || modelId;
+    prev.deleted = prev.deleted || deletedModel;
     const amt = Math.max(0, Number(e.amt || 0));
     const incomeType = (e.rawTypeId || e.typeId || "").trim();
     prev.amount += amt;
@@ -2357,6 +2699,8 @@ function buildModelBreakdown(entries, totalFallback=0){
       .map(([label, val])=>[label, total>0?Math.round((val/x.amount)*100):0]);
     return {
       name: x.name,
+      modelId: x.modelId,
+      deleted: !!x.deleted,
       color: x.color,
       amount: x.amount,
       count: x.count,
@@ -2474,19 +2818,20 @@ async function loadTeamGoal(){
   }
 }
 
-async function loadAgencyGoal(){
+async function loadAgencyGoal(period){
   try{
-    let r = await GoalApi.getAgencyGoal();
+    const requestedPeriod = period || S.agencyGoalSelectedPeriod || "";
+    let r = await GoalApi.getAgencyGoal(requestedPeriod);
     if(r.status===401){
       const ok = await initAuth();
       if(!ok) return;
-      r = await GoalApi.getAgencyGoal();
+      r = await GoalApi.getAgencyGoal(requestedPeriod);
     }
     if(!r.ok) return;
     const d = await r.json();
     if(!d.ok) return;
-    AGENCY_GOAL = d.agency_goal || null;
-    AGENCY_GOAL_CAN_EDIT = d.can_edit === true;
+    applyAgencyGoalPayload(d.agency_goal || null, d.can_edit === true);
+    return d.agency_goal || null;
   }catch(e){
     console.warn("loadAgencyGoal failed", e);
   }
@@ -2808,6 +3153,7 @@ function mapAdminNotificationRow(n){
     lateIncomeOccurredAt: p.late_income_occurred_at || "",
     occurredAt: n.entry_occurred_at || n.occurred_at || p.late_income_occurred_at || "",
     status: n.status || "new",
+    entryStatus: n.entry_status || "",
     target: p.target || "admin",
     shiftDates: Array.isArray(p.dates) ? p.dates : [],
     shiftPeriodStart: p.period_start || "",

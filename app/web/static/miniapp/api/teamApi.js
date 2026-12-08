@@ -40,6 +40,13 @@
     });
   }
 
+  function teamGoalHistory(teamId) {
+    return global.MiniAppApi.request(
+      `/api/miniapp/teams/${teamId}/goal/history?_ts=${Date.now()}`,
+      { cache: "no-store" }
+    );
+  }
+
   function disbandTeam(teamId, payload) {
     return global.MiniAppApi.request(`/api/miniapp/teams/${teamId}/disband`, {
       method: "POST",
@@ -123,6 +130,10 @@
 
   function listModelsNoStore() {
     return global.MiniAppApi.request(`/api/miniapp/models?_ts=${Date.now()}`, { cache: "no-store" });
+  }
+
+  function listDeactivatedModels() {
+    return global.MiniAppApi.request(`/api/miniapp/models/deactivated?_ts=${Date.now()}`, { cache: "no-store" });
   }
 
   function createOperator(payload) {
@@ -215,6 +226,7 @@
     reorderTeams: reorderTeams,
     saveTeamGoal: saveTeamGoal,
     closeTeamGoal: closeTeamGoal,
+    teamGoalHistory: teamGoalHistory,
     disbandTeam: disbandTeam,
     listTeamArchive: listTeamArchive,
     listTeamRosterEvents: listTeamRosterEvents,
@@ -227,6 +239,7 @@
     listOperators: listOperators,
     listModels: listModels,
     listModelsNoStore: listModelsNoStore,
+    listDeactivatedModels: listDeactivatedModels,
     createOperator: createOperator,
     updateOperator: updateOperator,
     deleteOperator: deleteOperator,

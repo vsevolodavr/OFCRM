@@ -25,7 +25,7 @@ TABLES = (
     "miniapp_expenses",
 )
 
-DEFAULT_PROD_URL = "postgresql://ofbot:REMOVED_DB_PASSWORD@localhost:5432/ofbot_db"
+DEFAULT_PROD_URL = "postgresql://ofbot@localhost:5432/ofbot_db"
 
 
 def _count(conn_url: str, table: str) -> int:

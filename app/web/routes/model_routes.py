@@ -4,6 +4,7 @@ from app.web.miniapp_auth import require_admin, require_auth
 from app.services.model_service import (
     create_model_payload,
     delete_model_payload,
+    get_deactivated_models_payload,
     get_models_payload,
     update_model_payload,
 )
@@ -15,6 +16,12 @@ def register_model_routes(bp):
     @require_auth
     def list_models_route():
         payload, status = get_models_payload()
+        return jsonify_safe(payload, status)
+
+    @bp.route("/models/deactivated", methods=["GET"])
+    @require_admin
+    def list_deactivated_models_route():
+        payload, status = get_deactivated_models_payload()
         return jsonify_safe(payload, status)
 
     @bp.route("/models", methods=["POST"])

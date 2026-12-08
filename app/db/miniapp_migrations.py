@@ -232,6 +232,11 @@ def run_migrations():
         """CREATE INDEX IF NOT EXISTS idx_team_goal_kpi_targets_operator
            ON miniapp_team_goal_kpi_targets (operator_id)"""
     )
+    _try_exec(
+        """CREATE INDEX IF NOT EXISTS idx_team_goals_closed_history
+           ON miniapp_team_goals (team_id, updated_at DESC)
+           WHERE status='closed'"""
+    )
     _exec(
         """CREATE TABLE IF NOT EXISTS miniapp_team_journal (
                id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -604,6 +609,7 @@ def run_migrations():
            )"""
     )
     _try_exec("ALTER TABLE miniapp_agency_goal_settings ADD COLUMN IF NOT EXISTS photo_url text NOT NULL DEFAULT ''")
+    _try_exec("ALTER TABLE miniapp_agency_goal_settings ADD COLUMN IF NOT EXISTS first_half_goal_amount numeric(12,2) NOT NULL DEFAULT 0")
     _try_exec("ALTER TABLE miniapp_agency_goal_history ADD COLUMN IF NOT EXISTS standard_amount numeric(12,2) NOT NULL DEFAULT 0")
     _try_exec("ALTER TABLE miniapp_agency_goal_history ADD COLUMN IF NOT EXISTS alt_amount numeric(12,2) NOT NULL DEFAULT 0")
     _try_exec("ALTER TABLE miniapp_agency_goal_history ADD COLUMN IF NOT EXISTS kpi_count integer NOT NULL DEFAULT 0")
@@ -987,6 +993,28 @@ def run_migrations():
         """CREATE INDEX IF NOT EXISTS idx_miniapp_browser_login_tokens_expires
            ON miniapp_browser_login_tokens (expires_at)"""
     )
+    _exec(
+        """CREATE TABLE IF NOT EXISTS web_login_challenges (
+               id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+               token_hash text NOT NULL UNIQUE,
+               status text NOT NULL DEFAULT 'pending'
+                   CHECK (status IN ('pending','approved','denied','expired','claimed')),
+               expires_at timestamptz NOT NULL,
+               telegram_id bigint,
+               username text,
+               display_name text,
+               approved_at timestamptz,
+               denied_at timestamptz,
+               claimed_at timestamptz,
+               created_at timestamptz NOT NULL DEFAULT now(),
+               user_agent text,
+               ip_address inet
+           )"""
+    )
+    _try_exec(
+        """CREATE INDEX IF NOT EXISTS idx_web_login_challenges_expiry
+           ON web_login_challenges (expires_at, status)"""
+    )
     for key in [
         "income_screens_v1",
         "miniapp_alt_subtypes_20260429",
@@ -1007,6 +1035,7 @@ def run_migrations():
         "miniapp_kpi_subtypes_v1",
         "miniapp_view_as_tokens_v1",
         "miniapp_browser_login_tokens_v1",
+        "web_login_challenges_v1",
     ]:
         _exec(
             """INSERT INTO miniapp_schema_meta(key, value)

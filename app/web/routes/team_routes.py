@@ -6,6 +6,7 @@ from app.services.team_service import (
     reorder_teams_payload,
     save_team_goal_payload,
     save_team_payload,
+    team_goal_history_payload,
     team_archive_payload,
     team_roster_events_payload,
     teams_overview_payload,
@@ -44,6 +45,12 @@ def register_team_routes(bp):
     @require_auth
     def close_team_goal_route(team_id):
         payload, status = close_team_goal_payload(team_id, g.scope, g.user_id)
+        return jsonify_safe(payload, status)
+
+    @bp.route("/teams/<team_id>/goal/history", methods=["GET"])
+    @require_auth
+    def team_goal_history_route(team_id):
+        payload, status = team_goal_history_payload(team_id, g.scope)
         return jsonify_safe(payload, status)
 
     @bp.route("/teams/<team_id>/disband", methods=["POST"])

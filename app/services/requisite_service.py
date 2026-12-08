@@ -21,6 +21,7 @@ from app.repositories.requisites_repo import (
     reactivate_payment_requisite,
     reactivate_requisite_group,
     update_payment_requisite,
+    update_payment_requisites_network_for_group,
     update_requisite_group,
 )
 
@@ -117,8 +118,34 @@ def normalize_requisite_network(payment_type: str, value: str) -> str:
         "ethereum": "Ethereum",
         "sol": "Solana",
         "solana": "Solana",
+        "xrp": "XRP",
+        "ripple": "XRP",
+        "xrp ripple": "XRP",
     }
     return aliases.get(network.lower(), network)
+
+
+def entry_subtype_matches_crypto_requisite(entry_subtype: str, req_network: str, group: dict | None = None) -> bool:
+    subtype = (entry_subtype or "").strip()
+    network = (req_network or "").strip()
+    if not subtype or not network:
+        return False
+    subtype_norm = normalize_requisite_network("crypto", subtype)
+    network_norm = normalize_requisite_network("crypto", network)
+    if subtype_norm == network_norm:
+        return True
+    if group:
+        group_name = (group.get("name") or "").strip()
+        group_match = (group.get("match_value") or "").strip()
+        group_match_norm = normalize_requisite_network("crypto", group_match)
+        group_name_norm = normalize_requisite_network("crypto", group_name)
+        if subtype == group_name and (network_norm == group_match_norm or network_norm == group_name_norm):
+            return True
+        if subtype == group_match and network_norm == group_match_norm:
+            return True
+        if subtype_norm == group_match_norm and network_norm == group_match_norm:
+            return True
+    return False
 
 
 def _build_group_paths(groups: list[dict], to_str_fn) -> dict[str, list[str]]:
@@ -259,14 +286,20 @@ def create_requisite_group_payload(data: dict, to_str_fn):
             return {"ok": False, "error": "bucket_mismatch"}, 400
         if is_protected_requisite_group(parent):
             return {"ok": False, "error": "system_group_protected"}, 409
+    match_kind = parsed["match_kind"]
+    match_value = parsed["match_value"]
+    if bucket == "crypto" and not match_kind and not parent_id:
+        match_kind = "crypto_network"
+    if bucket == "crypto" and match_kind == "crypto_network" and not match_value:
+        match_value = parsed["name"]
     row = insert_requisite_group(
         group_id=str(uuid4()),
         bucket=bucket,
         parent_id=parent_id,
         name=parsed["name"],
         sort_order=parsed["sort_order"],
-        match_kind=parsed["match_kind"],
-        match_value=parsed["match_value"],
+        match_kind=match_kind,
+        match_value=match_value,
     )
     return {"ok": True, "group": serialize_group(row, to_str_fn)}, 200
 
@@ -287,6 +320,9 @@ def update_requisite_group_payload(group_id: str, data: dict, to_str_fn):
     is_active = bool(data.get("is_active", current.get("is_active", True)))
     match_kind = data.get("match_kind") if "match_kind" in data else current.get("match_kind")
     match_value = (data.get("match_value") if "match_value" in data else current.get("match_value") or "").strip()
+    if (match_kind or "").strip() == "crypto_network" and "match_value" not in data:
+        match_value = name
+    prev_match_value = (current.get("match_value") or "").strip()
     row = update_requisite_group(
         group_id=group_id,
         name=name,
@@ -295,6 +331,8 @@ def update_requisite_group_payload(group_id: str, data: dict, to_str_fn):
         match_kind=match_kind,
         match_value=match_value,
     )
+    if (match_kind or "").strip() == "crypto_network" and match_value and match_value != prev_match_value:
+        update_payment_requisites_network_for_group(group_id, normalize_requisite_network("crypto", match_value))
     return {"ok": True, "group": serialize_group(row, to_str_fn)}, 200
 
 

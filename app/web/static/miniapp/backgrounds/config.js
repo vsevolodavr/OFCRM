@@ -8,7 +8,7 @@
 // pages    — переопределение по id страницы (stats, dashboard, income, …)
 //
 const APP_BACKGROUND_CONFIG = {
-  default: "starsWarp",
+  default: "classic",
   pages: {
     // stats: "classic",
     // dashboard: "starsWarp",

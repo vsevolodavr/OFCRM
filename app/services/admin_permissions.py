@@ -66,7 +66,7 @@ def upsert_admin_permissions(user_id: str, permissions: dict, updated_by_user_id
                can_delete_income,
                updated_by_user_id
            )
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
            ON CONFLICT (user_id) DO UPDATE
            SET notifications_enabled=EXCLUDED.notifications_enabled,
                can_approve=EXCLUDED.can_approve,
@@ -98,10 +98,10 @@ def has_admin_permission(
     *,
     is_owner: bool = False,
 ) -> bool:
-    if is_owner:
-        return True
     if permission_name not in ADMIN_PERMISSION_DEFAULTS:
         return False
+    if is_owner and permission_name != "can_delete_income":
+        return True
     if not permissions:
         return bool(ADMIN_PERMISSION_DEFAULTS[permission_name])
     return bool(permissions.get(permission_name, ADMIN_PERMISSION_DEFAULTS[permission_name]))

@@ -2,7 +2,11 @@
 
 from datetime import date, datetime, timedelta, timezone
 
-from app.db.date_range import inclusive_date_range_bounds
+from app.db.date_range import (
+    business_today_iso,
+    entry_business_day,
+    inclusive_date_range_bounds,
+)
 from app.db.pg import pg_one
 from app.repositories import income_repo, operators_repo, payroll_repo, shift_repo
 from app.services.notification_service import admin_notifications_payload, operator_notifications_payload
@@ -13,7 +17,7 @@ from app.services.payroll_service import (
 
 
 def _today_iso() -> str:
-    return datetime.now(timezone.utc).date().isoformat()
+    return business_today_iso()
 
 
 def _month_bounds() -> tuple[str, str]:
@@ -150,7 +154,7 @@ def _operator_income_analytics(operator_id: str | None, date_from: str | None = 
     entries_where, entries_params = _range_where(period_from, period_to, operator_id=operator_id)
     recent_rows = income_repo.list_income_summary_operator(entries_where, entries_params, limit=500)
     today = _today_iso()
-    today_rows = [r for r in recent_rows if str((r.get("occurred_at") or r.get("created_at") or ""))[:10] == today]
+    today_rows = [r for r in recent_rows if entry_business_day(r.get("occurred_at") or r.get("created_at")) == today]
     return {
         "period": {"from": period_from, "to": period_to},
         "total": total,
@@ -211,15 +215,24 @@ def _income_entries_payload(scope, *, limit: int = 120) -> tuple[list[dict], dic
     }
 
 
+def operator_income_entries_today(operator_id: str | None, *, limit: int = 40) -> list[dict]:
+    if not operator_id:
+        return []
+    today = _today_iso()
+    where_sql, params = _range_where(today, today, operator_id=operator_id)
+    return income_repo.list_income_summary_operator(where_sql, params, limit=limit)
+
+
 def income_summary_payload(scope):
-    rows, totals = _income_entries_payload(scope, limit=50)
+    limit = 120 if not getattr(scope, "is_admin", False) else 50
+    rows, totals = _income_entries_payload(scope, limit=limit)
     if not getattr(scope, "is_admin", False) and not getattr(scope, "operator_id", None):
         return {"ok": False, "error": "not an operator"}, 403
     return {
         "ok": True,
         "entries": rows,
         "totals": totals,
-        "meta": {"summary": True, "limit": 50},
+        "meta": {"summary": True, "limit": limit},
     }, 200
 
 

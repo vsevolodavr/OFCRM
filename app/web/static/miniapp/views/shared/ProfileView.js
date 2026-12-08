@@ -1,18 +1,18 @@
 // ═══════════════════════════════════════════════════════════════
 // PROFILE PAGE
 // ═══════════════════════════════════════════════════════════════
-function renderProfile(){
+function renderProfile(targetId=(S.isAdmin && S.page==="project" && S.managementTab==="journal" ? "management-journal" : "page-profile")){
   const profileVm = typeof getProfileScreenVm === "function" ? getProfileScreenVm() : null;
   if(!profileVm){
-    const el=document.getElementById("page-profile");
+    const el=document.getElementById(targetId);
     if(el) el.innerHTML = `<div class="card" style="margin:12px"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div><div style="text-align:center;color:var(--hint);font-size:12px">Загрузка профиля...</div></div>`;
     const loadProfile = typeof ensureScreenLoaded === "function"
       ? ()=>ensureScreenLoaded("profile", { tries: 4, delayMs: 1200 })
       : (typeof loadScreenData === "function" ? ()=>loadScreenData("profile", { force: true, keepStale: true }) : null);
     if(loadProfile){
       loadProfile()
-        .then(()=>renderProfile())
-        .catch(()=>setTimeout(()=>{ if(S.page==="profile") renderProfile(); }, 2000));
+        .then(()=>renderProfile(targetId))
+        .catch(()=>setTimeout(()=>{ if(S.page==="profile" || targetId==="management-journal") renderProfile(targetId); }, 2000));
     }
     return;
   }
@@ -38,13 +38,13 @@ function renderProfile(){
     const typeMeta = t==="kpi"
       ? { dot:"#a78bfa", text:"#c4b5fd", bg:"rgba(167,139,250,.12)", bd:"rgba(167,139,250,.34)" }
       : t==="alt"
-      ? { dot:"#f59e0b", text:"#fbbf24", bg:"rgba(245,158,11,.12)", bd:"rgba(245,158,11,.34)" }
-      : { dot:"#38bdf8", text:"#7dd3fc", bg:"rgba(14,165,233,.12)", bd:"rgba(14,165,233,.32)" };
+      ? { dot:"#f59e0b", text:(window.OfUiDesign?OfUiDesign.accent("#fbbf24"):(window.OfUiDesign?OfUiDesign.accent("#fbbf24"):"#fbbf24")), bg:"rgba(245,158,11,.12)", bd:"rgba(245,158,11,.34)" }
+      : { dot:"#38bdf8", text:(window.OfUiDesign?OfUiDesign.accent("#7dd3fc"):"#7dd3fc"), bg:"rgba(14,165,233,.12)", bd:"rgba(14,165,233,.32)" };
     const tagBg = isNegative ? "rgba(248,113,113,.10)" : typeMeta.bg;
     const tagBorder = isNegative ? "rgba(248,113,113,.28)" : typeMeta.bd;
     const tagColor = isNegative ? "var(--red)" : typeMeta.text;
     const tagDot = isNegative ? "var(--red)" : typeMeta.dot;
-    return `<div style="display:grid;grid-template-columns:70px 1fr auto auto;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid rgba(255,255,255,.04)">
+    return `<div style="display:grid;grid-template-columns:70px 1fr auto auto;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid var(--wa-40)">
       <span style="font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;color:var(--hint)">${time}</span>
       <span style="font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${a.operator || "Оператор"}</span>
       <span style="display:inline-flex;align-items:center;gap:5px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:10px;font-weight:800;letter-spacing:.6px;text-transform:uppercase;color:${tagColor};background:${tagBg};border:1px solid ${tagBorder};border-radius:4px;padding:2px 6px">
@@ -54,18 +54,11 @@ function renderProfile(){
       <span style="font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:18px;font-weight:900;line-height:1;color:${amountColor};white-space:nowrap">${amountText}</span>
     </div>`;
   }).join("");
-  const streamHtml = `<div class="card" style="padding:9px 10px">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
+  const streamHtml = `<div class="card admin-live-stream-card" style="padding:9px 10px">
+    <div class="admin-live-stream-head" style="display:flex;align-items:center;justify-content:flex-start;gap:8px;margin-bottom:6px">
       <div style="display:flex;align-items:center;gap:8px;min-width:0">
         <span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 8px rgba(74,222,128,.8);animation:blinkDot 1.1s ease-in-out infinite"></span>
-        <span style="font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;font-weight:900;letter-spacing:1.4px;color:#36d9ff">ПРЯМОЙ ЭФИР</span>
-      </div>
-      <div style="display:flex;align-items:center;gap:6px;background:rgba(37,99,235,.10);border:1px solid rgba(37,99,235,.22);border-radius:999px;padding:4px 8px;flex-shrink:0">
-        <span style="display:inline-flex;align-items:center;justify-content:center;transform:scale(.56);transform-origin:left center;margin-right:-10px">${ava(S.me || "Admin","#2563eb",34)}</span>
-        <div style="line-height:1.04">
-          <div style="font-size:11px;font-weight:800;max-width:90px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${S.me || "Администратор"}</div>
-          <div style="font-size:10px;color:var(--hint)">admin</div>
-        </div>
+        <span style="font-size:12px;font-weight:800;color:var(--text)">Последние транзакции</span>
       </div>
     </div>
     <div style="background:linear-gradient(180deg,rgba(3,18,40,.54),rgba(3,12,28,.35));border:1px solid rgba(56,189,248,.14);border-radius:10px;padding:6px 8px">
@@ -89,16 +82,16 @@ function renderProfile(){
           ?`<span style="font-size:9px;font-weight:800;color:var(--red);background:rgba(248,113,113,.14);padding:2px 6px;border-radius:999px">запрос на отмену</span>`
           :isAction
           ?`<span style="font-size:9px;font-weight:800;color:var(--blue);background:rgba(37,99,235,.12);padding:2px 6px;border-radius:999px">требует решения</span>`
-          :`<span style="font-size:9px;font-weight:800;color:var(--hint);background:rgba(255,255,255,.07);padding:2px 6px;border-radius:999px">инфо</span>`;
+          :`<span style="font-size:9px;font-weight:800;color:var(--hint);background:var(--wa-70);padding:2px 6px;border-radius:999px">инфо</span>`;
         const cancelBadge=(a.kind==="cancel" || isCancelRequest)
           ?`<span style="font-size:9px;font-weight:900;color:var(--red);background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.35);padding:2px 7px;border-radius:999px;text-transform:uppercase">отмена</span>`
           :"";
         const lateBadge=isLateIncome
-          ?`<span style="font-size:9px;font-weight:900;color:#fbbf24;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.38);padding:2px 7px;border-radius:999px;text-transform:uppercase">долет</span>`
+          ?`<span style="font-size:9px;font-weight:900;color:var(--c-fbbf24,#fbbf24);background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.38);padding:2px 7px;border-radius:999px;text-transform:uppercase">долет</span>`
           :"";
         const amountColor=isKpi?"var(--num-neutral)":((status==="rejected"||isCancelRequest||a.kind==="cancel")?"var(--red)":(isLateIncome?"var(--gold)":"var(--green)"));
-        const cardBg = isSplitReview ? "linear-gradient(180deg,rgba(56,189,248,.16),rgba(56,189,248,.08))" : (isCancelRequest ? "linear-gradient(180deg,rgba(248,113,113,.14),rgba(248,113,113,.07))" : (isLateIncome?"linear-gradient(180deg,rgba(245,158,11,.13),rgba(245,158,11,.06))":(status==='rejected'?'rgba(248,113,113,.06)':status==='approved'?'rgba(74,222,128,.06)':'rgba(255,255,255,.03)')));
-        const cardBorder = isSplitReview ? "rgba(56,189,248,.42)" : (isCancelRequest ? "rgba(248,113,113,.45)" : (isLateIncome?"rgba(245,158,11,.42)":(status==='rejected'?'rgba(248,113,113,.2)':status==='approved'?'rgba(74,222,128,.2)':'rgba(255,255,255,.08)')));
+        const cardBg = isSplitReview ? "linear-gradient(180deg,rgba(56,189,248,.16),rgba(56,189,248,.08))" : (isCancelRequest ? "linear-gradient(180deg,rgba(248,113,113,.14),rgba(248,113,113,.07))" : (isLateIncome?"linear-gradient(180deg,rgba(245,158,11,.13),rgba(245,158,11,.06))":(status==='rejected'?'rgba(248,113,113,.06)':status==='approved'?'rgba(74,222,128,.06)':(window.OfUiDesign?OfUiDesign.ink(.03):'rgba(255,255,255,.03)'))));
+        const cardBorder = isSplitReview ? "rgba(56,189,248,.42)" : (isCancelRequest ? "rgba(248,113,113,.45)" : (isLateIncome?"rgba(245,158,11,.42)":(status==='rejected'?'rgba(248,113,113,.2)':status==='approved'?'rgba(74,222,128,.2)':(window.OfUiDesign?OfUiDesign.ink(.08):'rgba(255,255,255,.08)'))));
         const cardShadow = "";
         const standardOcrText = a.standardOcrReview
           ? ` · OCR ${fmtPay(parseFloat(a.standardOcrReview.detected_total||0))} / ${a.standardOcrReview.detected_count||0} сумм`
@@ -107,14 +100,14 @@ function renderProfile(){
         const detailsLine = `${splitLine}${isCancelRequest?"ЗАПРОС НА ОТМЕНУ · ":isLateIncome?"ДОЛЕТ · ":""}${a.model} · ${a.type}${a.subtype?` · ${a.subtype}`:""}${a.amt?` · ${fmtPay(a.amt)}`:""}${standardOcrText}`;
         const extraDetailsHtml = renderIncomeNoteDetails(a.note || "", {margin:"6px 0 0", size:"10px", requisite:a.requisite});
         const lateIncomeHtml = isLateIncome
-          ? `<div style="margin-top:6px;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.24);border-radius:9px;padding:6px 8px;font-size:10px;color:#fbbf24;font-weight:800">Фактическое поступление: ${fmtDT(a.lateIncomeOccurredAt || a.createdAt)}</div>`
+          ? `<div style="margin-top:6px;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.24);border-radius:9px;padding:6px 8px;font-size:10px;color:var(--c-fbbf24,#fbbf24);font-weight:800">Фактическое поступление: ${fmtDT(a.lateIncomeOccurredAt || a.createdAt)}</div>`
           : "";
         const actionHtml = `${a.hasScreen?`<button onclick="openIncomeScreen('${a.screenToken}')" style="background:rgba(37,99,235,.16);border:1px solid rgba(37,99,235,.28);color:var(--blue);font-size:10px;font-weight:700;padding:5px 8px;border-radius:8px;cursor:pointer">Скрин</button>`:""}
-          <button onclick="openTelegramChat(${a.operatorTgId||0},'${(a.operatorUsername||"").replace(/'/g,"&#39;")}')" style="background:rgba(14,165,233,.16);border:1px solid rgba(14,165,233,.3);color:#38bdf8;font-size:10px;font-weight:700;padding:5px 8px;border-radius:8px;cursor:pointer">✈ Telegram</button>
+          <button onclick="openTelegramChat(${a.operatorTgId||0},'${(a.operatorUsername||"").replace(/'/g,"&#39;")}')" style="background:rgba(14,165,233,.16);border:1px solid rgba(14,165,233,.3);color:var(--c-38bdf8,#38bdf8);font-size:10px;font-weight:700;padding:5px 8px;border-radius:8px;cursor:pointer">✈ Telegram</button>
           ${isAction && status==="new"
             ?`<button onclick="confirmAdminNotificationAction(${idx},'approve')" style="background:rgba(74,222,128,.16);border:1px solid rgba(74,222,128,.28);color:var(--green);font-size:10px;font-weight:800;padding:5px 9px;border-radius:8px;cursor:pointer">✓</button>
                <button onclick="confirmAdminNotificationAction(${idx},'reject')" style="background:rgba(248,113,113,.14);border:1px solid rgba(248,113,113,.24);color:var(--red);font-size:10px;font-weight:800;padding:5px 9px;border-radius:8px;cursor:pointer">✕</button>`
-            :(!isAction?`<button onclick="dismissAdminPayment(${idx})" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);color:var(--hint);font-size:10px;font-weight:700;padding:5px 8px;border-radius:8px;cursor:pointer">✕</button>`:"")}`;
+            :(!isAction?`<button onclick="dismissAdminPayment(${idx})" style="background:var(--wa-60);border:1px solid var(--wa-120);color:var(--hint);font-size:10px;font-weight:700;padding:5px 8px;border-radius:8px;cursor:pointer">✕</button>`:"")}`;
         return `<div style="background:${cardBg};border:1px solid ${cardBorder};${cardShadow}border-radius:12px;padding:8px 9px;margin-bottom:7px">
           <div style="display:flex;align-items:flex-start;gap:8px">
             ${personAva({name:a.operator,color:a.color,telegram_id:a.operatorTgId}, 28)}
@@ -142,11 +135,11 @@ function renderProfile(){
         <div style="font-size:12px;color:var(--hint);margin-bottom:10px">Новых уведомлений от операторов нет</div>
       </div>`;
 
-  document.getElementById("page-profile").innerHTML=`
+  document.getElementById(targetId).innerHTML=`
     ${streamHtml}
 
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
-      <button onclick="openAdminJournal('all')" style="background:rgba(245,158,11,.16);border:1px solid rgba(245,158,11,.36);color:#fbbf24;font-size:12px;font-weight:900;padding:10px 8px;border-radius:10px;cursor:pointer">📒 Журнал</button>
+      <button onclick="openAdminJournal('all')" style="background:rgba(245,158,11,.16);border:1px solid rgba(245,158,11,.36);color:var(--c-fbbf24,#fbbf24);font-size:12px;font-weight:900;padding:10px 8px;border-radius:10px;cursor:pointer">📒 Журнал</button>
       <button onclick="showPaymentRequisitesSheet()" style="background:rgba(74,222,128,.12);border:1px solid rgba(74,222,128,.3);color:var(--green);font-size:11px;font-weight:900;padding:9px 8px;border-radius:10px;cursor:pointer">Реквизиты</button>
     </div>
 
@@ -154,17 +147,17 @@ function renderProfile(){
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px">
         <div class="ct" style="margin-bottom:0">Подтверждение оплат</div>
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end">
-          <span style="font-size:10px;font-weight:800;color:${pendingCount?"var(--blue)":"var(--hint)"};background:${pendingCount?"rgba(37,99,235,.14)":"rgba(255,255,255,.05)"};border:1px solid ${pendingCount?"rgba(37,99,235,.24)":"rgba(255,255,255,.08)"};padding:4px 8px;border-radius:999px">${pendingCount} новых</span>
+          <span style="font-size:10px;font-weight:800;color:${pendingCount?"var(--blue)":"var(--hint)"};background:${pendingCount?"rgba(37,99,235,.14)":(window.OfUiDesign?OfUiDesign.ink(.05):"rgba(255,255,255,.05)")};border:1px solid ${pendingCount?"rgba(37,99,235,.24)":(window.OfUiDesign?OfUiDesign.ink(.08):"rgba(255,255,255,.08)")};padding:4px 8px;border-radius:999px">${pendingCount} новых</span>
         </div>
       </div>
       ${approvalsHtml}
       ${shiftPendingCount?`
-        <button onclick="S.projTab='shifts';goPage('project')" style="width:100%;margin-top:8px;background:rgba(37,99,235,.12);border:1px solid rgba(37,99,235,.28);color:var(--blue);border-radius:10px;padding:10px 12px;font-size:12px;font-weight:800;cursor:pointer">
+        <button onclick="setManagementShifts();goPage('project')" style="width:100%;margin-top:8px;background:rgba(37,99,235,.12);border:1px solid rgba(37,99,235,.28);color:var(--blue);border-radius:10px;padding:10px 12px;font-size:12px;font-weight:800;cursor:pointer">
           ${shiftPendingCount} заявк${shiftPendingCount===1?"а":"и"} на смены — открыть вкладку "Смены"
         </button>`:""}
     </div>
 
-    <button onclick="goPage('wiki')" style="width:100%;display:flex;align-items:center;gap:12px;background:var(--sec);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:16px;cursor:pointer;text-align:left;color:var(--text);margin-bottom:10px">
+    <button onclick="goPage('wiki')" style="width:100%;display:flex;align-items:center;gap:12px;background:var(--sec);border:1px solid var(--wa-80);border-radius:14px;padding:16px;cursor:pointer;text-align:left;color:var(--text);margin-bottom:10px">
       <span style="font-size:24px">📚</span>
       <div style="flex:1">
         <div style="font-weight:600;font-size:15px">Обучение и вики</div>
@@ -172,6 +165,7 @@ function renderProfile(){
       </div>
       <span style="color:var(--hint);font-size:18px">›</span>
     </div>`;
+  if(window.OfUiDesign && typeof OfUiDesign.mountSettings==="function") OfUiDesign.mountSettings(document.getElementById(targetId));
   schedulePersist();
 }
 
@@ -253,9 +247,8 @@ async function saveReqGroup(id="", bucket="", parentId=""){
     payload.bucket = bucket || REQ_ADMIN_BUCKET;
     if(parentId) payload.parent_id = parentId;
   }
-  if(!id && (payload.bucket || bucket || REQ_ADMIN_BUCKET) === "crypto"){
-    // Compatibility for the current operator income screen. The admin no longer
-    // chooses a visible binding, but new Crypto groups still need a legacy key.
+  const cryptoBucket = (payload.bucket || bucket || REQ_ADMIN_BUCKET) === "crypto";
+  if(cryptoBucket){
     payload.match_kind = "crypto_network";
     payload.match_value = name;
   }
@@ -414,7 +407,7 @@ function renderIncomeNoteDetails(note, opts={}){
   const margin = opts.margin || "6px 0 0";
   const size = opts.size || "10px";
   return `<div style="display:grid;gap:5px;margin:${margin}">
-    ${rows.map(([label,value])=>`<button type="button" onclick='copyToClipboard(${escapeHtml(jsArg(value))})' title="Скопировать" style="display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:3px 8px;width:100%;text-align:left;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.08);border-radius:9px;padding:7px 8px;color:var(--text);cursor:pointer">
+    ${rows.map(([label,value])=>`<button type="button" onclick='copyToClipboard(${escapeHtml(jsArg(value))})' title="Скопировать" style="display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:3px 8px;width:100%;text-align:left;background:var(--wa-45);border:1px solid var(--wa-80);border-radius:9px;padding:7px 8px;color:var(--text);cursor:pointer">
       <span style="font-size:${size};font-weight:800;color:var(--hint);text-transform:uppercase;letter-spacing:.3px;min-width:0">${escapeHtml(label)}</span>
       <span style="font-size:9px;color:var(--blue);font-weight:800;white-space:nowrap">копия</span>
       <span style="grid-column:1 / -1;font-size:${size};font-weight:700;line-height:1.25;overflow-wrap:anywhere;word-break:normal;min-width:0">${escapeHtml(value)}</span>
@@ -438,26 +431,26 @@ function renderAgencyGoalCard(){
   const finishBtn = canFix && AGENCY_GOAL_CAN_EDIT
     ? `<button onclick="fixAgencyGoal()" style="margin-top:9px;width:100%;background:linear-gradient(90deg,#16a34a,#22c55e);border:none;color:#fff;font-size:12px;font-weight:900;padding:9px 10px;border-radius:10px;cursor:pointer">${finishLabel}</button>`
     : "";
-  const segments = Array.from({length:10},(_,i)=>`<span style="height:7px;border-radius:999px;background:${i<filled?(done?"linear-gradient(90deg,#22c55e,#86efac)":"linear-gradient(90deg,#f59e0b,#fbbf24)"):"rgba(255,255,255,.09)"};box-shadow:${i<filled?"0 0 10px rgba(245,158,11,.25)":"none"}"></span>`).join("");
+  const segments = Array.from({length:10},(_,i)=>`<span style="height:7px;border-radius:999px;background:${i<filled?(done?"linear-gradient(90deg,#22c55e,#86efac)":"linear-gradient(90deg,#f59e0b,#fbbf24)"):(window.OfUiDesign?OfUiDesign.ink(.09):"rgba(255,255,255,.09)")};box-shadow:${i<filled?"0 0 10px rgba(245,158,11,.25)":"none"}"></span>`).join("");
   const editBtn = AGENCY_GOAL_CAN_EDIT
-    ? `<button onclick="showAgencyGoalHistorySheet()" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--hint);font-size:11px;font-weight:900;padding:5px 8px;border-radius:9px;cursor:pointer">История</button>
-       <button onclick="showAgencyGoalEditSheet()" style="background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.35);color:#fbbf24;font-size:11px;font-weight:900;padding:5px 9px;border-radius:9px;cursor:pointer">Изменить</button>`
+    ? `<button onclick="showAgencyGoalHistorySheet()" style="background:var(--wa-60);border:1px solid var(--wa-140);color:var(--hint);font-size:11px;font-weight:900;padding:5px 8px;border-radius:9px;cursor:pointer">История</button>
+       <button onclick="showAgencyGoalEditSheet()" style="background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.35);color:var(--c-fbbf24,#fbbf24);font-size:11px;font-weight:900;padding:5px 9px;border-radius:9px;cursor:pointer">Изменить</button>`
     : "";
   return `<div style="background:${done?"rgba(34,197,94,.10)":"rgba(245,158,11,.08)"};border:1px solid ${done?"rgba(34,197,94,.28)":"rgba(245,158,11,.30)"};border-radius:14px;padding:12px 13px;margin-bottom:10px">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:9px">
-      <div style="font-size:13px;font-weight:900;color:${done?"var(--green)":"#fbbf24"}">⚡ Цель агентства</div>
+      <div style="font-size:13px;font-weight:900;color:${done?"var(--green)":(window.OfUiDesign?OfUiDesign.accent("#fbbf24"):"#fbbf24")}">⚡ Цель агентства</div>
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end">${editBtn}</div>
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:stretch;margin-bottom:9px">
-      <div style="background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.09);border-radius:11px;padding:8px 9px">
+      <div style="background:var(--wa-55);border:1px solid var(--wa-90);border-radius:11px;padding:8px 9px">
         <div style="font-size:9px;color:var(--hint);text-transform:uppercase;font-weight:900;margin-bottom:3px">Внесено</div>
         <div style="font-size:20px;line-height:1;font-weight:950">${fmtMoneyByRole(total, "earned", total, goal)}</div>
       </div>
       <div style="background:rgba(245,158,11,.09);border:1px solid rgba(245,158,11,.22);border-radius:11px;padding:8px 9px">
-        <div style="font-size:9px;color:#fbbf24;text-transform:uppercase;font-weight:900;margin-bottom:3px">Цель</div>
+        <div style="font-size:9px;color:var(--c-fbbf24,#fbbf24);text-transform:uppercase;font-weight:900;margin-bottom:3px">Цель</div>
         <div style="font-size:20px;line-height:1;font-weight:950;color:var(--gold)">${fmtA(goal)}</div>
       </div>
-      <div style="min-width:58px;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.08);border-radius:11px;color:${done?"var(--green)":"var(--gold)"};font-size:18px;font-weight:950">${pctRaw}%</div>
+      <div style="min-width:58px;display:flex;align-items:center;justify-content:center;background:var(--wa-45);border:1px solid var(--wa-80);border-radius:11px;color:${done?"var(--green)":"var(--gold)"};font-size:18px;font-weight:950">${pctRaw}%</div>
     </div>
     <div style="display:grid;grid-template-columns:repeat(10,1fr);gap:4px;margin-bottom:8px">${segments}</div>
     <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:11px;color:var(--hint)">
@@ -471,9 +464,9 @@ function renderAgencyGoalCard(){
 function showAgencyGoalEditSheet(){
   if(!AGENCY_GOAL_CAN_EDIT){ toast("Нет доступа"); return; }
   const g = AGENCY_GOAL || {};
-  if(!S.agencyGoalEditDraft || S.agencyGoalEditDraft._goalKey !== `${g.goal_amount}|${g.date_from}|${g.date_to}`){
+  if(!S.agencyGoalEditDraft || S.agencyGoalEditDraft._goalKey !== `${g.goal_amount}|${g.first_half_goal_amount}|${g.date_from}|${g.date_to}`){
     S.agencyGoalEditDraft = {
-      _goalKey: `${g.goal_amount}|${g.date_from}|${g.date_to}`,
+      _goalKey: `${g.goal_amount}|${g.first_half_goal_amount}|${g.date_from}|${g.date_to}`,
       photoUrl: String(g.photo_url || ""),
     };
   }
@@ -490,7 +483,8 @@ function showAgencyGoalEditSheet(){
       </div>
     </div>
     <input type="file" id="agency-goal-edit-photo-input" accept="image/*" style="display:none" onchange="onAgencyGoalPhotoPicked(event)">
-    <div class="field"><label>Сумма цели</label><input id="agency-goal-amount" type="number" min="0" step="1" value="${Math.round(Number(g.goal_amount||0))}"></div>
+    <div class="field"><label>1–15</label><input id="agency-goal-first-half" type="number" min="0" step="1" value="${Math.round(Number(g.first_half_goal_amount || 0))}"></div>
+    <div class="field"><label>16–31</label><input id="agency-goal-amount" type="number" min="0" step="1" value="${Math.round(Number(g.goal_amount||0))}"></div>
     <div class="field"><label>Начало периода</label><input id="agency-goal-from" type="date" value="${g.date_from || toIsoDate(new Date())}"></div>
     <div class="field"><label>Конец периода</label><input id="agency-goal-to" type="date" value="${g.date_to || toIsoDate(new Date())}"></div>
     <button class="sheetbtn" onclick="saveAgencyGoal()">Сохранить</button>
@@ -499,13 +493,15 @@ function showAgencyGoalEditSheet(){
 
 async function saveAgencyGoal(){
   const amount = parseFloat(document.getElementById("agency-goal-amount")?.value || "0") || 0;
+  const firstHalfAmount = parseFloat(document.getElementById("agency-goal-first-half")?.value || "0") || 0;
   const dateFrom = (document.getElementById("agency-goal-from")?.value || "").trim();
   const dateTo = (document.getElementById("agency-goal-to")?.value || "").trim();
-  if(amount < 0){ toast("Сумма не может быть меньше 0"); return; }
+  if(amount < 0 || firstHalfAmount < 0){ toast("Сумма не может быть меньше 0"); return; }
   if(!dateFrom || !dateTo){ toast("Укажите даты"); return; }
   try{
     const r = await GoalApi.saveAgencyGoal({
       goal_amount:amount,
+      first_half_goal_amount:firstHalfAmount,
       date_from:dateFrom,
       date_to:dateTo,
       photo_url: String((S.agencyGoalEditDraft && "photoUrl" in S.agencyGoalEditDraft)
@@ -542,27 +538,34 @@ async function showAgencyGoalHistorySheet(){
     const d = await r.json().catch(()=>({}));
     if(r.ok && d.ok) items=d.items||[];
   }catch(e){}
-  const rows = items.length ? items.map(x=>{
+  const rows = items.length ? items.map((x,idx)=>{
     const total=Number(x.agency_total||0);
     const goal=Number(x.goal_amount||0);
     const pct=Number(x.agency_pct||0);
-    return `<div style="background:rgba(255,255,255,.035);border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:10px;margin-bottom:8px">
-      <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
-        <div>
-          <div style="font-size:12px;font-weight:900;color:#fbbf24">${fmtAgencyGoalDate(x.date_from)} - ${fmtAgencyGoalDate(x.date_to)}</div>
-          <div style="font-size:10px;color:var(--hint);margin-top:3px">Завершено: ${fmtDT(x.fixed_at)}</div>
-        </div>
-        <div style="font-size:13px;font-weight:900;color:${total>=goal?"var(--green)":"var(--gold)"}">${pct}%</div>
+    const teams=Array.isArray(x.teams)?x.teams:[];
+    const teamRows=teams.map((t)=>{
+      const teamTotal=Number(t.team_total||0), teamGoal=Number(t.goal_amount||0);
+      const teamColor=teamTotal>=teamGoal?"var(--green)":"var(--gold)";
+      const coverage=Array.isArray(t.covered_periods)?t.covered_periods:[];
+      const coverageLabel=coverage.includes("full_month")?"полный месяц":coverage.length===2?"1–15 + 16–конец":coverage.includes("first_half")?"только 1–15":coverage.includes("second_half")?"только 16–конец":"период";
+      return `<div class="agency-history-team"><div class="agency-history-team-head"><span><b>${escapeHtml(t.team_name||"Команда")}</b><small>${escapeHtml(coverageLabel)} · ${escapeHtml(String(t.date_from||""))} — ${escapeHtml(String(t.date_to||""))}</small></span><strong style="color:${teamColor}">${fmtA(teamTotal)} / ${fmtA(teamGoal)}</strong></div><div class="agency-history-team-meta">OnlyFans ${fmtA(t.standard_amount||0)} · Crypto ${fmtA(t.alt_amount||0)} · KPI ${Number(t.kpi_count||0)}</div></div>`;
+    }).join("");
+    const unplanned=Array.isArray(x.unplanned_goals)?x.unplanned_goals:[];
+    const unplannedRows=unplanned.map((t)=>`<div class="agency-history-team agency-history-team--no-goal"><div class="agency-history-team-head"><span><b>${escapeHtml(t.team_name||"Команда")}</b><small>${escapeHtml(String(t.date_from||""))} — ${escapeHtml(String(t.date_to||""))} · завершено без заданной цели</small></span><strong>${fmtA(Number(t.team_total||0))}</strong></div><div class="agency-history-team-meta">Цель не была задана · OnlyFans ${fmtA(t.standard_amount||0)} · Crypto ${fmtA(t.alt_amount||0)} · KPI ${Number(t.kpi_count||0)}</div></div>`).join("");
+    const details=(teamRows||unplannedRows)?`${teamRows}${unplannedRows}`:`<div class="agency-history-muted">Командные цели за этот период ещё не зафиксированы</div>`;
+    const fixedAt=fmtDT(x.fixed_at);
+    const unallocated=Number(x.unallocated_amount||0);
+    const reconciliation=unallocated>0?`<div class="agency-history-reconcile">Без завершённой командной цели: ${fmtA(unallocated)}</div>`:"";
+    return `<div class="agency-history-card">
+      <button type="button" class="agency-history-toggle" aria-expanded="false" aria-controls="agency-history-detail-${idx}" onclick="toggleAgencyGoalHistoryCard(this,'agency-history-detail-${idx}')">
+        <span><b>${fmtAgencyGoalDate(x.date_from)} - ${fmtAgencyGoalDate(x.date_to)}</b><small>Завершено: ${escapeHtml(fixedAt)}</small></span><strong>${pct}%</strong><i>▾</i>
+      </button>
+      <div class="agency-history-summary">
+        <div><small>Факт</small><b>${fmtMoneyByRole(total, "earned", total, goal)}</b></div>
+        <div><small>Цель</small><b>${fmtA(goal)}</b></div>
       </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:9px">
-        <div style="background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:8px">
-          <div style="font-size:9px;color:var(--hint);font-weight:900;text-transform:uppercase">Факт</div>
-          <div style="font-size:16px;font-weight:900">${fmtMoneyByRole(total, "earned", total, goal)}</div>
-        </div>
-        <div style="background:rgba(245,158,11,.08);border:1px solid rgba(245,158,11,.22);border-radius:10px;padding:8px">
-          <div style="font-size:9px;color:#fbbf24;font-weight:900;text-transform:uppercase">Цель</div>
-          <div style="font-size:16px;font-weight:900;color:var(--gold)">${fmtA(goal)}</div>
-        </div>
+      <div id="agency-history-detail-${idx}" class="agency-history-detail" hidden>
+        <div class="agency-history-detail-title">Команды</div>${details}${reconciliation}
       </div>
     </div>`;
   }).join("") : `<div style="font-size:12px;color:var(--hint);padding:10px 0">Истории пока нет</div>`;
@@ -572,6 +575,14 @@ async function showAgencyGoalHistorySheet(){
     </div>
     <div class="journal-list">${rows}</div>
   </div>`);
+}
+
+function toggleAgencyGoalHistoryCard(button, detailId){
+  const detail=document.getElementById(detailId);
+  if(!detail) return;
+  const expanded=button.getAttribute("aria-expanded")==="true";
+  button.setAttribute("aria-expanded",expanded?"false":"true");
+  detail.hidden=expanded;
 }
 
 function _adminJournalRange(){
@@ -664,7 +675,7 @@ function _adminJournalModeButtonsHtml(){
   const cur = S.adminJournalMode || "day";
   const labels = [["day","День"],["week","Неделя"],["month","Месяц"]];
   return `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:5px">
-    ${labels.map(([id,label])=>`<button onclick="_adminJournalSetMode('${id}')" style="background:${cur===id?"rgba(37,99,235,.2)":"rgba(255,255,255,.06)"};border:1px solid ${cur===id?"rgba(37,99,235,.4)":"rgba(255,255,255,.14)"};color:${cur===id?"var(--blue)":"var(--text)"};font-size:10px;font-weight:900;padding:8px 6px;border-radius:10px;cursor:pointer">${label}</button>`).join("")}
+    ${labels.map(([id,label])=>`<button onclick="_adminJournalSetMode('${id}')" style="background:${cur===id?"rgba(37,99,235,.2)":(window.OfUiDesign?OfUiDesign.ink(.06):"rgba(255,255,255,.06)")};border:1px solid ${cur===id?"rgba(37,99,235,.4)":(window.OfUiDesign?OfUiDesign.ink(.14):"rgba(255,255,255,.14)")};color:${cur===id?"var(--blue)":"var(--text)"};font-size:10px;font-weight:900;padding:8px 6px;border-radius:10px;cursor:pointer">${label}</button>`).join("")}
   </div>`;
 }
 
@@ -704,7 +715,7 @@ function showAdminJournalCalendar(){
       (S.adminJournalRangeTo && iso>=S.adminJournalRangeFrom && iso<=S.adminJournalRangeTo)
     );
     const hasMark = marks.has(d);
-    cells += `<button onclick="_adminJournalPickCalendarDate('${iso}')" style="position:relative;aspect-ratio:1;border-radius:10px;border:1px solid ${inRange?'rgba(59,130,246,.45)':'rgba(255,255,255,.08)'};background:${inRange?'rgba(37,99,235,.18)':'rgba(255,255,255,.04)'};color:${inRange?'#93c5fd':'var(--text)'};font-size:12px;font-weight:700;cursor:pointer">
+    cells += `<button onclick="_adminJournalPickCalendarDate('${iso}')" style="position:relative;aspect-ratio:1;border-radius:10px;border:1px solid ${inRange?'rgba(59,130,246,.45)':(window.OfUiDesign?OfUiDesign.ink(.08):'rgba(255,255,255,.08)')};background:${inRange?'rgba(37,99,235,.18)':(window.OfUiDesign?OfUiDesign.ink(.04):'rgba(255,255,255,.04)')};color:${inRange?'#93c5fd':'var(--text)'};font-size:12px;font-weight:700;cursor:pointer">
       ${d}
       ${hasMark?`<span style="position:absolute;left:50%;bottom:5px;transform:translateX(-50%);width:6px;height:6px;border-radius:50%;background:#22c55e;box-shadow:0 0 6px rgba(34,197,94,.55)"></span>`:""}
     </button>`;
@@ -727,9 +738,77 @@ function showAdminJournalCalendar(){
 
 function _ensureAdminJournalFilters(){
   const J = window.JournalFilterSheets;
-  if(!J) return { types: new Set(), models: new Set(), operators: new Set() };
+  if(!J) return { types: new Set(), models: new Set(), operators: new Set(), requisites: new Set(), kpiSubtypes: new Set() };
   if(!S.adminJournalFilters) S.adminJournalFilters = J.createJournalFilterState();
+  if(!S.adminJournalFilters.kpiSubtypes) S.adminJournalFilters.kpiSubtypes = new Set();
   return S.adminJournalFilters;
+}
+
+function _adminJournalFilterIncludesCrypto(state){
+  return !!(state && state.types && state.types.has("alt"));
+}
+
+function _adminJournalFilterIncludesKpi(state){
+  return !!(state && state.types && state.types.has("kpi"));
+}
+
+function buildAdminJournalRequisiteOptions(allRows){
+  const map = new Map();
+  (typeof PAYMENT_REQUISITES !== "undefined" ? PAYMENT_REQUISITES : []).forEach((r)=>{
+    const id = String(r.id || "").trim();
+    if(!id) return;
+    const title = String(r.title || r.network || r.value || "Реквизит").trim() || "Реквизит";
+    map.set(id, title);
+  });
+  (allRows || []).forEach((row)=>{
+    const req = row && row.requisite;
+    const id = req && req.id ? String(req.id).trim() : "";
+    if(!id || map.has(id)) return;
+    const title = String(req.title || req.network || req.value || "Реквизит").trim() || "Реквизит";
+    map.set(id, title);
+  });
+  return [...map.entries()].sort((a, b)=>a[1].localeCompare(b[1], "ru"));
+}
+
+function buildAdminJournalKpiSubtypeOptions(allRows){
+  const map = new Map();
+  const aliases = new Map();
+  const add = (id, label) => {
+    const key = String(id || "").trim();
+    if(!key) return;
+    const title = String(label || key).trim() || key;
+    const normalized = title.toLocaleLowerCase("ru");
+    const existing = aliases.get(normalized);
+    if(existing){
+      aliases.set(key.toLocaleLowerCase("ru"), existing);
+      return;
+    }
+    if(map.has(key)) return;
+    map.set(key, title);
+    aliases.set(normalized, key);
+  };
+  const catalog = [];
+  if(typeof KPI_SUBTYPES !== "undefined" && Array.isArray(KPI_SUBTYPES)){
+    catalog.push(...KPI_SUBTYPES);
+  }
+  const vmRows = window.MiniAppStore?.getScreenVm?.("income")?.kpi_subtypes;
+  if(Array.isArray(vmRows)) catalog.push(...vmRows);
+  catalog.forEach((s)=>{
+    if(!s || s.is_active === false) return;
+    const id = String(s.label || s.external_id || s.id || "").trim();
+    add(id, s.label || id);
+    if(s.external_id) aliases.set(String(s.external_id).trim().toLocaleLowerCase("ru"), id);
+  });
+  const typeOf = window.JournalFilterSheets?.journalEntryBaseType;
+  (allRows || []).forEach((row)=>{
+    const isKpi = typeOf ? typeOf(row) === "kpi" : (row.kind === "kpi_info" || row.typeId === "kpi");
+    if(!isKpi) return;
+    const id = String(row.subtypeId || row.subtype || "").trim();
+    const label = String(row.subtype || row.subtypeId || "").trim();
+    const canonical = aliases.get(label.toLocaleLowerCase("ru")) || id;
+    add(canonical, label || canonical);
+  });
+  return [...map.entries()].sort((a, b)=>a[1].localeCompare(b[1], "ru"));
 }
 
 function _syncAdminJournalFilterState(){
@@ -792,6 +871,7 @@ function _repaintAdminJournalList(){
         typeOf: J.adminJournalTypeOf,
         modelOf: (r) => journalModelFilterKey(r),
         operatorOf: (r) => r.operatorId || "",
+        requisiteOf: J.journalRowRequisiteId,
       })
     : all;
   const rows = sortByAmountDir(rowsRaw, (n) => Math.abs(Number(n.amt || 0)), "adminJournal");
@@ -802,7 +882,7 @@ function _repaintAdminJournalList(){
     ? `<div style="font-size:11px;color:var(--hint);margin:0 0 8px">Показано ${visibleCount} из ${rows.length} (всего ${all.length})</div>`
     : (rows.length ? `<div style="font-size:11px;color:var(--hint);margin:0 0 8px">Показано ${visibleCount} из ${rows.length}</div>` : "");
   const moreHint = visibleCount < rows.length
-    ? `<button type="button" onclick="S.adminJournalVisibleCount=Math.min((S.adminJournalAllRows||[]).length,(S.adminJournalVisibleCount||60)+60);_repaintAdminJournalList()" style="width:100%;background:rgba(255,255,255,.04);border:1px dashed rgba(255,255,255,.16);color:var(--blue);font-size:12px;font-weight:800;text-align:center;padding:11px 10px;border-radius:11px;cursor:pointer">Нажми чтобы загрузить ещё</button>`
+    ? `<button type="button" onclick="S.adminJournalVisibleCount=Math.min((S.adminJournalAllRows||[]).length,(S.adminJournalVisibleCount||60)+60);_repaintAdminJournalList()" style="width:100%;background:var(--wa-40);border:1px dashed var(--wa-160);color:var(--blue);font-size:12px;font-weight:800;text-align:center;padding:11px 10px;border-radius:11px;cursor:pointer">Нажми чтобы загрузить ещё</button>`
     : "";
   const listHtml = rows.length ? countHint + visibleRows.map(n=>{
     const st=adminJournalCardStyle(n);
@@ -814,16 +894,16 @@ function _repaintAdminJournalList(){
       ? `Период ${n.shiftPeriodStart||"—"} — ${n.shiftPeriodEnd||"—"}${(n.shiftDates||[]).length?` · ${n.shiftDates.length} дн.`:""}`
       : `${splitPrefix}${n.model||"—"} · ${n.type||"—"}${n.subtype?` · ${n.subtype}`:""}${n.amt && n.kind!=="split"?` · ${fmtPay(n.amt)}`:""}`;
     const extraDetailsHtml = renderIncomeNoteDetails(n.note || "", {margin:"6px 0 0", size:"10px", requisite:n.requisite});
-    const lateHtml = n.isLateIncome ? `<div style="margin-top:6px;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.24);border-radius:9px;padding:6px 8px;font-size:10px;color:#fbbf24;font-weight:800">Фактическое поступление: ${fmtDT(n.lateIncomeOccurredAt || n.createdAt)}</div>` : "";
+    const lateHtml = n.isLateIncome ? `<div style="margin-top:6px;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.24);border-radius:9px;padding:6px 8px;font-size:10px;color:var(--c-fbbf24,#fbbf24);font-weight:800">Фактическое поступление: ${fmtDT(n.lateIncomeOccurredAt || n.createdAt)}</div>` : "";
     const cancelHtml = n.kind==="cancel" ? `<div style="margin-top:6px;background:rgba(248,113,113,.1);border:1px solid rgba(248,113,113,.24);border-radius:9px;padding:6px 8px;font-size:10px;color:var(--red);font-weight:800">Платеж удален: ${fmtDT(n.resolvedAt || n.createdAt)}</div>` : "";
-    const statusText = n.status==="approved" ? "подтверждено" : n.status==="rejected" ? "отклонено" : n.status==="dismissed" ? "закрыто" : "новое";
+    const statusText = typeof journalRowStatusLabel === "function" ? journalRowStatusLabel(n) : (String(n.entryStatus || n.status || "").toLowerCase()==="approved" ? "подтверждено" : String(n.status || "").toLowerCase()==="dismissed" ? "закрыто" : "новое");
     return `<div style="background:${st.bg};border:1px solid ${st.border};border-radius:12px;padding:9px 10px;margin-bottom:8px">
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
         <div style="min-width:0">
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
             <span style="font-size:12px;font-weight:900">${escapeHtml(n.operator||"Оператор")}</span>
-            <span style="font-size:9px;font-weight:900;color:${st.color};background:rgba(255,255,255,.06);border:1px solid ${st.border};padding:2px 7px;border-radius:999px;text-transform:uppercase">${st.label}</span>
-            <span style="font-size:9px;font-weight:800;color:var(--hint);background:rgba(255,255,255,.05);padding:2px 6px;border-radius:999px">${statusText}</span>
+            <span style="font-size:9px;font-weight:900;color:${st.color};background:var(--wa-60);border:1px solid ${st.border};padding:2px 7px;border-radius:999px;text-transform:uppercase">${st.label}</span>
+            <span style="font-size:9px;font-weight:800;color:var(--hint);background:var(--wa-50);padding:2px 6px;border-radius:999px">${statusText}</span>
           </div>
           <div style="font-size:11px;color:var(--text);margin-top:3px">${escapeHtml(detailsLine)}</div>
         </div>
@@ -852,6 +932,12 @@ function _adminJournalSubpageAfterRender(){
 }
 
 function _applyAdminJournalFilters(draft, reload){
+  if(!_adminJournalFilterIncludesCrypto(draft)){
+    if(draft.requisites) draft.requisites.clear();
+  }
+  if(!_adminJournalFilterIncludesKpi(draft)){
+    if(draft.kpiSubtypes) draft.kpiSubtypes.clear();
+  }
   S.adminJournalFilters = draft;
   _mirrorAdminJournalFilterState(draft);
   resetAmountSortDir("adminJournal");
@@ -866,14 +952,34 @@ function showAdminJournalFilterSheet(dimension, anchorBtn){
   if(!J || !anchorBtn) return;
   const state = _ensureAdminJournalFilters();
   if(dimension==="type"){
-    J.showJournalFilterPopover("type", { title: "Тип записи", items: ADMIN_JOURNAL_KIND_OPTIONS.filter(x=>x[0]!=="all") }, state, _applyAdminJournalFilters, anchorBtn);
+    J.showJournalFilterPopover("type", {
+      title: "Тип записи",
+      items: ADMIN_JOURNAL_KIND_OPTIONS.filter(x=>x[0]!=="all"),
+      nested: {
+        alt: { title: "Реквизиты", dimension: "requisite" },
+        kpi: { title: "Типы KPI", dimension: "kpiSubtype" },
+      },
+      resolveNestedItems: (typeKey)=>{
+        if(String(typeKey) === "alt") return buildAdminJournalRequisiteOptions(S.adminJournalAllRows);
+        if(String(typeKey) === "kpi") return buildAdminJournalKpiSubtypeOptions(S.adminJournalAllRows);
+        return [];
+      },
+    }, state, _applyAdminJournalFilters, anchorBtn);
     return;
   }
   if(dimension==="operator"){
-    const ops = [...(OPS||[]), ...((DELETED_OPS||[]).filter(d=>!(OPS||[]).some(o=>String(o._uuid)===String(d._uuid))))];
+    const ops = (OPS || []).map(o=>[String(o._uuid), o.name]);
     J.showJournalFilterPopover("operator", {
       title: "Оператор",
-      items: ops.map(o=>[String(o._uuid), `${o.name}${o.removed?" [уволен]":""}`]),
+      items: ops,
+      listFooter: { label: "Удаленные", nestedKey: "__deleted_ops__" },
+      nested: {
+        __deleted_ops__: { title: "Удаленные", dimension: "operator" },
+      },
+      resolveNestedItems: (key)=>{
+        if(String(key) !== "__deleted_ops__") return [];
+        return (DELETED_OPS || []).map(o=>[String(o._uuid), o.name]);
+      },
     }, state, (draft) => _applyAdminJournalFilters(draft, true), anchorBtn);
     return;
   }
@@ -930,7 +1036,7 @@ function renderAdminJournalShell(){
       </div>
       <div style="display:grid;grid-template-columns:1fr auto;gap:8px">
         ${_adminJournalModeButtonsHtml()}
-        <button onclick="showAdminJournalCalendar()" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--text);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">Календарь</button>
+        <button onclick="showAdminJournalCalendar()" style="background:var(--wa-60);border:1px solid var(--wa-140);color:var(--text);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">Календарь</button>
       </div>
       <div class="jf-filter-row">
         <div id="admin-journal-filter-bar" class="jf-filter-row-main">${filterBar}</div>
@@ -951,6 +1057,12 @@ async function renderAdminJournalLoad(){
   if(listEl) listEl.innerHTML = `<div style="font-size:12px;color:var(--hint);padding:12px 4px">Загрузка...</div>`;
   const rg = _adminJournalRange();
   try{
+    if(typeof loadPaymentRequisites === "function"){
+      await loadPaymentRequisites(false).catch(()=>null);
+    }
+    if(typeof loadDeletedOperators === "function"){
+      await loadDeletedOperators().catch(()=>null);
+    }
     _syncAdminJournalFilterState();
     const all = await fetchAdminJournalRows("all", rg);
     S.adminJournalAllRows = all;
@@ -992,26 +1104,26 @@ async function fetchAdminJournalRows(kind, rg){
 }
 
 function adminJournalCardStyle(n){
-  if(n.kind==="split") return {bg:"rgba(56,189,248,.1)", border:"rgba(56,189,248,.32)", color:"#38bdf8", label:"Разделение"};
+  if(n.kind==="split") return {bg:"rgba(56,189,248,.1)", border:"rgba(56,189,248,.32)", color:(window.OfUiDesign?OfUiDesign.accent("#38bdf8"):"#38bdf8"), label:"Разделение"};
   if(n.kind==="cancel") return {bg:"rgba(248,113,113,.07)", border:"rgba(248,113,113,.24)", color:"var(--red)", label:"Отмена"};
-  if(n.isLateIncome) return {bg:"rgba(245,158,11,.08)", border:"rgba(245,158,11,.28)", color:"#fbbf24", label:"Долет"};
+  if(n.isLateIncome) return {bg:"rgba(245,158,11,.08)", border:"rgba(245,158,11,.28)", color:(window.OfUiDesign?OfUiDesign.accent("#fbbf24"):(window.OfUiDesign?OfUiDesign.accent("#fbbf24"):"#fbbf24")), label:"Долет"};
   if(n.kind==="kpi_info") return {bg:"rgba(139,92,246,.07)", border:"rgba(139,92,246,.24)", color:"#c4b5fd", label:"KPI"};
-  if(n.typeId==="alt") return {bg:"rgba(245,158,11,.06)", border:"rgba(245,158,11,.22)", color:"#fbbf24", label:"Crypto"};
+  if(n.typeId==="alt") return {bg:"rgba(245,158,11,.06)", border:"rgba(245,158,11,.22)", color:(window.OfUiDesign?OfUiDesign.accent("#fbbf24"):(window.OfUiDesign?OfUiDesign.accent("#fbbf24"):"#fbbf24")), label:"Crypto"};
   if(n.typeId==="kpi") return {bg:"rgba(196,181,253,.08)", border:"rgba(196,181,253,.22)", color:"#c4b5fd", label:"KPI"};
-  return {bg:"rgba(255,255,255,.035)", border:"rgba(255,255,255,.08)", color:"var(--green)", label:"OnlyFans"};
+  return {bg:(window.OfUiDesign?OfUiDesign.ink(.035):"rgba(255,255,255,.035)"), border:(window.OfUiDesign?OfUiDesign.ink(.08):"rgba(255,255,255,.08)"), color:"var(--green)", label:"OnlyFans"};
 }
 
 function _legacyJournalFilterSelectsHtml(kind, opFilter, modelFilterId, setFnName){
   const kindVal = kind || "all";
   return `<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px">
-    <select onchange="${setFnName}('type', this.value)" style="min-width:0;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--text);font-size:11px;font-weight:800;padding:8px 9px;border-radius:10px;outline:none">
+    <select onchange="${setFnName}('type', this.value)" style="min-width:0;background:var(--wa-60);border:1px solid var(--wa-140);color:var(--text);font-size:11px;font-weight:800;padding:8px 9px;border-radius:10px;outline:none">
       ${ADMIN_JOURNAL_KIND_OPTIONS.map(([id,label])=>`<option value="${id}" ${String(kindVal)===id?"selected":""}>${label}</option>`).join("")}
     </select>
-    <select onchange="${setFnName}('op', this.value)" style="min-width:0;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--text);font-size:11px;font-weight:800;padding:8px 9px;border-radius:10px;outline:none">
+    <select onchange="${setFnName}('op', this.value)" style="min-width:0;background:var(--wa-60);border:1px solid var(--wa-140);color:var(--text);font-size:11px;font-weight:800;padding:8px 9px;border-radius:10px;outline:none">
       <option value="">Все операторы</option>
-      ${[...(OPS||[]), ...((DELETED_OPS||[]).filter(d=>!(OPS||[]).some(o=>String(o._uuid)===String(d._uuid))))].map(o=>`<option value="${o._uuid}" ${String(opFilter)===String(o._uuid)?"selected":""}>${escapeHtml(o.name)}${o.removed?" [уволен]":""}</option>`).join("")}
+      ${(OPS||[]).map(o=>`<option value="${o._uuid}" ${String(opFilter)===String(o._uuid)?"selected":""}>${escapeHtml(o.name)}</option>`).join("")}
     </select>
-    <select id="${modelFilterId}" onchange="${setFnName}('model', this.value)" style="min-width:0;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--text);font-size:11px;font-weight:800;padding:8px 9px;border-radius:10px;outline:none">
+    <select id="${modelFilterId}" onchange="${setFnName}('model', this.value)" style="min-width:0;background:var(--wa-60);border:1px solid var(--wa-140);color:var(--text);font-size:11px;font-weight:800;padding:8px 9px;border-radius:10px;outline:none">
       <option value="">Все модели</option>
     </select>
   </div>`;
@@ -1020,10 +1132,10 @@ function _legacyJournalFilterSelectsHtml(kind, opFilter, modelFilterId, setFnNam
 function _legacyOperatorJournalFilterSelectsHtml(kind){
   const kindVal = kind || "all";
   return `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
-    <select onchange="setOperatorJournalFilter('type', this.value)" style="min-width:0;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--text);font-size:11px;font-weight:800;padding:8px 9px;border-radius:10px;outline:none">
+    <select onchange="setOperatorJournalFilter('type', this.value)" style="min-width:0;background:var(--wa-60);border:1px solid var(--wa-140);color:var(--text);font-size:11px;font-weight:800;padding:8px 9px;border-radius:10px;outline:none">
       ${ADMIN_JOURNAL_KIND_OPTIONS.map(([id,label])=>`<option value="${id}" ${String(kindVal)===id?"selected":""}>${label}</option>`).join("")}
     </select>
-    <select id="operator-journal-model-filter" onchange="setOperatorJournalFilter('model', this.value)" style="min-width:0;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--text);font-size:11px;font-weight:800;padding:8px 9px;border-radius:10px;outline:none">
+    <select id="operator-journal-model-filter" onchange="setOperatorJournalFilter('model', this.value)" style="min-width:0;background:var(--wa-60);border:1px solid var(--wa-140);color:var(--text);font-size:11px;font-weight:800;padding:8px 9px;border-radius:10px;outline:none">
       <option value="">Все модели</option>
     </select>
   </div>`;
@@ -1035,6 +1147,8 @@ function setAdminJournalFilter(kind, value){
   if(kind==="type"){
     state.types.clear();
     if(value && value !== "all") state.types.add(String(value));
+    if(!state.types.has("alt")) state.requisites?.clear();
+    if(!state.types.has("kpi")) state.kpiSubtypes?.clear();
   }else if(kind==="op"){
     state.operators.clear();
     if(value) state.operators.add(String(value));
@@ -1082,15 +1196,20 @@ function _adminJournalFilterBarInnerHtml(){
   const J = window.JournalFilterSheets;
   if(!J) return _legacyJournalFilterSelectsHtml(S.adminJournalKind, S.adminJournalOperatorFilter, "admin-journal-model-filter", "setAdminJournalFilter");
   const opMap = {};
-  [...(OPS||[]), ...((DELETED_OPS||[]).filter(d=>!(OPS||[]).some(o=>String(o._uuid)===String(d._uuid))))].forEach((o)=>{
-    opMap[String(o._uuid)] = `${o.name}${o.removed?" [уволен]":""}`;
+  (OPS||[]).forEach((o)=>{
+    opMap[String(o._uuid)] = o.name;
+  });
+  (DELETED_OPS||[]).forEach((o)=>{
+    opMap[String(o._uuid)] = `${o.name} [уволен]`;
   });
   const modelMap = Object.fromEntries((S.adminJournalModelOptions||[]).map((o)=>[String(o.id), String(o.name)]));
-  return J.renderFilterBar(_ensureAdminJournalFilters(), [
+  const state = _ensureAdminJournalFilters();
+  const dimensions = [
     { id: "type", all: "Все типы", map: _adminJournalTypeLabelMap() },
     { id: "operator", all: "Все операторы", map: opMap },
     { id: "model", all: "Все модели", map: modelMap },
-  ], {
+  ];
+  return J.renderFilterBar(state, dimensions, {
     open: (dim) => `showAdminJournalFilterSheet('${dim.id}', this)`,
     reset: "_resetAdminJournalFilters()",
   });
@@ -1115,7 +1234,7 @@ function showOperatorNotificationsHistory(){
         const shiftChips = n.isShift && (n.shiftDates||[]).length
           ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px">${n.shiftDates.map(ds=>`<span style="font-size:10px;font-weight:700;color:var(--blue);background:rgba(37,99,235,.14);border:1px solid rgba(37,99,235,.24);padding:2px 7px;border-radius:999px">${ds}</span>`).join("")}</div>`
           : "";
-        return `<div style="background:${n.kind.includes('rejected')?'rgba(248,113,113,.06)':n.kind.includes('approved')?'rgba(74,222,128,.06)':'rgba(255,255,255,.03)'};border:1px solid ${n.kind.includes('rejected')?'rgba(248,113,113,.2)':n.kind.includes('approved')?'rgba(74,222,128,.2)':'rgba(255,255,255,.07)'};border-radius:12px;padding:10px;margin-bottom:8px">
+        return `<div style="background:${n.kind.includes('rejected')?'rgba(248,113,113,.06)':n.kind.includes('approved')?'rgba(74,222,128,.06)':(window.OfUiDesign?OfUiDesign.ink(.03):'rgba(255,255,255,.03)')};border:1px solid ${n.kind.includes('rejected')?'rgba(248,113,113,.2)':n.kind.includes('approved')?'rgba(74,222,128,.2)':(window.OfUiDesign?OfUiDesign.ink(.07):'rgba(255,255,255,.07)')};border-radius:12px;padding:10px;margin-bottom:8px">
         <div style="display:flex;justify-content:space-between;gap:8px">
           <div style="font-size:12px;font-weight:700">${n.title||"Уведомление"}</div>
           <span style="font-size:10px;color:${n.status==='new'?'var(--blue)':'var(--hint)'}">${n.status==='new'?'новое':'прочитано'}</span>
@@ -1127,7 +1246,7 @@ function showOperatorNotificationsHistory(){
         <div style="font-size:10px;color:var(--hint);margin-top:2px">Отправка: ${fmtDT(n.requestedAt||n.createdAt)}${n.decisionAt?` · Решение: ${fmtDT(n.decisionAt)}`:""}</div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px">
           ${n.screenToken?`<button onclick="openIncomeScreen('${n.screenToken}')" style="background:rgba(37,99,235,.16);border:1px solid rgba(37,99,235,.28);color:var(--blue);font-size:10px;font-weight:700;padding:6px 9px;border-radius:9px;cursor:pointer">Скрин</button>`:""}
-          ${n.operatorTgId?`<button onclick="openTelegramChat(${n.operatorTgId||0},'')" style="background:rgba(14,165,233,.16);border:1px solid rgba(14,165,233,.3);color:#38bdf8;font-size:10px;font-weight:700;padding:6px 9px;border-radius:9px;cursor:pointer">✈ Telegram</button>`:""}
+          ${n.operatorTgId?`<button onclick="openTelegramChat(${n.operatorTgId||0},'')" style="background:rgba(14,165,233,.16);border:1px solid rgba(14,165,233,.3);color:var(--c-38bdf8,#38bdf8);font-size:10px;font-weight:700;padding:6px 9px;border-radius:9px;cursor:pointer">✈ Telegram</button>`:""}
         </div>
       </div>`;}).join(""):`<div style="font-size:12px;color:var(--hint);padding:10px 0">Уведомлений пока нет</div>`}
     </div>
@@ -1247,7 +1366,7 @@ function _operatorJournalCalendarHtml(){
       (S.operatorJournalRangeTo && iso>=S.operatorJournalRangeFrom && iso<=S.operatorJournalRangeTo)
     );
     const marked = marks.has(iso);
-    cells += `<button onclick="_operatorJournalPickCalendarDate('${iso}')" style="position:relative;aspect-ratio:1;border-radius:10px;border:1px solid ${inRange?'rgba(59,130,246,.45)':'rgba(255,255,255,.08)'};background:${inRange?'rgba(37,99,235,.18)':'rgba(255,255,255,.04)'};color:${inRange?'#93c5fd':'var(--text)'};font-size:12px;font-weight:700;cursor:pointer">
+    cells += `<button onclick="_operatorJournalPickCalendarDate('${iso}')" style="position:relative;aspect-ratio:1;border-radius:10px;border:1px solid ${inRange?'rgba(59,130,246,.45)':(window.OfUiDesign?OfUiDesign.ink(.08):'rgba(255,255,255,.08)')};background:${inRange?'rgba(37,99,235,.18)':(window.OfUiDesign?OfUiDesign.ink(.04):'rgba(255,255,255,.04)')};color:${inRange?'#93c5fd':'var(--text)'};font-size:12px;font-weight:700;cursor:pointer">
       ${d}
       ${marked?`<span style="position:absolute;right:6px;top:5px;width:5px;height:5px;border-radius:999px;background:#fbbf24"></span>`:""}
     </button>`;
@@ -1329,22 +1448,22 @@ function _repaintOperatorJournalList(){
   const visibleRows = rows.slice(0, visibleCount);
   const countHint = rows.length ? `<div style="font-size:11px;color:var(--hint);margin:0 0 8px">Показано ${visibleCount} из ${rows.length}</div>` : "";
   const moreHint = visibleCount < rows.length
-    ? `<button type="button" onclick="S.operatorJournalVisibleCount=Math.min((S.operatorJournalAllRows||[]).length,(S.operatorJournalVisibleCount||60)+60);_repaintOperatorJournalList()" style="width:100%;background:rgba(255,255,255,.04);border:1px dashed rgba(255,255,255,.16);color:var(--blue);font-size:12px;font-weight:800;text-align:center;padding:11px 10px;border-radius:11px;cursor:pointer">Нажми чтобы загрузить ещё</button>`
+    ? `<button type="button" onclick="S.operatorJournalVisibleCount=Math.min((S.operatorJournalAllRows||[]).length,(S.operatorJournalVisibleCount||60)+60);_repaintOperatorJournalList()" style="width:100%;background:var(--wa-40);border:1px dashed var(--wa-160);color:var(--blue);font-size:12px;font-weight:800;text-align:center;padding:11px 10px;border-radius:11px;cursor:pointer">Нажми чтобы загрузить ещё</button>`
     : "";
   const listHtml = rows.length ? countHint + visibleRows.map(n=>{
     const st=adminJournalCardStyle(n);
     const detailsLine = `${n.model||"—"} · ${n.type||"—"}${n.subtype?` · ${n.subtype}`:""}${n.amt?` · ${fmtPay(n.amt)}`:""}`;
     const extraDetailsHtml = renderIncomeNoteDetails(n.note || "", {margin:"6px 0 0", size:"10px", requisite:n.requisite});
-    const lateHtml = n.isLateIncome ? `<div style="margin-top:6px;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.24);border-radius:9px;padding:6px 8px;font-size:10px;color:#fbbf24;font-weight:800">Фактическое поступление: ${fmtDT(n.lateIncomeOccurredAt || n.createdAt)}</div>` : "";
+    const lateHtml = n.isLateIncome ? `<div style="margin-top:6px;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.24);border-radius:9px;padding:6px 8px;font-size:10px;color:var(--c-fbbf24,#fbbf24);font-weight:800">Фактическое поступление: ${fmtDT(n.lateIncomeOccurredAt || n.createdAt)}</div>` : "";
     const cancelHtml = n.kind==="cancel" ? `<div style="margin-top:6px;background:rgba(248,113,113,.1);border:1px solid rgba(248,113,113,.24);border-radius:9px;padding:6px 8px;font-size:10px;color:var(--red);font-weight:800">Платеж удален: ${fmtDT(n.resolvedAt || n.createdAt)}</div>` : "";
-    const statusText = n.status==="approved" ? "подтверждено" : n.status==="rejected" ? "отклонено" : n.status==="dismissed" ? "закрыто" : n.status==="pending_admin" ? "на подтверждении" : "новое";
+    const statusText = typeof journalRowStatusLabel === "function" ? journalRowStatusLabel(n) : (String(n.entryStatus || n.status || "").toLowerCase()==="approved" ? "подтверждено" : String(n.status || "").toLowerCase()==="dismissed" ? "закрыто" : "новое");
     return `<div style="background:${st.bg};border:1px solid ${st.border};border-radius:12px;padding:9px 10px;margin-bottom:8px">
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
         <div style="min-width:0">
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
             <span style="font-size:12px;font-weight:900">${escapeHtml(n.operator||"Оператор")}</span>
-            <span style="font-size:9px;font-weight:900;color:${st.color};background:rgba(255,255,255,.06);border:1px solid ${st.border};padding:2px 7px;border-radius:999px;text-transform:uppercase">${st.label}</span>
-            <span style="font-size:9px;font-weight:800;color:var(--hint);background:rgba(255,255,255,.05);padding:2px 6px;border-radius:999px">${statusText}</span>
+            <span style="font-size:9px;font-weight:900;color:${st.color};background:var(--wa-60);border:1px solid ${st.border};padding:2px 7px;border-radius:999px;text-transform:uppercase">${st.label}</span>
+            <span style="font-size:9px;font-weight:800;color:var(--hint);background:var(--wa-50);padding:2px 6px;border-radius:999px">${statusText}</span>
           </div>
           <div style="font-size:11px;color:var(--text);margin-top:3px">${escapeHtml(detailsLine)}</div>
         </div>
@@ -1450,7 +1569,7 @@ function renderOperatorJournalShell(){
       </div>
       <div style="display:grid;grid-template-columns:1fr auto;gap:8px">
         <button onclick="_operatorJournalToggleMode()" style="background:rgba(37,99,235,.14);border:1px solid rgba(37,99,235,.26);color:var(--blue);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">${_operatorJournalModeButtonLabel()}</button>
-        <button onclick="showOperatorJournalCalendar()" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--text);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">Календарь</button>
+        <button onclick="showOperatorJournalCalendar()" style="background:var(--wa-60);border:1px solid var(--wa-140);color:var(--text);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">Календарь</button>
       </div>
       <div id="operator-journal-filter-bar">${filterBar}</div>
     </div>

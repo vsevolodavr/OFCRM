@@ -11,6 +11,11 @@ def get_models_payload():
     return {"ok": True, "models": models}, 200
 
 
+def get_deactivated_models_payload():
+    models = get_models_sorted(include_inactive=True)
+    return {"ok": True, "models": [m for m in models if not bool(m.get("is_active"))]}, 200
+
+
 def create_model_payload(data: dict, actor_user_id: str | None = None):
     name = (data.get("name") or "").strip()
     joined_at = data.get("joined_at") or datetime.now(timezone.utc).date().isoformat()

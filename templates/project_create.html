@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Новый проект OF Bot</title>
+  <script src="/static/project-create.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>Новый проект</h1>
+    <form id="create-project">
+      <p><label>Telegram ID владельца <input name="owner" inputmode="numeric" required></label></p>
+      <p><label>Токен нового бота <input name="token" type="password" autocomplete="off" required></label></p>
+      <button type="submit">Создать проект</button>
+    </form>
+    <p id="result" role="status"></p>
+  </main>
+</body>
+</html>

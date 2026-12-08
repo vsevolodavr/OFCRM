@@ -255,7 +255,7 @@
   function renderJournalCardSafe(slide) {
     const accent = slide.accent || "#14532d";
     const teamLine = slide.teamLabel
-      ? `<div style="font-size:10px;color:rgba(255,255,255,.55);font-weight:800;margin-bottom:2px">${escapeHtml(slide.teamLabel)}</div>`
+      ? `<div style="font-size:10px;color:var(--wa-550);font-weight:800;margin-bottom:2px">${escapeHtml(slide.teamLabel)}</div>`
       : "";
     const clickable = slide.action && slide.action.type !== "none";
     const actionAttr = clickable ? `data-insight-action="${escapeHtml(slide.id || "")}"` : "";
@@ -334,7 +334,7 @@
       </div>
       <div style="display:grid;grid-template-columns:1fr auto;gap:8px;margin-bottom:8px">
         <button type="button" onclick="insightJournalToggleMode()" style="background:rgba(37,99,235,.14);border:1px solid rgba(37,99,235,.26);color:var(--blue);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">${escapeHtml(modeButtonLabel(session))}</button>
-        <button type="button" onclick="showInsightJournalCalendar()" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--text);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">Календарь</button>
+        <button type="button" onclick="showInsightJournalCalendar()" style="background:var(--wa-60);border:1px solid var(--wa-140);color:var(--text);font-size:11px;font-weight:800;padding:8px 10px;border-radius:10px;cursor:pointer">Календарь</button>
       </div>`;
     }
 
@@ -353,7 +353,7 @@
       </div>`;
     }
     if (showOpFilter) {
-      filters += `<select onchange="setInsightJournalOperatorFilter(this.value)" style="width:100%;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);color:var(--text);font-size:11px;font-weight:800;padding:8px 9px;border-radius:10px;outline:none;margin-bottom:4px">
+      filters += `<select onchange="setInsightJournalOperatorFilter(this.value)" style="width:100%;background:var(--wa-60);border:1px solid var(--wa-140);color:var(--text);font-size:11px;font-weight:800;padding:8px 9px;border-radius:10px;outline:none;margin-bottom:4px">
         <option value="">Все операторы</option>
         ${ops.map((o) => `<option value="${escapeHtml(o.id)}" ${String(session.operatorFilter) === String(o.id) ? "selected" : ""}>${escapeHtml(o.name)}</option>`).join("")}
       </select>`;
@@ -507,7 +507,7 @@
         (!session.rangeTo && iso === session.rangeFrom)
         || (session.rangeTo && iso >= session.rangeFrom && iso <= session.rangeTo)
       );
-      cells += `<button type="button" onclick="insightJournalPickDate('${iso}')" style="aspect-ratio:1;border-radius:10px;border:1px solid ${inRangeSel ? "rgba(59,130,246,.45)" : "rgba(255,255,255,.08)"};background:${inRangeSel ? "rgba(37,99,235,.18)" : "rgba(255,255,255,.04)"};color:${inRangeSel ? "#93c5fd" : "var(--text)"};font-size:12px;font-weight:700;cursor:pointer">${d}</button>`;
+      cells += `<button type="button" onclick="insightJournalPickDate('${iso}')" style="aspect-ratio:1;border-radius:10px;border:1px solid ${inRangeSel ? "rgba(59,130,246,.45)" : (window.OfUiDesign?OfUiDesign.ink(.08):"rgba(255,255,255,.08)")};background:${inRangeSel ? "rgba(37,99,235,.18)" : (window.OfUiDesign?OfUiDesign.ink(.04):"rgba(255,255,255,.04)")};color:${inRangeSel ? "#93c5fd" : "var(--text)"};font-size:12px;font-weight:700;cursor:pointer">${d}</button>`;
     }
     if (typeof global.showSheet === "function") {
       global.showSheet(`<h3>Календарь</h3>

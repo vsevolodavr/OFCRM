@@ -20,11 +20,12 @@ def list_income_payload(is_admin: bool, operator_id: str | None, date_from: str,
     where_parts: list[str] = []
     params: list = []
     start_ts, end_ts = inclusive_date_range_bounds(date_from or None, date_to or None)
+    occurred_expr = "COALESCE(ie.occurred_at, ie.created_at)"
     if start_ts is not None:
-        where_parts.append("ie.occurred_at >= %s")
+        where_parts.append(f"{occurred_expr} >= %s")
         params.append(start_ts)
     if end_ts is not None:
-        where_parts.append("ie.occurred_at < %s")
+        where_parts.append(f"{occurred_expr} < %s")
         params.append(end_ts)
 
     if is_admin:

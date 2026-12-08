@@ -58,6 +58,14 @@
     font-size:34px;
     line-height:1.05;
   }
+  .agency-name{
+    margin:-2px 0 14px;
+    color:#9fb0ce;
+    font-size:15px;
+    font-weight:700;
+    line-height:1.2;
+    white-space:nowrap;
+  }
   .lead{
     margin:0;
     color:var(--muted);
@@ -87,6 +95,16 @@
   .login-btn:disabled{
     cursor:not-allowed;
     opacity:.62;
+  }
+  a.login-btn{
+    margin-top:10px;
+    text-decoration:none;
+    box-sizing:border-box;
+  }
+  .login-btn--bot{
+    background:rgba(56,189,248,.12);
+    border:1px solid rgba(56,189,248,.35);
+    color:#bae6fd;
   }
   .status{
     margin-top:18px;
@@ -138,8 +156,8 @@
 <body>
   <main class="shell">
     <div class="eyebrow">Telegram Login</div>
-    <h1>Вход в OFBOT через Telegram</h1>
-    <p class="lead">Подтвердите аккаунт Telegram. После подтверждения эта же вкладка откроет приложение с вашим профилем.</p>
+    <h1>Вход в OFBOT</h1>
+    <div class="agency-name">Only Cash SYNDICATE</div>
 
     {% if error_code %}
     <div class="status error">
@@ -151,6 +169,8 @@
       Telegram-авторизация не прошла проверку. Повторите вход.
       {% elif error_code == "invalid_browser_login_token" %}
       Одноразовая ссылка недействительна или уже использована.
+      {% elif error_code == "legacy_login_link" %}
+      Старая ссылка входа больше не используется. Запустите вход через бота заново.
       {% else %}
       Вход не выполнен: {{ error_code }}.
       {% endif %}
@@ -164,6 +184,9 @@
     <section class="card">
       {% if telegram_bot_id %}
       <button id="telegramLoginButton" class="login-btn" type="button">Войти через Telegram</button>
+      {% if bot_username %}
+      <button id="botLoginButton" class="login-btn login-btn--bot" type="button">Войти через бота</button>
+      {% endif %}
       <div id="telegramLoginStatus" class="status info" hidden>Ожидаю подтверждение Telegram...</div>
       {% else %}
       <div class="status error">Не удалось определить Telegram bot id. Проверь `BOT_TOKEN` или конфигурацию веб-сервиса.</div>
@@ -172,9 +195,6 @@
 
     <div class="actions">
       <a class="link-btn" href="{{ next_path }}">Вернуться в приложение</a>
-      {% if bot_username %}
-      <a class="link-btn" href="https://t.me/{{ bot_username }}" target="_blank" rel="noreferrer">Открыть бота</a>
-      {% endif %}
     </div>
   </main>
 
@@ -186,6 +206,8 @@
       const callbackUrl = "{{ callback_url }}";
       const button = document.getElementById("telegramLoginButton");
       const status = document.getElementById("telegramLoginStatus");
+      const botButton = document.getElementById("botLoginButton");
+      const csrfToken = "{{ csrf_token }}";
 
       function setStatus(text, isError) {
         if (!status) return;
@@ -223,6 +245,56 @@
             redirectWithTelegramUser(user);
           }
         );
+      });
+
+      botButton.addEventListener("click", async function () {
+        botButton.disabled = true;
+        setStatus("Создаю запрос на подтверждение в Telegram...", false);
+        try {
+          const start = await fetch("/web/login/start", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {"X-CSRF-Token": csrfToken}
+          });
+          const data = await start.json();
+          if (!start.ok || !data.deep_link) throw new Error("start_failed");
+          window.open(data.deep_link, "_blank", "noopener");
+          setStatus("Подтвердите вход в Telegram. Эта страница продолжит проверку автоматически.", false);
+          const deadline = Date.now() + 10 * 60 * 1000;
+          let delay = 1000;
+          // The page is normally hidden while Telegram is in the foreground.
+          // Keep polling so returning to the browser can claim the approval.
+          while (Date.now() < deadline) {
+            await new Promise(resolve => setTimeout(resolve, delay));
+            const poll = await fetch("/web/login/status?token=" + encodeURIComponent(data.token), {
+              credentials: "same-origin",
+              cache: "no-store"
+            });
+            const state = await poll.json();
+            if (["denied", "expired"].includes(state.status)) {
+              setStatus(state.status === "denied" ? "Вход отменён в Telegram." : "Запрос на вход истёк.", true);
+              botButton.disabled = false;
+              return;
+            }
+            if (state.status === "approved") {
+              const claim = await fetch("/web/login/claim", {
+                method: "POST",
+                credentials: "same-origin",
+                headers: {"Content-Type": "application/json", "X-CSRF-Token": csrfToken},
+                body: JSON.stringify({token: data.token})
+              });
+              if (!claim.ok) throw new Error("claim_failed");
+              window.location.assign("{{ next_path }}");
+              return;
+            }
+            delay = Math.min(5000, delay + 500);
+          }
+          if (Date.now() >= deadline) setStatus("Время ожидания истекло. Начните вход заново.", true);
+        } catch (_error) {
+          setStatus("Не удалось запустить вход через бота. Повторите попытку.", true);
+        } finally {
+          botButton.disabled = false;
+        }
       });
     })();
   </script>

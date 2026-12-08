@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from uuid import uuid4
 
 from app.repositories import miniapp_meta_repo
 from app.repositories import teams_repo
 from app.services.access import OWNER_TELEGRAM_IDS, primary_team_id
+from app.services.goal_service import is_calendar_goal_period
 
 
 def _str(v):
@@ -15,6 +16,61 @@ def _str(v):
 
 def _money(v):
     return round(float(v or 0), 2)
+
+
+def _team_goal_history_item(row: dict) -> dict:
+    payload = _payload_json_dict(row.get("payload_json"))
+    snapshot = payload.get("snapshot") if isinstance(payload.get("snapshot"), dict) else {}
+    operators = snapshot.get("operators") if isinstance(snapshot.get("operators"), list) else []
+    normalized_operators = []
+    for operator in operators:
+        if not isinstance(operator, dict):
+            continue
+        target = _money(operator.get("target_amount", operator.get("target")))
+        total = _money(operator.get("total_amount"))
+        if not total:
+            total = _money(operator.get("standard_amount")) + _money(operator.get("alt_amount"))
+        pct = int(operator.get("pct") or (round(total / target * 100) if target > 0 else 0))
+        status = str(operator.get("status") or "")
+        if not status:
+            status = "overperformed" if target > 0 and total > target else (
+                "completed" if target > 0 and total >= target else
+                "underperformed" if target > 0 else "no_target"
+            )
+        normalized_operators.append({
+            "operator_id": _str(operator.get("operator_id")),
+            "telegram_id": operator.get("telegram_id"),
+            "name": operator.get("name") or "Оператор",
+            "target": target,
+            "total": total,
+            "pct": pct,
+            "status": status,
+            "standard_amount": _money(operator.get("standard_amount")),
+            "alt_amount": _money(operator.get("alt_amount")),
+            "kpi_target_total": int(operator.get("kpi_target_total", operator.get("target_kpi")) or 0),
+            "kpi_done_total": int(operator.get("kpi_done_total") or operator.get("kpi_count") or 0),
+            "kpi_targets_by_subtype": operator.get("kpi_targets_by_subtype") or {},
+            "kpi_done_by_subtype": operator.get("kpi_done_by_subtype") or {},
+        })
+    return {
+        "id": _str(row.get("id")),
+        "goal_id": _str(snapshot.get("goal_id") or row.get("id")),
+        "team_id": _str(snapshot.get("team_id") or row.get("team_id")),
+        "team_name": snapshot.get("team_name") or "",
+        "goal_amount": _money(snapshot.get("goal_amount", row.get("goal_amount"))),
+        "date_from": str(snapshot.get("date_from") or row.get("date_from") or ""),
+        "date_to": str(snapshot.get("date_to") or row.get("date_to") or ""),
+        "team_total": _money(snapshot.get("team_total")),
+        "team_pct": int(snapshot.get("goal_percent") or 0),
+        "standard_amount": _money(snapshot.get("standard_amount")),
+        "alt_amount": _money(snapshot.get("alt_amount")),
+        "kpi_count": int(snapshot.get("kpi_count") or 0),
+        "close_reason": payload.get("close_reason") or "",
+        "fixed_at": payload.get("closed_at") or row.get("updated_at") or row.get("created_at"),
+        "fixed_by_user_id": payload.get("closed_by_user_id"),
+        "details_available": bool(operators),
+        "operators": normalized_operators,
+    }
 
 
 def _payload_json_dict(raw):
@@ -209,6 +265,44 @@ def _goal_period_bounds(goal, default_from: str, default_to: str) -> tuple[str, 
     return default_from, default_to
 
 
+def _valid_goal_period(date_from: str, date_to: str) -> bool:
+    try:
+        parsed_from = datetime.strptime(date_from, "%Y-%m-%d").date()
+        parsed_to = datetime.strptime(date_to, "%Y-%m-%d").date()
+    except Exception:
+        return False
+    return is_calendar_goal_period(parsed_from, parsed_to)
+
+
+def _allowed_next_goal_periods(team_id: str) -> set[tuple[str, str]]:
+    latest = teams_repo.get_latest_goal(team_id)
+    if latest and latest.get("status") == "active":
+        return {(str(latest.get("date_from")), str(latest.get("date_to")))}
+    today = datetime.now(timezone.utc).date()
+    if latest and latest.get("date_to"):
+        try:
+            start = datetime.strptime(str(latest.get("date_to")), "%Y-%m-%d").date() + timedelta(days=1)
+        except Exception:
+            start = today
+    else:
+        start = date(today.year, today.month, 1 if today.day <= 15 else 16)
+    month_end = date(
+        start.year + (1 if start.month == 12 else 0),
+        1 if start.month == 12 else start.month + 1,
+        1,
+    ) - timedelta(days=1)
+    if start.day <= 1:
+        return {
+            (date(start.year, start.month, 1).isoformat(), date(start.year, start.month, 15).isoformat()),
+            (date(start.year, start.month, 1).isoformat(), month_end.isoformat()),
+        }
+    return {(date(start.year, start.month, 16).isoformat(), month_end.isoformat())}
+
+
+def _validate_next_goal_period(team_id: str, date_from: str, date_to: str) -> bool:
+    return (date_from, date_to) in _allowed_next_goal_periods(team_id)
+
+
 def _goal_days_elapsed(date_from: str, date_to: str) -> int:
     try:
         dt_from = datetime.strptime(str(date_from), "%Y-%m-%d").date()
@@ -369,6 +463,7 @@ def _team_payload(team, members, goal, targets, kpi_targets_map, metrics, operat
                 "name": m.get("display_name") or m.get("telegram_username") or "Operator",
                 "username": m.get("telegram_username") or "",
                 "photo_url": m.get("photo_url") or "",
+                "avatar_color": m.get("avatar_color") or "",
                 "role": m.get("role") or "operator",
                 "is_active": bool(m.get("is_active", True)),
                 "employment_status": "fired" if not bool(m.get("is_active", True)) else "active",
@@ -791,6 +886,14 @@ def save_team_payload(data: dict, scope, user_id: str):
             else:
                 date_from = date_from or month_from
                 date_to = date_to or month_to
+            if not _valid_goal_period(date_from, date_to):
+                return {"ok": False, "error": "goal_period_must_be_calendar_half_or_month"}, 400
+            if not _validate_next_goal_period(team_id, date_from, date_to):
+                return {
+                    "ok": False,
+                    "error": "goal_period_skips_previous_period",
+                    "allowed_periods": sorted(_allowed_next_goal_periods(team_id)),
+                }, 400
             goal = teams_repo.upsert_team_goal(team_id, goal_amount, 0, date_from, date_to, user_id)
             teams_repo.replace_goal_targets(_str(goal.get("id")), targets, user_id)
             if "kpi_targets" in goal_data:
@@ -815,6 +918,14 @@ def save_team_goal_payload(team_id: str, data: dict, scope, user_id: str):
         return {"ok": False, "error": "goal_distribution_mismatch", "distributed": total_targets, "goal_amount": goal_amount}, 400
     date_from = (data.get("date_from") or teams_repo.current_month_bounds()[0]).strip()
     date_to = (data.get("date_to") or teams_repo.current_month_bounds()[1]).strip()
+    if not _valid_goal_period(date_from, date_to):
+        return {"ok": False, "error": "goal_period_must_be_calendar_half_or_month"}, 400
+    if not _validate_next_goal_period(team_id, date_from, date_to):
+        return {
+            "ok": False,
+            "error": "goal_period_skips_previous_period",
+            "allowed_periods": sorted(_allowed_next_goal_periods(team_id)),
+        }, 400
     kpi_rows = _normalize_kpi_rows(data.get("kpi_targets"), targets)
     goal = teams_repo.upsert_team_goal(team_id, goal_amount, 0, date_from, date_to, user_id)
     teams_repo.replace_goal_targets(_str(goal.get("id")), targets, user_id)
@@ -876,6 +987,24 @@ def close_team_goal_payload(team_id: str, scope, user_id: str):
                 "telegram_id": member.get("telegram_id"),
                 "name": member.get("display_name") or member.get("telegram_username") or "Operator",
                 "target_amount": _money(target_row.get("target_amount")),
+                "total_amount": _money(metric_row.get("standard_amount")) + _money(metric_row.get("alt_amount")),
+                "pct": (
+                    round((_money(metric_row.get("standard_amount")) + _money(metric_row.get("alt_amount")))
+                          / _money(target_row.get("target_amount")) * 100)
+                    if _money(target_row.get("target_amount")) > 0 else 0
+                ),
+                "status": (
+                    "overperformed"
+                    if _money(target_row.get("target_amount")) > 0
+                    and (_money(metric_row.get("standard_amount")) + _money(metric_row.get("alt_amount")))
+                        > _money(target_row.get("target_amount"))
+                    else "completed"
+                    if _money(target_row.get("target_amount")) > 0
+                    and (_money(metric_row.get("standard_amount")) + _money(metric_row.get("alt_amount")))
+                        >= _money(target_row.get("target_amount"))
+                    else "underperformed"
+                    if _money(target_row.get("target_amount")) > 0 else "no_target"
+                ),
                 "target_kpi": int(sum((kpi_target_map.get(operator_id) or {}).values()) or 0),
                 "kpi_target_total": int(sum((kpi_target_map.get(operator_id) or {}).values()) or 0),
                 "kpi_targets_by_subtype": kpi_target_map.get(operator_id) or {},
@@ -892,6 +1021,7 @@ def close_team_goal_payload(team_id: str, scope, user_id: str):
         "closed_by_user_id": _str(user_id),
         "close_reason": "reached" if reached else "expired",
         "snapshot": {
+            "schema_version": 1,
             "team_id": _str(team.get("id")),
             "team_name": team.get("name") or "",
             "goal_id": _str(goal.get("id")),
@@ -913,7 +1043,25 @@ def close_team_goal_payload(team_id: str, scope, user_id: str):
     payload, status = teams_overview_payload(scope)
     payload["closed_team_goal_id"] = _str(closed.get("id"))
     payload["closed_reason"] = close_payload["close_reason"]
+    payload["next_goal_periods"] = [list(period) for period in sorted(_allowed_next_goal_periods(team_id))]
     return payload, status
+
+
+def team_goal_history_payload(team_id: str, scope):
+    team = teams_repo.get_team_any_status(team_id)
+    if not team:
+        return {"ok": False, "error": "team_not_found"}, 404
+    visible_ids = {str(x) for x in (getattr(scope, "visible_team_ids", ()) or ())}
+    if not _is_owner(scope) and str(team_id) not in visible_ids:
+        return {"ok": False, "error": "forbidden"}, 403
+    rows = teams_repo.list_closed_team_goals(team_id, limit=100)
+    return {
+        "ok": True,
+        "team_id": str(team_id),
+        "team_name": team.get("name") or "",
+        "items": [_team_goal_history_item(row) for row in rows],
+        "next_goal_periods": [list(period) for period in sorted(_allowed_next_goal_periods(team_id))],
+    }, 200
 
 
 def team_roster_events_payload(scope):

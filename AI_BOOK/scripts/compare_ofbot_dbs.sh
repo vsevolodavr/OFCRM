@@ -2,7 +2,7 @@
 # Compare production (of_bot_main / ofbot_db) vs OFBOT staging (ofbot_clone_db).
 set -euo pipefail
 
-export PGPASSWORD="${PGPASSWORD:-REMOVED_DB_PASSWORD}"
+export PGPASSWORD="${PGPASSWORD:-}"
 PROD="${PROD_DATABASE_URL:-postgresql://ofbot@localhost:5432/ofbot_db}"
 CLONE="${CLONE_DATABASE_URL:-postgresql://ofbot@localhost:5432/ofbot_clone_db}"
 

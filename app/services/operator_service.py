@@ -3,6 +3,8 @@
 from datetime import datetime, timezone
 
 from app.services.payroll_service import seed_operator_payroll_defaults
+from app.services.runtime_support_service import notify_operator_invited
+from app.repositories import teams_repo
 from app.repositories.operators_repo import (
     activate_operator_app_user,
     create_operator_app_user,
@@ -13,7 +15,6 @@ from app.repositories.operators_repo import (
     get_active_operators_with_user,
     get_app_user_by_telegram_id,
     get_operator_by_user_id,
-    get_operator_user_ref,
     insert_operator,
     list_deactivated_operators_summary,
     update_operator_dynamic,
@@ -126,6 +127,8 @@ def create_operator_payload(
                 user_id=user_id,
             )
             seed_operator_payroll_defaults(str(op.get("id") or ""), actor_user_id)
+            if tg_id_int and not existing.get("is_active"):
+                notify_operator_invited(tg_id_int, save_name)
             return {"ok": True, "operator": op}, 200
 
     op = insert_operator(
@@ -138,6 +141,8 @@ def create_operator_payload(
         note=note,
     )
     seed_operator_payroll_defaults(str(op.get("id") or ""), actor_user_id)
+    if tg_id_int:
+        notify_operator_invited(tg_id_int, display_name)
     return {"ok": True, "operator": op}, 200
 
 
@@ -161,11 +166,13 @@ def update_operator_payload(op_id: str, data: dict):
 
 
 def deactivate_operator_payload(op_id: str, to_str_fn):
-    op = get_operator_user_ref(op_id)
-    deactivate_operator_by_id(op_id)
-    if op and op.get("user_id"):
+    op = deactivate_operator_by_id(op_id)
+    if not op:
+        return {"ok": False, "error": "not_found"}, 404
+    teams_repo.release_operator_memberships(op_id)
+    if op.get("user_id"):
         uid = to_str_fn(op["user_id"])
         has_active = find_active_operator_by_user_id(uid)
         if not has_active:
             disable_operator_app_user(uid)
-    return {"ok": True}, 200
+    return {"ok": True, "operator": op}, 200

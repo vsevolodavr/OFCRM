@@ -199,10 +199,11 @@ def approve_split_notification(
     if not entry_ids:
         return {"ok": False, "error": "split_entries_missing"}, 400
 
-    from app.services.payroll_service import reconcile_operator_payroll_after_income
+    from app.services.payroll_service import reconcile_payroll_after_income_change
 
     approved_ids = []
     reconcile_operator_ids = set()
+    reconcile_model_ids = set()
     for eid in entry_ids:
         entry = notifications_repo.lock_income_entry(eid, conn=conn)
         if not entry:
@@ -213,6 +214,9 @@ def approve_split_notification(
         operator_id = to_str_fn(entry.get("operator_id"))
         if operator_id:
             reconcile_operator_ids.add(operator_id)
+        model_id = to_str_fn(entry.get("model_id"))
+        if model_id:
+            reconcile_model_ids.add(model_id)
         team_id = activity_repo.get_operator_primary_team_id(operator_id, conn=conn)
         amount = float(entry.get("amount") or 0)
         kpi_count = 1 if (entry.get("entry_type") or "") == "kpi" else 0
@@ -230,8 +234,10 @@ def approve_split_notification(
         )
 
     notifications_repo.mark_admin_notification_status(notif_id, "approved", conn=conn)
-    for op_id in reconcile_operator_ids:
-        reconcile_operator_payroll_after_income(op_id)
+    reconcile_payroll_after_income_change(
+        operator_ids=reconcile_operator_ids,
+        model_ids=reconcile_model_ids,
+    )
     return {"ok": True}, 200
 
 

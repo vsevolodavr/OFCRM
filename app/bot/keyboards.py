@@ -4,13 +4,14 @@ from telegram import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardMa
 
 from app.i18n import s
 from app.services.auth import is_admin
+from app.services.project_request import enabled as project_creation_enabled
 
 
-MINI_APP_URL = os.getenv("MINI_APP_URL", "https://45-130-127-118.sslip.io:8443/miniapp")
+MINI_APP_URL = os.getenv("MINI_APP_URL", "https://onlycashsyndicate.duckdns.org/miniapp")
 MINI_APP_VERSION = os.getenv("MINI_APP_VERSION", "20260429_1845")
-VIEW_AS_ALLOWED_TG = 8325953717
 VIEW_AS_BTN = "Смотреть как…"
 BROWSER_LOGIN_BTN = "Вход в браузере"
+NEW_PROJECT_BTN = "Новый проект"
 
 
 def _with_version(url: str) -> str:
@@ -21,10 +22,11 @@ def main_kb(uid: int) -> ReplyKeyboardMarkup | ReplyKeyboardRemove:
     rows = []
     if is_admin(uid):
         rows.append([s("ru", "btn_broadcast")])
+        rows.append([VIEW_AS_BTN])
+        if project_creation_enabled():
+            rows.append([NEW_PROJECT_BTN])
     if uid:
         rows.append([BROWSER_LOGIN_BTN])
-    if uid == VIEW_AS_ALLOWED_TG:
-        rows.append([VIEW_AS_BTN])
     if not rows:
         return remove_reply_kb()
     return ReplyKeyboardMarkup(rows, resize_keyboard=True)

@@ -11,6 +11,7 @@ from app.repositories import teams_repo
 from app.services.activity_service import add_activity_event, big_sale_event_type_for_amount
 from app.services.income_split_service import approve_split_notification, reject_split_notification
 from app.services.income_delete_service import (
+    _collect_payroll_reconcile_targets,
     entry_activity_fields,
     hard_delete_income_entry_in_conn,
     operator_team_id,
@@ -18,7 +19,7 @@ from app.services.income_delete_service import (
     resolved_by_patch,
 )
 from app.services.notification_rules_service import dispatch_event
-from app.services.payroll_service import reconcile_operator_payroll_after_income
+from app.services.payroll_service import reconcile_payroll_after_income_change
 
 
 def _parse_json_obj(value):
@@ -250,7 +251,9 @@ def fetch_notification_history_rows(
         income_operator_sql = ""
 
     notif_rows = pg_fetch(
-        f"""SELECT n.*, o.display_name AS operator_name, ie.occurred_at AS entry_occurred_at
+        f"""SELECT n.*, o.display_name AS operator_name,
+                   ie.occurred_at AS entry_occurred_at,
+                   ie.status AS entry_status
             FROM admin_notifications n
             LEFT JOIN operators o ON o.id = n.operator_id
             LEFT JOIN income_entries ie ON ie.id = COALESCE(
@@ -435,6 +438,7 @@ def approve_notification_payload(
 
     pending_activity_event_ids = []
     payroll_reconcile_operator_ids = set()
+    payroll_reconcile_model_ids = set()
 
     def _record_activity_event(*args, **kwargs):
         row = add_activity_event(*args, **kwargs)
@@ -538,6 +542,11 @@ def approve_notification_payload(
                 )
                 if not result.get("ok"):
                     return result, status
+                _collect_payroll_reconcile_targets(
+                    result,
+                    payroll_reconcile_operator_ids,
+                    payroll_reconcile_model_ids,
+                )
             else:
                 notifications_repo.approve_income_entry(eid, conn=conn)
                 entry = notifications_repo.get_income_entry(eid, conn=conn) or entry
@@ -627,13 +636,18 @@ def approve_notification_payload(
                 entry_op_id = to_str_fn(entry.get("operator_id")) or operator_id
                 if entry_op_id:
                     payroll_reconcile_operator_ids.add(entry_op_id)
+                entry_model_id = to_str_fn(entry.get("model_id"))
+                if entry_model_id:
+                    payroll_reconcile_model_ids.add(entry_model_id)
         else:
             notifications_repo.patch_admin_notification_payload(
                 notif_id, _resolved_by_patch(user_id, decided_at), conn=conn
             )
             notifications_repo.mark_admin_notification_status(notif_id, "approved", conn=conn)
-    for op_id in payroll_reconcile_operator_ids:
-        reconcile_operator_payroll_after_income(op_id)
+    reconcile_payroll_after_income_change(
+        operator_ids=payroll_reconcile_operator_ids,
+        model_ids=payroll_reconcile_model_ids,
+    )
     for event_id in pending_activity_event_ids:
         dispatch_event(event_id)
     return {"ok": True}, 200

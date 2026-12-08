@@ -8,14 +8,14 @@ from uuid import UUID
 
 from app.db.pg import pg_exec, pg_fetch, pg_one
 from app.services.access import OWNER_TELEGRAM_IDS
+from app.services.auth import is_admin
 
-VIEW_AS_ALLOWED_TG = {8325953717}
 TOKEN_TTL_MINUTES = 15
 
 
 def can_use_view_as(owner_tg: int) -> bool:
     try:
-        return int(owner_tg) in VIEW_AS_ALLOWED_TG
+        return is_admin(int(owner_tg))
     except Exception:
         return False
 

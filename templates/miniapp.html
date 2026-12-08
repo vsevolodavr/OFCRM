@@ -6,12 +6,34 @@
 <meta name="theme-color" content="#09111f">
 <meta name="color-scheme" content="dark">
 <title>OF Panel v2</title>
-<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  html,body{background:#09111f;color:#f8fbff;margin:0}
+  #loader{position:fixed;inset:0;background:#09111f;display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:999;gap:16px;color:#90a0c3}
+</style>
+<script>
+(function () {
+  function paintTg() {
+    var tg = window.Telegram && window.Telegram.WebApp;
+    if (!tg) return;
+    try { tg.ready(); } catch (_e) {}
+    try { tg.expand(); } catch (_e) {}
+    try { if (tg.setBackgroundColor) tg.setBackgroundColor("#09111f"); } catch (_e) {}
+    try { if (tg.setHeaderColor) tg.setHeaderColor("#09111f"); } catch (_e) {}
+  }
+  paintTg();
+  document.addEventListener("DOMContentLoaded", paintTg);
+})();
+</script>
 <link rel="stylesheet" href="/static/miniapp/styles/app.css?v={{ mini_app_version }}">
 <link rel="stylesheet" href="/static/miniapp/styles/app-background.css?v={{ mini_app_version }}">
-<link rel="stylesheet" href="/static/miniapp/styles/owner-dashboard.css?v={{ mini_app_version }}">
+<link rel="stylesheet" href="/static/miniapp/styles/owner-dashboard.css?v={{ mini_app_version }}-od31">
+<link rel="stylesheet" href="/static/miniapp/styles/design-system.css?v={{ mini_app_version }}-ds24">
+<link rel="stylesheet" href="/static/miniapp/styles/design-clean.css?v={{ mini_app_version }}">
+<script src="/static/miniapp/core/uiDesign.js?v={{ mini_app_version }}"></script>
+<script src="https://telegram.org/js/telegram-web-app.js" defer></script>
 </head>
-<body>
+<body class="ui-design-v2">
+<script>window.OfUiDesign && OfUiDesign.syncBody();</script>
 
 <div id="app-backdrop" aria-hidden="true">
   <div id="app-backdrop-gradient"></div>
@@ -95,9 +117,10 @@
 <script src="/static/miniapp/insights/insightSlides.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/insights/insightActions.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/insights/renderInsightBanners.js?v={{ mini_app_version }}"></script>
-<script src="/static/miniapp/views/owner/OwnerDashboardView.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/views/owner/OwnerDashboardView.js?v={{ mini_app_version }}-od30"></script>
 <script src="/static/miniapp/views/shared/StatsView.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/views/operator/OperatorIncomeView.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/views/admin/AdminExpensesView.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/views/admin/AdminPayrollView.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/views/admin/AdminProjectView.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/views/admin/AdminAnalyticsView.js?v={{ mini_app_version }}"></script>
@@ -105,7 +128,7 @@
 <script src="/static/miniapp/views/shared/ProfileView.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/views/operator/OperatorProfileView.js?v={{ mini_app_version }}"></script>
 <script src="/static/miniapp/views/shared/WikiView.js?v={{ mini_app_version }}"></script>
-<script src="/static/miniapp/bootstrap/init.js?v={{ mini_app_version }}"></script>
+<script src="/static/miniapp/bootstrap/init.js?v={{ mini_app_version }}-browser2"></script>
 <script src="/static/miniapp/main.js?v={{ mini_app_version }}"></script>
 
 </body>

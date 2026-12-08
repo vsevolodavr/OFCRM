@@ -27,3 +27,7 @@ storage/
 # Legacy mirror static tree should stay removed
 static/miniapp/
 
+
+# Claude Code local state and worktrees
+.claude/worktrees/
+.claude/settings.local.json

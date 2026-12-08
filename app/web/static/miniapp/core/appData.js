@@ -10,6 +10,7 @@ const DAYS_LEFT = DAYS_IN_MONTH - DAY_OF_MONTH;
 let OPS = [];
 let DB_OPS = [];
 let DELETED_OPS = [];
+let DELETED_MODELS = [];
 const ADMINS = [];
 const MODELS = [];
 let EXPENSES = [];
@@ -110,7 +111,38 @@ function apiOpToUi(o) {
     bonus:        0,
     owed:         0,
     paid_total:   0,
+    active:       o.is_active !== false,
+    is_active:    o.is_active !== false,
   };
+}
+
+function isActiveApiOperator(o){
+  return !!(o && o.is_active !== false);
+}
+
+function replaceOperatorsFromApi(rawOps){
+  const mapped = (rawOps || []).filter(isActiveApiOperator).map(apiOpToUi);
+  OPS.length = 0;
+  DB_OPS.length = 0;
+  mapped.forEach((op)=>OPS.push(op));
+  mapped.forEach((op)=>DB_OPS.push(op));
+}
+
+function upsertOperatorFromApi(apiOp){
+  if(!apiOp || !apiOp.id) return;
+  const opId = String(apiOp.id);
+  const idx = OPS.findIndex((item)=>String(item._uuid)===opId);
+  const dbIdx = DB_OPS.findIndex((item)=>String(item._uuid)===opId);
+  if(apiOp.is_active === false){
+    if(idx >= 0) OPS.splice(idx, 1);
+    if(dbIdx >= 0) DB_OPS.splice(dbIdx, 1);
+    return;
+  }
+  const mapped = apiOpToUi(apiOp);
+  if(idx >= 0) OPS[idx] = { ...OPS[idx], ...mapped };
+  else OPS.push(mapped);
+  if(dbIdx >= 0) DB_OPS[dbIdx] = { ...DB_OPS[dbIdx], ...mapped };
+  else DB_OPS.push(mapped);
 }
 
 function sortModelsByActiveThenName(arr){
@@ -154,6 +186,10 @@ function replaceModelsFromApi(rawModels){
 
 function upsertModelFromApi(apiModel){
   const idx = MODELS.findIndex(m=>String(m._uuid)===String(apiModel.id));
+  if(apiModel && apiModel.is_active === false){
+    if(idx >= 0) MODELS.splice(idx, 1);
+    return;
+  }
   const next = {
     _uuid: apiModel.id,
     name: apiModel.name,
@@ -272,6 +308,99 @@ function applyAdminsFromApiUsers(users) {
     });
 }
 
+function mapDeletedOperatorApiToUi(o){
+  const joined = o.joined_at ? String(o.joined_at).slice(0,10).split("-").reverse().join(".") : "";
+  const removed = o.deactivated_at ? String(o.deactivated_at).slice(0,10).split("-").reverse().join(".") : "";
+  const usernameFromUser = (o.username || "").replace(/^@/,"").trim();
+  const usernameFromOp = (o.telegram_username || "").replace(/^@/,"").trim();
+  const uname = usernameFromUser || usernameFromOp || "";
+  const rawName = (o.display_name || o.user_display_name || "").trim().replace(/^@+/, "");
+  const displayName = rawName || (uname ? "@"+uname : "Оператор");
+  return {
+    tg: parseInt(o.telegram_id, 10) || 0,
+    _uuid: o.id,
+    name: displayName,
+    username: uname,
+    tg_contact: uname ? "@"+uname : "",
+    color: o.avatar_color || "#6366f1",
+    photo_url: o.photo_url || "",
+    joined,
+    removed,
+    days_worked: Number(o.days_worked || 0),
+    alltime_earned: Number(o.total_earned || 0),
+    paid_total: Number(o.paid_total || 0),
+    pending_total: Number(o.pending_total || 0),
+    pending_count: Number(o.pending_count || 0),
+  };
+}
+
+let __deletedOperatorsLoadPromise = null;
+let __deletedOperatorsLoadedOnce = false;
+async function loadDeletedOperators(){
+  let r = await TeamApi.listDeactivatedOperators();
+  if(r.status===401){
+    const ok = await initAuth();
+    if(!ok) return [];
+    r = await TeamApi.listDeactivatedOperators();
+  }
+  const d = await r.json().catch(()=>({}));
+  if(!r.ok || !d.ok) throw new Error(d.error || "deleted_operators_failed");
+  DELETED_OPS.length = 0;
+  (d.operators || []).map(mapDeletedOperatorApiToUi).forEach((row)=>DELETED_OPS.push(row));
+  __deletedOperatorsLoadedOnce = true;
+  return DELETED_OPS.slice();
+}
+function ensureDeletedOperatorsLoaded(){
+  if(__deletedOperatorsLoadedOnce) return Promise.resolve(DELETED_OPS);
+  if(__deletedOperatorsLoadPromise) return __deletedOperatorsLoadPromise;
+  __deletedOperatorsLoadPromise = loadDeletedOperators()
+    .catch(()=>[])
+    .finally(()=>{ __deletedOperatorsLoadPromise = null; });
+  return __deletedOperatorsLoadPromise;
+}
+function invalidateDeletedOperatorsCache(){
+  __deletedOperatorsLoadedOnce = false;
+  __deletedOperatorsLoadPromise = null;
+}
+window.loadDeletedOperators = loadDeletedOperators;
+window.ensureDeletedOperatorsLoaded = ensureDeletedOperatorsLoaded;
+window.invalidateDeletedOperatorsCache = invalidateDeletedOperatorsCache;
+window.upsertOperatorFromApi = upsertOperatorFromApi;
+window.replaceOperatorsFromApi = replaceOperatorsFromApi;
+
+let __deletedModelsLoadPromise = null;
+let __deletedModelsLoadedOnce = false;
+async function loadDeletedModels(){
+  let r = await TeamApi.listDeactivatedModels();
+  if(r.status===401){
+    const ok = await initAuth();
+    if(!ok) return [];
+    r = await TeamApi.listDeactivatedModels();
+  }
+  const d = await r.json().catch(()=>({}));
+  if(!r.ok || !d.ok) throw new Error(d.error || "deleted_models_failed");
+  DELETED_MODELS.length = 0;
+  (d.models || []).forEach((model)=>DELETED_MODELS.push({
+    ...model,
+    id: model.id,
+    name: model.name || "Модель",
+    is_active: false,
+    active: false,
+  }));
+  __deletedModelsLoadedOnce = true;
+  return DELETED_MODELS.slice();
+}
+function ensureDeletedModelsLoaded(){
+  if(__deletedModelsLoadedOnce) return Promise.resolve(DELETED_MODELS);
+  if(__deletedModelsLoadPromise) return __deletedModelsLoadPromise;
+  __deletedModelsLoadPromise = loadDeletedModels()
+    .catch(()=>[])
+    .finally(()=>{ __deletedModelsLoadPromise = null; });
+  return __deletedModelsLoadPromise;
+}
+window.loadDeletedModels = loadDeletedModels;
+window.ensureDeletedModelsLoaded = ensureDeletedModelsLoaded;
+
 async function loadRealData() {
   try {
     let [opsRes, modRes, usersRes] = await Promise.all([
@@ -291,9 +420,7 @@ async function loadRealData() {
     }
     if (opsRes.ok) {
       const d = await opsRes.json();
-      const mapped = (d.operators||[]).map(apiOpToUi);
-      OPS.length = 0; DB_OPS.length = 0;
-      mapped.forEach(o => { OPS.push(o); DB_OPS.push(o); });
+      replaceOperatorsFromApi(d.operators||[]);
     }
     if (modRes.ok) {
       const d = await modRes.json();
@@ -360,6 +487,9 @@ function normalizeReqNetwork(type, network){
     "ethereum":"Ethereum",
     "sol":"Solana",
     "solana":"Solana",
+    "xrp":"XRP",
+    "ripple":"XRP",
+    "xrp ripple":"XRP",
   };
   return map[key] || n;
 }
@@ -432,7 +562,7 @@ function renderOperatorCryptoRequisitesListHtml(){
     const text = `${row.groupName} ${row.value}`.trim();
     return `<div class="operator-req-line">
       <span class="operator-req-line-text">${escapeHtml(text)}</span>
-      <button type="button" class="operator-req-copy" onclick='copyToClipboard(${escapeHtml(jsArg(row.value))})' title="Копировать адрес">⧉</button>
+      <button type="button" class="operator-req-copy" onclick='copyToClipboard(${escapeHtml(jsArg(row.value))})' title="Копировать адрес" aria-label="Копировать адрес">⧉</button>
     </div>`;
   }).join("");
 }
@@ -680,7 +810,7 @@ function renderIncomeRequisitePicker(){
     <div style="padding:0 10px 10px;display:grid;gap:7px">
       ${list.map((r,idx)=>{
         const active=String(r.id)===String(S.incMeta.requisiteId||"");
-        return `<button type="button" onclick='setIncomeRequisite(${escapeHtml(jsArg(r.id))})' style="text-align:left;background:${active?"rgba(74,222,128,.14)":"rgba(255,255,255,.04)"};border:1px solid ${active?"rgba(74,222,128,.34)":"rgba(255,255,255,.08)"};color:var(--text);border-radius:10px;padding:8px 9px;cursor:pointer">
+        return `<button type="button" onclick='setIncomeRequisite(${escapeHtml(jsArg(r.id))})' style="text-align:left;background:${active?"rgba(74,222,128,.14)":(window.OfUiDesign?OfUiDesign.ink(.04):"rgba(255,255,255,.04)")};border:1px solid ${active?"rgba(74,222,128,.34)":(window.OfUiDesign?OfUiDesign.ink(.08):"rgba(255,255,255,.08)")};color:var(--text);border-radius:10px;padding:8px 9px;cursor:pointer">
           <div style="display:flex;justify-content:space-between;gap:8px;align-items:center">
             <span style="font-size:12px;font-weight:900;color:${active?"var(--green)":"var(--text)"}">${escapeHtml(reqWalletTitle(r, idx))}</span>
             ${active?`<span style="font-size:10px;color:var(--green);font-weight:900">выбрано</span>`:""}
@@ -914,6 +1044,36 @@ function reqAdminErrorText(code, d, httpStatus){
   if(httpStatus===404 || httpStatus===405) return "API недоступен — перезапустите ofbot_web.";
   return code || "ошибка";
 }
+
+function findOperatorByTg(tg){
+  const id = Number(tg || 0);
+  if(!id) return null;
+  return (OPS || []).find((o) => Number(o.tg) === id)
+    || (DELETED_OPS || []).find((o) => Number(o.tg) === id)
+    || null;
+}
+function findOperatorByUuid(opId){
+  const id = String(opId || "").trim();
+  if(!id) return null;
+  return (OPS || []).find((o) => String(o._uuid) === id)
+    || (DELETED_OPS || []).find((o) => String(o._uuid) === id)
+    || null;
+}
+function getActiveOperators(){
+  return (OPS || []).slice();
+}
+function getDeletedOperatorsList(){
+  return (DELETED_OPS || []).slice();
+}
+function isDeletedOperatorUuid(opId){
+  const id = String(opId || "").trim();
+  if(!id) return false;
+  return (DELETED_OPS || []).some((o) => String(o._uuid) === id);
+}
+window.findOperatorByTg = findOperatorByTg;
+window.findOperatorByUuid = findOperatorByUuid;
+window.getDeletedOperatorsList = getDeletedOperatorsList;
+window.isDeletedOperatorUuid = isDeletedOperatorUuid;
 
 // Смены загружаются из backend. Объект оставлен как индекс для старых UI-хелперов.
 const SHIFTS = {};

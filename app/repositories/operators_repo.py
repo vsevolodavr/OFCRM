@@ -102,6 +102,22 @@ def list_active_operators():
     )
 
 
+def list_operators_for_payroll():
+    return pg_fetch(
+        """SELECT o.*, u.telegram_id, COALESCE(o.display_name, u.display_name, 'Оператор') AS operator_name
+           FROM operators o
+           LEFT JOIN app_users u ON u.id=o.user_id
+           WHERE o.is_active=true
+              OR EXISTS (
+                SELECT 1
+                FROM miniapp_operator_payouts p
+                WHERE p.operator_id=o.id
+                  AND COALESCE(p.payload_json->>'status','pending')='pending'
+              )
+           ORDER BY operator_name ASC"""
+    )
+
+
 def get_app_user_by_telegram_id(tg_id: int):
     return pg_one("SELECT * FROM app_users WHERE telegram_id = %s", (tg_id,))
 
@@ -184,7 +200,10 @@ def get_operator_user_ref(op_id: str):
 
 
 def deactivate_operator_by_id(op_id: str):
-    return pg_exec("UPDATE operators SET is_active=false, updated_at=now() WHERE id=%s", (op_id,))
+    return pg_exec(
+        "UPDATE operators SET is_active=false, updated_at=now() WHERE id=%s RETURNING *",
+        (op_id,),
+    )
 
 
 def find_active_operator_by_user_id(user_id: str):

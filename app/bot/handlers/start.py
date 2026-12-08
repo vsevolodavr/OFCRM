@@ -5,6 +5,7 @@ from telegram.ext import ContextTypes
 from app.bot.keyboards import main_kb, miniapp_inline_kb, remove_reply_kb
 from app.i18n import get_lang, s
 from app.services.auth import is_admin, is_auth
+from app.bot.handlers.web_login import cmd_web_login_challenge, cmd_weblogin
 
 
 async def _send_welcome(update, uid: int):
@@ -24,6 +25,13 @@ async def cmd_start(update: Update, ctx: ContextTypes.DEFAULT_TYPE):
     uid = update.effective_user.id
     if not is_auth(uid):
         await update.message.reply_text(s("ru", "no_access"))
+        return
+
+    if ctx.args and str(ctx.args[0]).strip().lower() == "weblogin":
+        await cmd_weblogin(update, ctx)
+        return
+    if ctx.args and str(ctx.args[0]).strip().lower().startswith("wl_"):
+        await cmd_web_login_challenge(update, str(ctx.args[0]).strip()[3:])
         return
 
     await _send_welcome(update, uid)

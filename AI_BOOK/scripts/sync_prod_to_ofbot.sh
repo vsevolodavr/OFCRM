@@ -10,7 +10,7 @@ BACKUP_DIR="${ROOT}/.codex_db_backups"
 FILE_BACKUP_DIR="${ROOT}/.codex_file_backups"
 DUMP_PATH="/tmp/ofbot_prod_snapshot_${STAMP}.dump"
 
-PROD_DB_URL="${PROD_DATABASE_URL:-postgresql://ofbot:REMOVED_DB_PASSWORD@localhost:5432/ofbot_db}"
+PROD_DB_URL="${PROD_DATABASE_URL:-postgresql://ofbot@localhost:5432/ofbot_db}"
 CLONE_DB_URL="${CLONE_DATABASE_URL:-$(awk -F= '$1=="DATABASE_URL"{print $2}' "${ROOT}/.env")}"
 DB_USER="${DB_USER:-ofbot}"
 CLONE_DB_NAME="${CLONE_DB_NAME:-ofbot_clone_db}"
@@ -58,7 +58,7 @@ snapshot_metrics() {
   " | tee "$out"
 }
 
-export PGPASSWORD="${PGPASSWORD:-REMOVED_DB_PASSWORD}"
+export PGPASSWORD="${PGPASSWORD:-}"
 
 need_cmd psql
 need_cmd pg_dump

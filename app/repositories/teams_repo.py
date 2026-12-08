@@ -36,13 +36,13 @@ def get_team_any_status(team_id: str):
 
 def list_team_members(team_ids: list[str] | tuple[str, ...] | None = None):
     params = ()
-    where = "tm.is_active=true AND tm.left_at IS NULL"
+    where = "tm.is_active=true AND tm.left_at IS NULL AND o.is_active=true"
     if team_ids:
         where += " AND tm.team_id = ANY(%s::uuid[])"
         params = ([str(x) for x in team_ids],)
     return pg_fetch(
         f"""SELECT tm.team_id, tm.operator_id, tm.role, tm.is_primary, tm.payload_json,
-                  o.display_name, o.telegram_username, o.salary_percent, o.is_active,
+                  o.display_name, o.telegram_username, o.salary_percent, o.is_active, o.avatar_color,
                   u.telegram_id, u.photo_url
            FROM miniapp_team_members tm
            JOIN operators o ON o.id=tm.operator_id
@@ -108,6 +108,17 @@ def get_active_goal(team_id: str):
     )
 
 
+def get_latest_goal(team_id: str):
+    return pg_one(
+        """SELECT id, status, date_from, date_to, goal_amount, updated_at
+           FROM miniapp_team_goals
+           WHERE team_id=%s
+           ORDER BY date_to DESC, updated_at DESC
+           LIMIT 1""",
+        (team_id,),
+    )
+
+
 def list_active_goals(team_ids: list[str] | tuple[str, ...] | None = None):
     params = ()
     where = "g.status='active'"
@@ -164,6 +175,30 @@ def list_team_period_metrics(team_ids: list[str] | tuple[str, ...], date_from: s
            WHERE tm.team_id = ANY(%s::uuid[])
            GROUP BY tm.team_id""",
         (start_ts, end_ts, [str(x) for x in team_ids]),
+    )
+
+
+def list_all_team_period_metrics(date_from: str, date_to: str):
+    start_ts, end_ts = inclusive_date_range_bounds(date_from, date_to)
+    clause = occurred_at_range_clause("ie.occurred_at")
+    return pg_fetch(
+        f"""SELECT tm.team_id,
+                  COALESCE(t.name, '') AS team_name,
+                  COALESCE(SUM(CASE WHEN ie.entry_type='standard' THEN ie.amount ELSE 0 END),0) AS standard_amount,
+                  COALESCE(SUM(CASE WHEN ie.entry_type='alt' THEN ie.amount ELSE 0 END),0) AS alt_amount,
+                  COUNT(*) FILTER (WHERE ie.entry_type='kpi') AS kpi_count
+           FROM miniapp_team_members tm
+           JOIN miniapp_teams t ON t.id=tm.team_id
+           JOIN income_entries ie
+             ON ie.operator_id=tm.operator_id
+            AND ie.status='approved'
+            AND ie.occurred_at >= tm.joined_at
+            AND (tm.left_at IS NULL OR ie.occurred_at <= tm.left_at)
+            AND {clause}
+           GROUP BY tm.team_id, t.name
+           HAVING COALESCE(SUM(CASE WHEN ie.entry_type IN ('standard','alt') THEN ie.amount ELSE 0 END),0) > 0
+           ORDER BY t.name""",
+        (start_ts, end_ts),
     )
 
 
@@ -514,6 +549,21 @@ def release_team_members(team_id: str):
     )
 
 
+def release_operator_memberships(operator_id: str):
+    """Close every active team membership when an operator is removed from the system."""
+    pg_exec(
+        """UPDATE miniapp_team_members
+           SET is_active=false,
+               left_at=now(),
+               is_primary=false,
+               updated_at=now()
+           WHERE operator_id=%s
+             AND is_active=true
+             AND left_at IS NULL""",
+        (operator_id,),
+    )
+
+
 def disband_team(team_id: str):
     release_team_members(team_id)
     return pg_exec(
@@ -534,6 +584,46 @@ def list_team_goals(team_id: str):
            WHERE team_id=%s
            ORDER BY updated_at DESC""",
         (team_id,),
+    )
+
+
+def list_closed_team_goals(team_id: str, limit: int = 50):
+    return pg_fetch(
+        """SELECT id, team_id, status, date_from, date_to, goal_amount,
+                  created_at, updated_at, payload_json
+           FROM miniapp_team_goals
+           WHERE team_id=%s AND status='closed'
+           ORDER BY updated_at DESC, created_at DESC
+           LIMIT %s""",
+        (team_id, max(1, min(int(limit), 100))),
+    )
+
+
+def list_closed_team_goals_for_period(date_from: str, date_to: str, limit: int = 500):
+    return pg_fetch(
+        """SELECT id, team_id, status, date_from, date_to, goal_amount,
+                  created_at, updated_at, payload_json
+           FROM miniapp_team_goals
+           WHERE status='closed'
+             AND date_from <= %s::date
+             AND date_to >= %s::date
+           ORDER BY team_id, updated_at DESC, created_at DESC
+           LIMIT %s""",
+        (date_to, date_from, max(1, min(int(limit), 1000))),
+    )
+
+
+def list_closed_team_goals_for_range(date_from: str, date_to: str, limit: int = 2000):
+    return pg_fetch(
+        """SELECT id, team_id, status, date_from, date_to, goal_amount,
+                  created_at, updated_at, payload_json
+           FROM miniapp_team_goals
+           WHERE status='closed'
+             AND date_from <= %s::date
+             AND date_to >= %s::date
+           ORDER BY team_id, date_from, updated_at DESC
+           LIMIT %s""",
+        (date_to, date_from, max(1, min(int(limit), 5000))),
     )
 
 

@@ -197,20 +197,22 @@ def upsert_agency_goal_settings(
     date_to: str,
     user_id: str,
     photo_url: str = "",
+    first_half_goal_amount: float = 0,
 ):
     return pg_exec(
         """INSERT INTO miniapp_agency_goal_settings
-           (id, goal_amount, date_from, date_to, photo_url, updated_by_user_id, updated_at, created_at)
-           VALUES (1, %s, %s, %s, %s, %s, now(), now())
+           (id, goal_amount, first_half_goal_amount, date_from, date_to, photo_url, updated_by_user_id, updated_at, created_at)
+           VALUES (1, %s, %s, %s, %s, %s, %s, now(), now())
            ON CONFLICT (id) DO UPDATE SET
              goal_amount=EXCLUDED.goal_amount,
+             first_half_goal_amount=EXCLUDED.first_half_goal_amount,
              date_from=EXCLUDED.date_from,
              date_to=EXCLUDED.date_to,
              photo_url=EXCLUDED.photo_url,
              updated_by_user_id=EXCLUDED.updated_by_user_id,
              updated_at=now()
            RETURNING *""",
-        (goal_amount, date_from, date_to, photo_url or "", user_id),
+        (goal_amount, first_half_goal_amount, date_from, date_to, photo_url or "", user_id),
     )
 
 
@@ -239,6 +241,7 @@ def reset_agency_goal_amount(user_id: str):
     return pg_exec(
         """UPDATE miniapp_agency_goal_settings
            SET goal_amount=0,
+               first_half_goal_amount=0,
                updated_by_user_id=%s,
                updated_at=now()
            WHERE id=1""",

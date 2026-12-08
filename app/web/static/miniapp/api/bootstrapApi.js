@@ -4,7 +4,10 @@
 
   global.BootstrapApi = {
     load() {
-      return global.MiniAppApi.get("/api/miniapp/bootstrap");
+      return global.MiniAppApi.get("/api/miniapp/bootstrap?critical=1", {
+        miniappPriority: "critical",
+        miniappTimeoutMs: 12000,
+      });
     },
   };
 })(window);

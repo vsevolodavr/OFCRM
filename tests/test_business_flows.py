@@ -12,10 +12,20 @@ from app.db.pg import pg_exec, pg_fetch, pg_one
 from app.db.miniapp_migrations import run_migrations
 from app.services.payroll_service import payroll_period_for, previous_payroll_periods
 from app.web import api_miniapp_legacy as legacy
+from app.web.routes import payroll_routes
 from main_web import app
 
 
 TEST_PREFIX = "AUTO_TEST_20260429"
+
+
+def _require_integration_tests_enabled():
+    flag = os.getenv("RUN_INTEGRATION_TESTS", "").strip().lower()
+    if flag not in {"1", "true", "yes"}:
+        raise unittest.SkipTest(
+            "Integration tests mutate PostgreSQL. "
+            "Set RUN_INTEGRATION_TESTS=1 only on a disposable/test database."
+        )
 
 
 def _as_float(value):
@@ -27,6 +37,7 @@ class BusinessFlowTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
+        _require_integration_tests_enabled()
         run_migrations()
         legacy._notify_admins_bot = lambda *args, **kwargs: None
         legacy._notify_operator_bot = lambda *args, **kwargs: None
@@ -88,6 +99,7 @@ class BusinessFlowTests(unittest.TestCase):
 
     def setUp(self):
         self.cleanup_flow_data()
+        payroll_routes._clear_payroll_cache()
         pg_exec("UPDATE models SET is_active=true WHERE id=%s", (self.model["id"],))
         pg_exec(
             """INSERT INTO miniapp_admin_settings (user_id, notifications_enabled, can_approve, updated_by_user_id)
@@ -189,6 +201,26 @@ class BusinessFlowTests(unittest.TestCase):
             sess["ma_display_name"] = self.operator_user["display_name"]
             sess["ma_operator_id"] = str(self.operator["id"])
         return client
+
+    def test_admin_permission_update_persists(self):
+        client = self.admin_client()
+        target = self.no_approve_admin
+        response = client.put(
+            f"/api/miniapp/admin/users/{target['id']}",
+            json={
+                "admin_notifications_enabled": True,
+                "admin_can_approve": True,
+                "admin_can_manage_admins": False,
+                "admin_can_manage_payroll": True,
+                "admin_can_view_other_teams": True,
+                "admin_can_view_analytics": True,
+                "admin_can_delete_income": True,
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        data = response.get_json()
+        self.assertTrue(data["ok"])
+        self.assertTrue(data["user"]["admin_can_delete_income"])
 
     def test_admin_users_routes_are_hidden_without_manage_admins_permission(self):
         pg_exec(
@@ -715,6 +747,155 @@ class BusinessFlowTests(unittest.TestCase):
         gone = pg_one("SELECT id FROM income_entries WHERE id=%s", (entry["id"],))
         self.assertIsNone(gone)
 
+    def test_payroll_adjustments_shrink_on_income_delete(self):
+        from uuid import uuid4
+
+        from app.services.payroll_service import (
+            model_period_calc,
+            operator_period_calc,
+            payroll_period_for,
+            reconcile_payroll_after_income_change,
+        )
+
+        period = payroll_period_for()
+        occurred = period["from"] + timedelta(hours=2)
+        op_id = str(self.operator["id"])
+        model_id = str(self.model["id"])
+        pg_exec(
+            """INSERT INTO miniapp_admin_settings
+               (user_id, notifications_enabled, can_approve, can_delete_income, updated_by_user_id)
+               VALUES (%s, true, true, true, %s)
+               ON CONFLICT (user_id) DO UPDATE SET can_delete_income=true""",
+            (self.admin["id"], self.admin["id"]),
+        )
+        pg_exec(
+            """INSERT INTO miniapp_operator_model_payout_settings
+               (operator_id, model_id, payout_percent, updated_by_user_id)
+               VALUES (%s, %s, 0.20, %s)
+               ON CONFLICT (operator_id, model_id) DO UPDATE SET payout_percent=0.20""",
+            (op_id, model_id, self.admin["id"]),
+        )
+        pg_exec(
+            """INSERT INTO miniapp_model_payout_settings
+               (model_id, payout_percent, updated_by_user_id)
+               VALUES (%s, 0.25, %s)
+               ON CONFLICT (model_id) DO UPDATE SET payout_percent=0.25""",
+            (model_id, self.admin["id"]),
+        )
+        pg_exec("DELETE FROM miniapp_operator_payouts WHERE operator_id=%s", (op_id,))
+        pg_exec("DELETE FROM miniapp_model_payouts WHERE model_id=%s", (model_id,))
+        pg_exec(
+            "DELETE FROM income_entries WHERE operator_id=%s AND model_id=%s",
+            (op_id, model_id),
+        )
+        try:
+            self.insert_income(100.0, occurred_at=occurred)
+            op_calc = operator_period_calc(op_id, period)
+            model_calc = model_period_calc(model_id, period)
+            paid_payload = json.dumps(
+                {
+                    "period_kind": "semimonthly",
+                    "period_label": period.get("label") or "",
+                    "period_no": period.get("period_no") or 0,
+                    "status": "paid",
+                }
+            )
+            pg_exec(
+                """INSERT INTO miniapp_operator_payouts
+                   (id, operator_id, period_from, period_to, revenue_amount,
+                    base_percent, bonus_percent, base_amount, bonus_amount, total_amount,
+                    goal_amount, created_by_user_id, payload_json)
+                   VALUES (%s,%s,%s,%s,%s,0,0,%s,0,%s,0,%s,%s::jsonb)""",
+                (
+                    str(uuid4()),
+                    op_id,
+                    period["from"],
+                    period["to"],
+                    op_calc.get("revenue_amount") or 0,
+                    op_calc.get("base_amount") or 0,
+                    op_calc.get("total_amount") or 0,
+                    self.admin["id"],
+                    paid_payload,
+                ),
+            )
+            pg_exec(
+                """INSERT INTO miniapp_model_payouts
+                   (id, model_id, period_from, period_to, revenue_amount,
+                    payout_percent, total_amount, created_by_user_id, payload_json)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb)""",
+                (
+                    str(uuid4()),
+                    model_id,
+                    period["from"],
+                    period["to"],
+                    model_calc.get("revenue_amount") or 0,
+                    model_calc.get("payout_percent") or 0,
+                    model_calc.get("total_amount") or 0,
+                    self.admin["id"],
+                    paid_payload,
+                ),
+            )
+
+            late_entry = self.insert_income(50.0, occurred_at=occurred + timedelta(minutes=5))
+            reconcile_payroll_after_income_change(operator_ids=[op_id], model_ids=[model_id])
+
+            op_adj = pg_one(
+                """SELECT total_amount FROM miniapp_operator_payouts
+                   WHERE operator_id=%s
+                     AND period_from=%s
+                     AND period_to=%s
+                     AND payload_json->>'period_kind'='semimonthly_adjustment'
+                     AND COALESCE(payload_json->>'status','pending')='pending'""",
+                (op_id, period["from"], period["to"]),
+            )
+            model_adj = pg_one(
+                """SELECT total_amount FROM miniapp_model_payouts
+                   WHERE model_id=%s
+                     AND period_from=%s
+                     AND period_to=%s
+                     AND payload_json->>'period_kind'='semimonthly_adjustment'
+                     AND COALESCE(payload_json->>'status','pending')='pending'""",
+                (model_id, period["from"], period["to"]),
+            )
+            self.assertIsNotNone(op_adj)
+            self.assertIsNotNone(model_adj)
+            self.assertAlmostEqual(_as_float(op_adj["total_amount"]), 10.0)
+            self.assertAlmostEqual(_as_float(model_adj["total_amount"]), 12.5)
+
+            deleted = self.admin_client().post(
+                f"/api/miniapp/income/{late_entry['id']}/delete",
+                json={},
+            )
+            self.assertEqual(deleted.status_code, 200, deleted.get_data(as_text=True))
+
+            op_adj_after = pg_one(
+                """SELECT id FROM miniapp_operator_payouts
+                   WHERE operator_id=%s
+                     AND period_from=%s
+                     AND period_to=%s
+                     AND payload_json->>'period_kind'='semimonthly_adjustment'
+                     AND COALESCE(payload_json->>'status','pending')='pending'""",
+                (op_id, period["from"], period["to"]),
+            )
+            model_adj_after = pg_one(
+                """SELECT id FROM miniapp_model_payouts
+                   WHERE model_id=%s
+                     AND period_from=%s
+                     AND period_to=%s
+                     AND payload_json->>'period_kind'='semimonthly_adjustment'
+                     AND COALESCE(payload_json->>'status','pending')='pending'""",
+                (model_id, period["from"], period["to"]),
+            )
+            self.assertIsNone(op_adj_after)
+            self.assertIsNone(model_adj_after)
+        finally:
+            pg_exec("DELETE FROM miniapp_operator_payouts WHERE operator_id=%s", (op_id,))
+            pg_exec("DELETE FROM miniapp_model_payouts WHERE model_id=%s", (model_id,))
+            pg_exec(
+                "DELETE FROM income_entries WHERE operator_id=%s AND model_id=%s",
+                (op_id, model_id),
+            )
+
     def test_admin_notification_and_approve_permissions(self):
         limited = self.admin_client(limited=True)
         entry = self.insert_income(55.55, status="pending_admin", entry_type="alt")
@@ -1013,6 +1194,28 @@ class BusinessFlowTests(unittest.TestCase):
         )
         self.assertIsNotNone(seeded_for_new)
         self.assertAlmostEqual(float(seeded_for_new["payout_percent"]), 0.20, places=4)
+
+    def test_salary_screen_reflects_model_percent_after_update(self):
+        client = self.admin_client()
+        previous_period = previous_payroll_periods(count=1)[-1]
+        occurred_at = previous_period["from"] + timedelta(hours=3)
+        self.insert_income(31.99, occurred_at=occurred_at)
+
+        updated = client.put(
+            f"/api/miniapp/payroll/models/{self.model['id']}",
+            json={"payout_percent": 0.30},
+        )
+        self.assertEqual(updated.status_code, 200, updated.get_data(as_text=True))
+
+        response = client.get("/api/miniapp/screens/salary")
+        self.assertEqual(response.status_code, 200, response.get_data(as_text=True))
+        data = response.get_json()
+        self.assertTrue(data["ok"])
+
+        model_row = next((row for row in data.get("models", []) if str(row.get("model_id")) == str(self.model["id"])), None)
+        self.assertIsNotNone(model_row)
+        self.assertAlmostEqual(float(model_row["payout_percent"]), 0.30, places=4)
+        self.assertGreater(float(model_row["pending_payouts_total"]), 0.0)
 
 
 

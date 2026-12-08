@@ -8,10 +8,17 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
-MAX_JSON_BYTES = 12 * 1024
-MAX_LIST_ITEMS = 15
-KEEP_HEAD = 5
-KEEP_TAIL = 5
+from app.config import (
+    LLM_SNAPSHOT_LIST_KEEP_HEAD,
+    LLM_SNAPSHOT_LIST_KEEP_TAIL,
+    LLM_SNAPSHOT_MAX_BYTES,
+    LLM_SNAPSHOT_MAX_LIST_ITEMS,
+)
+
+MAX_JSON_BYTES = max(8192, int(LLM_SNAPSHOT_MAX_BYTES or (256 * 1024)))
+MAX_LIST_ITEMS = max(10, int(LLM_SNAPSHOT_MAX_LIST_ITEMS or 80))
+KEEP_HEAD = max(3, int(LLM_SNAPSHOT_LIST_KEEP_HEAD or 25))
+KEEP_TAIL = max(3, int(LLM_SNAPSHOT_LIST_KEEP_TAIL or 25))
 
 _STRIP_KEYS = frozenset({
     "photo_url",
@@ -106,7 +113,7 @@ def _summary_value(value: Any, depth: int = 0) -> Any:
             if key in value:
                 out[key] = _summary_value(value.get(key), depth + 1)
         if depth < 1:
-            for key, item in list(value.items())[:6]:
+            for key, item in list(value.items())[:12]:
                 if key in out:
                     continue
                 if isinstance(item, (str, int, float, bool)) or item is None:

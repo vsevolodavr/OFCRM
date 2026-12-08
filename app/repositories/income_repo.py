@@ -1,14 +1,20 @@
 """Income-related SQL queries."""
 
-from app.db.date_range import inclusive_date_range_bounds, occurred_at_range_clause
+from app.db.date_range import (
+    coalesce_timestamptz_business_date_sql,
+    inclusive_date_range_bounds,
+    occurred_at_range_clause,
+    timestamptz_to_business_date_sql,
+)
 from app.db.pg import pg_exec, pg_fetch, pg_one
 
 
 def get_team_goal_daily_rows(date_from: str, date_to: str):
     start_ts, end_ts = inclusive_date_range_bounds(date_from, date_to)
     clause = occurred_at_range_clause("ie.occurred_at")
+    business_day_sql = timestamptz_to_business_date_sql("ie.occurred_at")
     return pg_fetch(
-        f"""SELECT ie.occurred_at::date AS d, COALESCE(SUM(ie.amount),0) AS total
+        f"""SELECT {business_day_sql} AS d, COALESCE(SUM(ie.amount),0) AS total
            FROM income_entries ie
            JOIN miniapp_team_goal_operator_targets t
              ON t.operator_id=ie.operator_id
@@ -16,8 +22,8 @@ def get_team_goal_daily_rows(date_from: str, date_to: str):
             AND t.target_amount > 0
            WHERE ie.status='approved'
              AND {clause}
-           GROUP BY ie.occurred_at::date
-           ORDER BY ie.occurred_at::date""",
+           GROUP BY {business_day_sql}
+           ORDER BY d""",
         (start_ts, end_ts),
     )
 
@@ -41,6 +47,7 @@ def list_income_operator(where_sql: str, params: tuple):
            FROM income_entries ie
            JOIN models m ON m.id = ie.model_id
            {where_sql}
+           AND m.is_active = true
            ORDER BY ie.created_at DESC
            LIMIT 5000""",
         params,
@@ -66,6 +73,7 @@ def list_income_summary_operator(where_sql: str, params: tuple, limit: int = 120
            FROM income_entries ie
            JOIN models m ON m.id = ie.model_id
            {where_sql}
+           AND m.is_active = true
            ORDER BY COALESCE(ie.occurred_at, ie.created_at) DESC, ie.created_at DESC
            LIMIT %s""",
         (*params, int(limit)),
@@ -85,14 +93,15 @@ def income_totals(where_sql: str, params: tuple):
 
 
 def income_daily_totals(where_sql: str, params: tuple):
+    business_day_sql = coalesce_timestamptz_business_date_sql("ie.occurred_at", "ie.created_at")
     return pg_fetch(
-        f"""SELECT COALESCE(ie.occurred_at, ie.created_at)::date AS day,
+        f"""SELECT {business_day_sql} AS day,
                   COALESCE(SUM(ie.amount),0) AS amount,
                   COUNT(*) AS count
            FROM income_entries ie
            {where_sql}
              AND ie.status='approved'
-           GROUP BY COALESCE(ie.occurred_at, ie.created_at)::date
+           GROUP BY {business_day_sql}
            ORDER BY day ASC""",
         params,
     )
@@ -116,12 +125,29 @@ def income_totals_by_model(where_sql: str, params: tuple):
     return pg_fetch(
         f"""SELECT ie.model_id,
                   COALESCE(m.name, '—') AS model_name,
+                  m.is_active AS model_is_active,
                   COALESCE(SUM(ie.amount),0) AS amount,
                   COUNT(*) AS count
            FROM income_entries ie
            JOIN models m ON m.id = ie.model_id
            {where_sql}
              AND ie.status='approved'
+           GROUP BY ie.model_id, m.name, m.is_active
+           ORDER BY amount DESC""",
+        params,
+    )
+
+def income_standard_totals_by_model(where_sql: str, params: tuple):
+    return pg_fetch(
+        f"""SELECT ie.model_id,
+                  COALESCE(m.name, '—') AS model_name,
+                  COALESCE(SUM(ie.amount),0) AS amount,
+                  COUNT(*) AS count
+           FROM income_entries ie
+           JOIN models m ON m.id = ie.model_id
+           {where_sql}
+             AND ie.status='approved'
+             AND ie.entry_type='standard'
            GROUP BY ie.model_id, m.name
            ORDER BY amount DESC""",
         params,
@@ -247,6 +273,7 @@ def income_operator_daily_breakdown(date_from: str, date_to: str):
            )
            SELECT o.id AS operator_id,
                   COALESCE(o.display_name, u.display_name, 'Оператор') AS operator_name,
+                  o.is_active AS operator_is_active,
                   COALESCE(u.photo_url, '') AS photo_url,
                   COALESCE(NULLIF(TRIM(o.avatar_color), ''), NULLIF(TRIM(u.avatar_color), ''), '#6366f1') AS avatar_color,
                   di.amount,

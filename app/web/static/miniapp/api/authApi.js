@@ -18,6 +18,8 @@
       body: JSON.stringify(body),
       cache: "no-store",
       signal: options.signal,
+      miniappPriority: "critical",
+      miniappTimeoutMs: 15000,
     });
   }
 

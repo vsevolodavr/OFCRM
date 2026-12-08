@@ -265,8 +265,7 @@ def list_all_pending_operator_payouts():
            FROM miniapp_operator_payouts p
            JOIN operators o ON o.id = p.operator_id
            LEFT JOIN app_users u ON u.id = o.user_id
-           WHERE o.is_active = true
-             AND COALESCE(p.payload_json->>'status', 'pending') = 'pending'
+           WHERE COALESCE(p.payload_json->>'status', 'pending') = 'pending'
              AND p.total_amount > 0
            ORDER BY p.period_to DESC, entity_name ASC"""
     )

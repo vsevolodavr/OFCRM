@@ -41,8 +41,9 @@
   function renderCached(route) {
     const page = String(route || current);
     if (page === "dashboard") {
-      if (typeof global.isCurrentOwner === "function" && global.isCurrentOwner()) {
-        if (typeof global.renderOwnerDashboard === "function") global.renderOwnerDashboard();
+      if (global.__ownerDashApplying) return;
+      if (global.S?.isAdmin && typeof global.renderOwnerDashboard === "function") {
+        global.renderOwnerDashboard();
       } else {
         return global.MiniAppPageController.go("stats");
       }
@@ -230,11 +231,29 @@
       const screenForce = !!options.force || !screenReady(page);
       if (typeof global.ensureScreenLoaded === "function") {
         const incomeOpts = page === "income"
-          ? { tries: 1, force: screenForce, delayMs: 0, keepStale: true }
-          : { tries: 1, force: screenForce, delayMs: 800, keepStale: true };
+          ? {
+              tries: 1,
+              force: screenForce,
+              delayMs: 0,
+              keepStale: true,
+              priority: options.priority,
+              timeoutMs: options.timeoutMs,
+            }
+          : {
+              tries: 1,
+              force: screenForce,
+              delayMs: 800,
+              keepStale: true,
+              priority: options.priority,
+              timeoutMs: options.timeoutMs,
+            };
         jobs.push(global.ensureScreenLoaded(page, incomeOpts));
       } else {
-        jobs.push(global.loadScreenData?.(page, { force: screenForce }));
+        jobs.push(global.loadScreenData?.(page, {
+          force: screenForce,
+          priority: options.priority,
+          timeoutMs: options.timeoutMs,
+        }));
       }
     }
     if (page === "analytics") {
@@ -260,7 +279,7 @@
       }
     }
     if (page === "project") {
-      lazyJobs.push(global.loadShiftsDomain?.(!!options.force));
+      jobs.push(Promise.resolve(global.loadShiftsDomain?.(!!options.force)).catch(() => null));
       lazyJobs.push(global.loadKpiGoals?.());
     }
     if (page === "profile") {
@@ -305,9 +324,14 @@
   }
 
   async function go(route, opts) {
-    const page = String(route || "stats");
+    let page = String(route || "stats");
     const options = opts || {};
 
+    if (page === "profile" && global.S?.isAdmin) {
+      global.S.managementTab = "journal";
+      global.S.managementSubtab = "";
+      page = "project";
+    }
     if (page !== "income" && global.S?.operatorRequisitesOpen && typeof global.closeOperatorCryptoRequisites === "function") {
       global.closeOperatorCryptoRequisites();
     }
@@ -317,8 +341,16 @@
       global.markOperatorNotificationsSeenOnOpen();
     }
 
-    if (page === "dashboard" && typeof global.isCurrentOwner === "function" && !global.isCurrentOwner()) {
+    if (page === "dashboard" && !global.S?.isAdmin) {
       return go("stats", options);
+    }
+    if (page === "dashboard") {
+      const dashEntry = global.MiniAppStore?.getScreenData?.("dashboard");
+      const dashErr = dashEntry?.error;
+      const staleForbidden = dashErr && (Number(dashErr.status || 0) === 403 || String(dashErr.code || dashErr.message || "") === "forbidden");
+      if (staleForbidden && typeof global.invalidateDashboardScreenCache === "function") {
+        global.invalidateDashboardScreenCache();
+      }
     }
     if (page === "salary" && typeof global.canManagePayroll === "function" && !global.canManagePayroll()) {
       return go("stats", options);
@@ -327,6 +359,9 @@
     current = page;
     const version = bumpVersion();
     showRoute(page);
+    if (page === "analytics" && typeof global.showAnalyticsPageLoading === "function") {
+      global.showAnalyticsPageLoading();
+    }
     renderRouteOrLoading(page);
 
     const loadPromise = loadRoute(page, { ...options, routeVersion: version });
