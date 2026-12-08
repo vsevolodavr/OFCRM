@@ -548,14 +548,51 @@ function renderBulkPayrollFooter(){
 }
 
 function bulkPayrollShellKey(){
-  return `payroll-kassa-${bulkPayrollKind()}`;
+  // One subpage for both kinds: the Operators | Models switch updates it in place.
+  return "payroll-kassa";
+}
+
+// Spec item 13: switch Operators <-> Models inside the payroll sheet; keep the open period.
+async function switchBulkPayrollKind(kind){
+  const nextKind = kind === "models" ? "models" : "operators";
+  if(bulkPayrollKind() === nextKind) return;
+  const keepPeriod = String(S.bulkPayrollExpandedKey || "");
+  const hasPeriod = (d) => !!keepPeriod && (d?.groups || []).some(g => String(g.period_key || "") === keepPeriod);
+  S.salaryTab = nextKind === "models" ? "mods" : "ops";
+  S.bulkPayrollSelected = {};
+  S.bulkEarlyPickMode = false;
+  S.bulkEarlyPickSelected = {};
+  const cached = S.bulkPayrollByKind?.[nextKind];
+  S.bulkPayrollData = cached?.ok ? cached : null;
+  S.bulkPayrollExpandedKey = hasPeriod(S.bulkPayrollData) ? keepPeriod : "";
+  S.bulkPayrollRefreshing = true;
+  syncBulkPayrollView();
+  try{
+    await loadBulkPayrollData(true, nextKind);
+  }catch(e){
+    if(!S.bulkPayrollData?.ok) toast(bulkPayrollErrorMessage(e));
+  }
+  if(bulkPayrollKind() !== nextKind) return; // switched again while loading
+  if(hasPeriod(S.bulkPayrollData)) S.bulkPayrollExpandedKey = keepPeriod;
+  S.bulkPayrollRefreshing = false;
+  syncBulkPayrollView();
+  if(S.page === "salary" && typeof renderSalary === "function") renderSalary();
+}
+
+function bulkPayrollKindSwitchHtml(){
+  const kind = bulkPayrollKind();
+  return `<div class="tabs payroll-bulk-kind-tabs" style="margin-top:8px">
+    <button type="button" class="tab ${kind==="operators"?"active":""}" onclick="switchBulkPayrollKind('operators')">Операторы</button>
+    <button type="button" class="tab ${kind==="models"?"active":""}" onclick="switchBulkPayrollKind('models')">Модели</button>
+  </div>`;
 }
 
 function buildBulkPayrollShellHtml(body, footer, refreshing){
   const loadingNote=refreshing?`<div style="font-size:10px;color:var(--hint);margin-top:4px">Обновление…</div>`:"";
   return `<div class="journal-shell payroll-bulk-shell">
     <div class="journal-header">
-      <div style="font-size:14px;font-weight:900">ЗП — ${bulkPayrollTitle()}</div>
+      <div style="font-size:14px;font-weight:900">ЗП</div>
+      ${bulkPayrollKindSwitchHtml()}
       ${loadingNote}
     </div>
     <div class="journal-list payroll-bulk-body">${body}</div>

@@ -36,6 +36,32 @@ function journalAmountColor(n){
   if(n.typeId==="kpi" || n.kind==="kpi_info") return NUM_COLOR_NEUTRAL;
   return NUM_COLOR_GREEN;
 }
+// Spec item 10: one color per status everywhere (admin journal, operator journal,
+// approval queue, profile): pending = yellow, approved = green, rejected = red.
+const INCOME_STATUS_TONES = {
+  pending:  { fg:"var(--gold)",  bg:"rgba(245,158,11,.16)",  border:"rgba(245,158,11,.42)" },
+  approved: { fg:"var(--green)", bg:"rgba(34,197,94,.14)",   border:"rgba(34,197,94,.40)" },
+  rejected: { fg:"var(--red)",   bg:"rgba(248,113,113,.14)", border:"rgba(248,113,113,.42)" },
+  neutral:  { fg:"var(--hint)",  bg:"var(--wa-50)",          border:"transparent" },
+};
+function incomeStatusTone(status){
+  const s = String(status || "").trim().toLowerCase();
+  if(s === "approved") return "approved";
+  if(s === "rejected" || s === "cancel_requested") return "rejected";
+  if(s === "pending_admin" || s === "pending" || s === "new") return "pending";
+  return "neutral";
+}
+function incomeStatusBadgeHtml(status, label){
+  const tone = INCOME_STATUS_TONES[incomeStatusTone(status)];
+  const text = label || (typeof toIncomeStatusLabel === "function" ? toIncomeStatusLabel(status) : String(status || ""));
+  return `<span class="income-status-badge" style="font-size:9px;font-weight:800;color:${tone.fg};background:${tone.bg};border:1px solid ${tone.border};padding:2px 7px;border-radius:999px;white-space:nowrap">${text}</span>`;
+}
+// "Долет" is a record kind, not a status: neutral indigo so it is never mistaken for "pending".
+const LATE_INCOME_BADGE_TONE = { fg:"#818cf8", bg:"rgba(99,102,241,.14)", border:"rgba(99,102,241,.40)" };
+function lateIncomeBadgeHtml(){
+  const t = LATE_INCOME_BADGE_TONE;
+  return `<span class="late-income-badge" style="font-size:9px;font-weight:900;color:${t.fg};background:${t.bg};border:1px solid ${t.border};padding:2px 7px;border-radius:999px;text-transform:uppercase">долет</span>`;
+}
 function fmtMoneyByRole(amount, role, earned, goal){
   const color = role === "goal" ? moneyColorGoal(earned, goal) : moneyColorEarned(earned, goal);
   if(role === "neutral") return fmtA(amount);
@@ -555,16 +581,31 @@ function drawGoalPeriodBarChart(canvasId, dailySeries, earned, opts){
       _goalPeriodChartInst[canvasId].destroy();
       delete _goalPeriodChartInst[canvasId];
     }
-    const labels = dailySeries?.labels || [];
-    const totals = dailySeries?.totals || [];
+    let labels = dailySeries?.labels || [];
+    let totals = dailySeries?.totals || [];
     const options = opts || {};
+    const factDays = labels.length;
     const totalEarned = Number(earned || totals.reduce((s, v) => s + Number(v || 0), 0) || 0);
     const goalAmount = Number(options.goalAmount || 0);
     const daysTotal = Math.max(1, Number(options.daysTotal || labels.length || 1));
+    // Spec item 20: the axis covers the whole period (series start at periodFrom);
+    // days that have not come yet stay empty so bar width does not change during the period.
+    const periodStart = options.periodFrom ? _startOfDay(options.periodFrom) : null;
+    if(periodStart && !isNaN(periodStart.getTime()) && daysTotal > labels.length && daysTotal <= 62){
+      const fullLabels = [];
+      const fullTotals = [];
+      for(let i = 0; i < daysTotal; i++){
+        const d = new Date(periodStart.getFullYear(), periodStart.getMonth(), periodStart.getDate() + i);
+        fullLabels.push(i < labels.length ? labels[i] : d.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" }));
+        fullTotals.push(i < totals.length ? totals[i] : null);
+      }
+      labels = fullLabels;
+      totals = fullTotals;
+    }
     // Daily plan from assigned goal (goal / period days). Fallback: average fact.
     const planVal = goalAmount > 0
       ? Math.round(goalAmount / daysTotal)
-      : Math.round(totalEarned / Math.max(labels.length, 1));
+      : Math.round(totalEarned / Math.max(factDays, 1));
     const lineLabel = goalAmount > 0 ? "План" : "Среднее";
     const dataMax = totals.reduce((m, v) => Math.max(m, Number(v || 0)), 0);
     const ySuggestedMax = Math.max(planVal, dataMax, 1);
@@ -583,7 +624,7 @@ function drawGoalPeriodBarChart(canvasId, dailySeries, earned, opts){
       animation: { duration: 300 },
       plugins: { legend: { display: false } },
       scales: {
-        x: { grid: { display: false }, ticks: { color: (window.OfUiDesign?OfUiDesign.ink(.25):"rgba(255,255,255,.25)"), font: { size: 9 }, maxTicksLimit: 10 } },
+        x: { grid: { display: false }, ticks: { color: (window.OfUiDesign?OfUiDesign.ink(.25):"rgba(255,255,255,.25)"), font: { size: 9 }, maxTicksLimit: 16, autoSkip: true, maxRotation: 0 } },
         y: {
           suggestedMax: ySuggestedMax,
           grid: { color: (window.OfUiDesign?OfUiDesign.ink(.04):"rgba(255,255,255,.04)") },

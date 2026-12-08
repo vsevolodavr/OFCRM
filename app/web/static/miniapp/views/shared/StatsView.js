@@ -3043,6 +3043,7 @@ function mountOpStatsCharts(){
       drawGoalPeriodBarChart("op-chart", buildOperatorGoalPeriodDailySeries(op, goalInfo), opEarned, {
         goalAmount: opGoal,
         daysTotal: goalInfo.daysTotal,
+        periodFrom: goalInfo.from,
       });
       return;
     }

@@ -134,6 +134,8 @@ function renderOpProfile(){
   </div>`;
 
   el.innerHTML=header+payCard+topActions+notifCard+renderOperatorKpiExecutionCard(op)+`<div id="shift-cal-container" style="margin-bottom:12px;max-width:100%;overflow:hidden">${buildShiftCalHTML()}</div>`;
+  // Spec item 18: the chatter chooses design and theme too (stored in the account).
+  if(!S.isAdmin && window.OfUiDesign && typeof OfUiDesign.mountSettings==="function") OfUiDesign.mountSettings(el);
   schedulePersist();
 }
 
@@ -367,6 +369,7 @@ function _drawOpTeamChart(op, retry=0){
       _opProfChart = drawGoalPeriodBarChart("op-prof-chart", dailySeries, earned, {
         goalAmount: opGoal,
         daysTotal: goalInfo?.daysTotal,
+        periodFrom: goalInfo?.from,
       });
       return;
     }

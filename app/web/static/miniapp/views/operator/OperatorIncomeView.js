@@ -808,7 +808,7 @@ function renderIncomeForm(el){
         return `<div class="hist-row">
           <div style="flex:1">
             <div style="font-size:13px;font-weight:600">${h.model} · ${h.subtype?h.subtype+" · ":""}${h.type}</div>
-            <div class="hist-sub">${h.time} · ${toIncomeStatusLabel(h.status)}${h.metaLabel?` · ${h.metaLabel}`:""}</div>
+            <div class="hist-sub">${h.time} · ${incomeStatusBadgeHtml(h.status)}${h.metaLabel?` · ${h.metaLabel}`:""}</div>
             ${renderIncomeNoteDetails(note, {margin:"6px 0 0", size:"10px", requisite:h.meta?.requisite})}
           </div>
           <div class="hist-amt">${h.amt>0?fmtPay(h.amt):"—"}</div>
@@ -823,7 +823,7 @@ function renderIncomeForm(el){
         <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px">
           <div style="min-width:0;flex:1">
             <div style="font-size:12px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${h.model || "—"} · ${h.subtype || h.type || "—"}</div>
-            <div style="font-size:11px;color:var(--hint);margin-top:2px">${h.time} · ${toIncomeStatusLabel(h.status)}</div>
+            <div style="font-size:11px;color:var(--hint);margin-top:2px">${h.time} · ${incomeStatusBadgeHtml(h.status)}</div>
           </div>
           <div style="font-size:16px;font-weight:900;color:${amountColor};line-height:1;white-space:nowrap">${amountText}</div>
         </div>

@@ -75,23 +75,23 @@ function renderProfile(targetId=(S.isAdmin && S.page==="project" && S.management
         const isSplitReview=a.kind==="split" && isAction && status==="new";
         const isLateIncome=!!a.isLateIncome;
         const statusBadge=status==="approved"
-          ?`<span style="font-size:9px;font-weight:800;color:var(--green);background:rgba(74,222,128,.12);padding:2px 6px;border-radius:999px">подтв.</span>`
+          ?incomeStatusBadgeHtml("approved","подтв.")
           :status==="rejected"
-          ?`<span style="font-size:9px;font-weight:800;color:var(--red);background:rgba(248,113,113,.12);padding:2px 6px;border-radius:999px">откл.</span>`
+          ?incomeStatusBadgeHtml("rejected","откл.")
           :isCancelRequest
           ?`<span style="font-size:9px;font-weight:800;color:var(--red);background:rgba(248,113,113,.14);padding:2px 6px;border-radius:999px">запрос на отмену</span>`
           :isAction
-          ?`<span style="font-size:9px;font-weight:800;color:var(--blue);background:rgba(37,99,235,.12);padding:2px 6px;border-radius:999px">требует решения</span>`
+          ?incomeStatusBadgeHtml("pending_admin","на подтверждении")
           :`<span style="font-size:9px;font-weight:800;color:var(--hint);background:var(--wa-70);padding:2px 6px;border-radius:999px">инфо</span>`;
         const cancelBadge=(a.kind==="cancel" || isCancelRequest)
           ?`<span style="font-size:9px;font-weight:900;color:var(--red);background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.35);padding:2px 7px;border-radius:999px;text-transform:uppercase">отмена</span>`
           :"";
         const lateBadge=isLateIncome
-          ?`<span style="font-size:9px;font-weight:900;color:var(--c-fbbf24,#fbbf24);background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.38);padding:2px 7px;border-radius:999px;text-transform:uppercase">долет</span>`
+          ?lateIncomeBadgeHtml()
           :"";
         const amountColor=isKpi?"var(--num-neutral)":((status==="rejected"||isCancelRequest||a.kind==="cancel")?"var(--red)":(isLateIncome?"var(--gold)":"var(--green)"));
-        const cardBg = isSplitReview ? "linear-gradient(180deg,rgba(56,189,248,.16),rgba(56,189,248,.08))" : (isCancelRequest ? "linear-gradient(180deg,rgba(248,113,113,.14),rgba(248,113,113,.07))" : (isLateIncome?"linear-gradient(180deg,rgba(245,158,11,.13),rgba(245,158,11,.06))":(status==='rejected'?'rgba(248,113,113,.06)':status==='approved'?'rgba(74,222,128,.06)':(window.OfUiDesign?OfUiDesign.ink(.03):'rgba(255,255,255,.03)'))));
-        const cardBorder = isSplitReview ? "rgba(56,189,248,.42)" : (isCancelRequest ? "rgba(248,113,113,.45)" : (isLateIncome?"rgba(245,158,11,.42)":(status==='rejected'?'rgba(248,113,113,.2)':status==='approved'?'rgba(74,222,128,.2)':(window.OfUiDesign?OfUiDesign.ink(.08):'rgba(255,255,255,.08)'))));
+        const cardBg = isSplitReview ? "linear-gradient(180deg,rgba(56,189,248,.16),rgba(56,189,248,.08))" : (isCancelRequest ? "linear-gradient(180deg,rgba(248,113,113,.14),rgba(248,113,113,.07))" : (isLateIncome?"linear-gradient(180deg,rgba(99,102,241,.12),rgba(99,102,241,.05))":(status==='rejected'?'rgba(248,113,113,.06)':status==='approved'?'rgba(74,222,128,.06)':(window.OfUiDesign?OfUiDesign.ink(.03):'rgba(255,255,255,.03)'))));
+        const cardBorder = isSplitReview ? "rgba(56,189,248,.42)" : (isCancelRequest ? "rgba(248,113,113,.45)" : (isLateIncome?"rgba(99,102,241,.38)":(status==='rejected'?'rgba(248,113,113,.2)':status==='approved'?'rgba(74,222,128,.2)':(window.OfUiDesign?OfUiDesign.ink(.08):'rgba(255,255,255,.08)'))));
         const cardShadow = "";
         const standardOcrText = a.standardOcrReview
           ? ` · OCR ${fmtPay(parseFloat(a.standardOcrReview.detected_total||0))} / ${a.standardOcrReview.detected_count||0} сумм`
@@ -752,22 +752,40 @@ function _adminJournalFilterIncludesKpi(state){
   return !!(state && state.types && state.types.has("kpi"));
 }
 
+// Spec item 14: same-named requisites (six "TG Wallet") get their wallet: "TG Wallet: Женя @janeswettt",
+// long addresses shortened "USDT TRC20: TAc...o9h". Unique ones (Ripple, Solana, card, PayPal) stay as they are.
+function _journalRequisiteTitle(req){
+  return String(req?.title || req?.network || req?.value || "Реквизит").trim() || "Реквизит";
+}
+function _journalRequisiteWithWallet(req){
+  const title = _journalRequisiteTitle(req);
+  let value = String(req?.value || "").trim();
+  if(!value || value === title) return title;
+  if(!/\s/.test(value) && value.length > 14) value = `${value.slice(0, 3)}...${value.slice(-3)}`;
+  return `${title}: ${value}`;
+}
+
 function buildAdminJournalRequisiteOptions(allRows){
-  const map = new Map();
+  const reqs = new Map();
   (typeof PAYMENT_REQUISITES !== "undefined" ? PAYMENT_REQUISITES : []).forEach((r)=>{
     const id = String(r.id || "").trim();
-    if(!id) return;
-    const title = String(r.title || r.network || r.value || "Реквизит").trim() || "Реквизит";
-    map.set(id, title);
+    if(id) reqs.set(id, r);
   });
   (allRows || []).forEach((row)=>{
     const req = row && row.requisite;
     const id = req && req.id ? String(req.id).trim() : "";
-    if(!id || map.has(id)) return;
-    const title = String(req.title || req.network || req.value || "Реквизит").trim() || "Реквизит";
-    map.set(id, title);
+    if(id && !reqs.has(id)) reqs.set(id, req);
   });
-  return [...map.entries()].sort((a, b)=>a[1].localeCompare(b[1], "ru"));
+  const titleCount = new Map();
+  reqs.forEach((r)=>{
+    const k = _journalRequisiteTitle(r).toLocaleLowerCase("ru");
+    titleCount.set(k, (titleCount.get(k) || 0) + 1);
+  });
+  return [...reqs.entries()].map(([id, r])=>{
+    const title = _journalRequisiteTitle(r);
+    const needWallet = (titleCount.get(title.toLocaleLowerCase("ru")) || 0) > 1 || /tg\s*wallet|usdt/i.test(title);
+    return [id, needWallet ? _journalRequisiteWithWallet(r) : title];
+  }).sort((a, b)=>a[1].localeCompare(b[1], "ru"));
 }
 
 function buildAdminJournalKpiSubtypeOptions(allRows){
@@ -903,7 +921,7 @@ function _repaintAdminJournalList(){
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
             <span style="font-size:12px;font-weight:900">${escapeHtml(n.operator||"Оператор")}</span>
             <span style="font-size:9px;font-weight:900;color:${st.color};background:var(--wa-60);border:1px solid ${st.border};padding:2px 7px;border-radius:999px;text-transform:uppercase">${st.label}</span>
-            <span style="font-size:9px;font-weight:800;color:var(--hint);background:var(--wa-50);padding:2px 6px;border-radius:999px">${statusText}</span>
+            ${incomeStatusBadgeHtml(typeof incomeRowEntryStatus === "function" ? incomeRowEntryStatus(n) : (n.entryStatus || n.status), statusText)}
           </div>
           <div style="font-size:11px;color:var(--text);margin-top:3px">${escapeHtml(detailsLine)}</div>
         </div>
@@ -1106,7 +1124,7 @@ async function fetchAdminJournalRows(kind, rg){
 function adminJournalCardStyle(n){
   if(n.kind==="split") return {bg:"rgba(56,189,248,.1)", border:"rgba(56,189,248,.32)", color:(window.OfUiDesign?OfUiDesign.accent("#38bdf8"):"#38bdf8"), label:"Разделение"};
   if(n.kind==="cancel") return {bg:"rgba(248,113,113,.07)", border:"rgba(248,113,113,.24)", color:"var(--red)", label:"Отмена"};
-  if(n.isLateIncome) return {bg:"rgba(245,158,11,.08)", border:"rgba(245,158,11,.28)", color:(window.OfUiDesign?OfUiDesign.accent("#fbbf24"):(window.OfUiDesign?OfUiDesign.accent("#fbbf24"):"#fbbf24")), label:"Долет"};
+  if(n.isLateIncome) return {bg:"rgba(99,102,241,.07)", border:"rgba(99,102,241,.30)", color:LATE_INCOME_BADGE_TONE.fg, label:"Долет"};
   if(n.kind==="kpi_info") return {bg:"rgba(139,92,246,.07)", border:"rgba(139,92,246,.24)", color:"#c4b5fd", label:"KPI"};
   if(n.typeId==="alt") return {bg:"rgba(245,158,11,.06)", border:"rgba(245,158,11,.22)", color:(window.OfUiDesign?OfUiDesign.accent("#fbbf24"):(window.OfUiDesign?OfUiDesign.accent("#fbbf24"):"#fbbf24")), label:"Crypto"};
   if(n.typeId==="kpi") return {bg:"rgba(196,181,253,.08)", border:"rgba(196,181,253,.22)", color:"#c4b5fd", label:"KPI"};
@@ -1463,7 +1481,7 @@ function _repaintOperatorJournalList(){
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
             <span style="font-size:12px;font-weight:900">${escapeHtml(n.operator||"Оператор")}</span>
             <span style="font-size:9px;font-weight:900;color:${st.color};background:var(--wa-60);border:1px solid ${st.border};padding:2px 7px;border-radius:999px;text-transform:uppercase">${st.label}</span>
-            <span style="font-size:9px;font-weight:800;color:var(--hint);background:var(--wa-50);padding:2px 6px;border-radius:999px">${statusText}</span>
+            ${incomeStatusBadgeHtml(typeof incomeRowEntryStatus === "function" ? incomeRowEntryStatus(n) : (n.entryStatus || n.status), statusText)}
           </div>
           <div style="font-size:11px;color:var(--text);margin-top:3px">${escapeHtml(detailsLine)}</div>
         </div>
