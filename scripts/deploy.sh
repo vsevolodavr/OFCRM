@@ -87,7 +87,10 @@ rollback() {
 ( cd "$PROD" && env -u DATABASE_URL "$PY" scripts/ofcrm_migrate.py ) >>"$LOG" 2>&1 || rollback "migrations"
 log "migrations ok"
 
-[ "$need_web" = 1 ] && systemctl restart $WEB
+if [ "$need_web" = 1 ]; then
+  rm -rf /tmp/ofbot_payroll_cache /tmp/ofbot_miniapp_snapshots   # file caches of old code's answers
+  systemctl restart $WEB
+fi
 [ "$need_bot" = 1 ] && systemctl restart $BOT
 "$PY" "$PROD/scripts/check_miniapp_assets.py" --fix --quiet >>"$LOG" 2>&1 || true
 

@@ -51,7 +51,52 @@ scripts/deploy.sh                         # ff main to dev, migrate, restart, he
   `app/services|repositories|db|config` → both. The deploy script decides this from the changed files.
 - Logs: `journalctl -u of_web_main -u of_bot_main` (prod), `journalctl -u ofcrm-test-web` (test).
 
+## Releasing the spec (27 items) without breaking production
+
+Spec: https://tzonlycash.netlify.app/ (local copy of text/images may be gone; re-fetch if needed).
+Releases: 1 = item 8 (CRM Leadlock check) · 2 = 1,2,3,4,5,10,13,14,21,24,25,26,27 ·
+3 = 6,7,11,12,15,16,22,17,20,23 · 4 = 9,18,19. Start with the simple ones the owner picked (10,13,14,20).
+
+Per item, in this order:
+1. `scripts/ofcrm_test_db_refresh.sh`, then `scripts/ofcrm_compare.sh` must say `identical`
+   (clean baseline; otherwise find out why before touching code).
+2. Read the item text + mockups again. Note which screens/endpoints/roles it changes.
+3. Write tests first for every money rule (amount, %, commission, bonus, period, rounding to cents).
+4. Implement on `dev`. Keep one item = one commit (or a few small ones) with the item number in the message.
+5. `scripts/ofcrm_test.sh` — no new failures. `scripts/ofcrm_compare.sh` — every difference must be one the
+   item intends; write the list of expected differences in the commit message.
+6. Check on the test address in all three roles (operator/"чатер", admin/teamlead, owner) and on a phone
+   width. Uses the test bot only.
+7. `scripts/deploy.sh --dry-run`, show the owner what goes out and what restarts, deploy only after OK.
+8. After deploy: open the changed screens in production, watch `journalctl -u of_web_main -f` ~10 min.
+   Problem → `scripts/deploy.sh --rollback` first, investigate after.
+
+Hard rules for these changes:
+- Closed/paid payroll periods are never recalculated; new rules apply from the moment they are enabled.
+  New money settings default to "no change" for existing data (e.g. commission default 0%).
+- KPI/bonus/commission numbers are settings per agency, never constants in code.
+- DB: only new tables/columns, nullable or with defaults; backfills once, guarded by `miniapp_schema_meta`.
+  Old code must keep working on the new schema (rollback = code only, the DB is not rolled back).
+- Every money change that a person makes (commission, platforms, page binding, categories, rates) should
+  leave a trace (item 26 builds the log; until then don't destroy previous values).
+- Income create/approve still runs through `api_miniapp_legacy.py` via `income_legacy_bridge.py`:
+  items 1, 8, 11, 25 touch it. Move the logic into services when you change it; don't fork it in two.
+- Payroll answers are cached in files (`/tmp/ofbot_payroll_cache` in prod, TTL 15 min);
+  `deploy.sh` clears them when it restarts web, so new payroll rules show at once.
+- Front-end: no build step; production JS is live the moment `deploy.sh` merges. Keep old API fields
+  until the new JS is out (add fields, don't rename/remove in the same release).
+- External calls (Leadlock CRM, OpenAI): key in env, timeout, and a defined state when the service is down
+  (spec: save as "не сверено"). Never call them from tests.
+- Notifications to people (bot messages) only from production; test copy uses the test bot.
+- `/opt/ofbot-release` (client projects) does not get these changes; ask the owner before touching it.
+- Spec inconsistencies to confirm with Vlad before coding: item 9 rate 20%/23% vs 25% in items 24/27
+  examples; item 9 says shifts 100+/250+ need no confirmation but its mockup shows them in a queue.
+  Leadlock API fields and the Tiger Points PDF (DOC-OP-003) are not in the spec page.
+
 ## Known state (2026-12-08)
+
+- Agency goal: closing a month resets the goal amount to 0 by design; the card shows $0 until an admin
+  sets the next month's goal. Not a bug.
 
 - Tests: 148 pass, 12 fail and are outdated (expect Moscow timezone, old team rules; test_team_service mocks
   miss queries). Fix or update them when touching those modules; don't add new failures.
