@@ -478,7 +478,7 @@ function showOpDayDetailSheet(dayNum, yearArg=null, monthArg=null){
   const entries=getApprovedEntriesByExplicitRange(targetStart, targetEnd, { opTg: op.tg });
   const dayAmt=entries.reduce((s,e)=>s+Math.max(0,Number(e.amt||0)),0);
   const models = buildModelBreakdown(entries, dayAmt).slice(0,4);
-  const types = buildTypeBreakdown(entries, dayAmt).slice(0,4);
+  const types = buildTypeBreakdown(entries, dayAmt);
   const listRows = `
     <div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px">Модели</div>
     ${models.length ? models.map(m=>`<div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--wa-50)">
@@ -487,8 +487,8 @@ function showOpDayDetailSheet(dayNum, yearArg=null, monthArg=null){
     </div>`).join("") : `<div style="font-size:12px;color:var(--hint);padding:6px 0">Нет подтвержденных записей</div>`}
     <div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;margin:10px 0 6px">Типы дохода</div>
     ${types.map(e=>`<div style="display:flex;justify-content:space-between;padding:5px 0">
-      <span style="font-size:12px;color:var(--hint)">${e.name}</span>
-      <span style="font-size:12px;font-weight:600;color:${e.color}">${fmtA(e.amount)}</span>
+      <span style="font-size:12px;color:var(--hint)">${escapeHtml(e.name)}</span>
+      <span style="font-size:12px;font-weight:600;color:${e.color}">${fmtA(e.amount)} <span style="color:var(--hint);font-weight:400">· ${e.pct}%</span></span>
     </div>`).join("")}
     <div style="display:flex;justify-content:space-between;padding:10px 0 0;border-top:1px solid var(--wa-80);margin-top:6px">
       <span style="font-size:12px;font-weight:700;color:var(--hint)">ИТОГО</span>

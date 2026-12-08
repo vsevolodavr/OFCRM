@@ -1366,6 +1366,7 @@ function renderAnalyticsOperators(){
             <span style="font-size:10px;color:var(--hint);background:var(--wa-50);padding:2px 7px;border-radius:5px">🧾 ${m.count} оп.</span>
             <span style="font-size:10px;color:var(--hint);background:var(--wa-50);padding:2px 7px;border-radius:5px">📊 ${pctm}%</span>
           </div>
+          ${incomeKindRowsHtml(m.kinds)}
         </div>`;
       }).join("")}
     </div>
@@ -1417,7 +1418,7 @@ function renderAnalyticsModels(){
           <div style="height:100%;width:${Math.max(4,pct)}%;background:${m.color};border-radius:2px"></div>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap">
-          ${(m.types||[]).map(t=>`<span style="font-size:10px;background:${m.color}14;color:${m.color};border:1px solid ${m.color}33;padding:4px 9px;border-radius:8px;font-weight:600">${t[0]} · ${t[1]}%</span>`).join("") || `<span style="font-size:10px;color:var(--hint)">Нет детализации по типам</span>`}
+          ${(m.kinds||[]).map(k=>`<span style="font-size:10px;background:${m.color}14;color:${m.color};border:1px solid ${m.color}33;padding:4px 9px;border-radius:8px;font-weight:600">${escapeHtml(k.label)} · ${fmtA(Math.round(k.amount))} · ${k.pct}%</span>`).join("") || `<span style="font-size:10px;color:var(--hint)">Нет детализации по типам</span>`}
         </div>
         <div style="margin-top:9px;padding-top:8px;border-top:1px solid var(--wa-60)">
           <div style="font-size:10px;color:var(--hint);font-weight:800;text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px">KPI по модели</div>

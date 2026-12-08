@@ -2710,7 +2710,7 @@ function showTeamDayStatsSheet(teamId, dayNum, yearArg=null, monthArg=null){
     const opDayEntries=dayEntries.filter(e=>String(e.tg)===tg);
     const dayAmt=opDayEntries.reduce((s,e)=>s+Math.max(0,Number(e.amt||0)),0);
     const models=buildModelBreakdown(opDayEntries, dayAmt).slice(0,4);
-    const types=buildTypeBreakdown(opDayEntries, dayAmt).slice(0,4);
+    const types=buildTypeBreakdown(opDayEntries, dayAmt);
     return `<div style="background:var(--wa-40);border-radius:12px;padding:12px;margin-bottom:8px">
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
         ${opAva(op,30)}
@@ -2748,7 +2748,7 @@ function showDayStatsSheet(dayNum, yearArg=null, monthArg=null){
     const opDayEntries = dayEntries.filter(e=>String(e.tg)===String(op.tg));
     const dayAmt = opDayEntries.reduce((s,e)=>s+Math.max(0,Number(e.amt||0)),0);
     const models = buildModelBreakdown(opDayEntries, dayAmt).slice(0,4);
-    const types = buildTypeBreakdown(opDayEntries, dayAmt).slice(0,4);
+    const types = buildTypeBreakdown(opDayEntries, dayAmt);
     return `<div style="background:var(--wa-40);border-radius:12px;padding:12px;margin-bottom:8px">
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px">
         ${opAva(op,30)}
@@ -2921,7 +2921,7 @@ function collectOpStatsViewModel(){
     : "";
 
   // По типам/моделям — только реальные approved записи из БД
-  const incomeTypes = buildTypeBreakdown(opApprovedEntries, opEarned).slice(0,6);
+  const incomeTypes = buildTypeBreakdown(opApprovedEntries, opEarned);
   const modelShare = buildModelBreakdown(opApprovedEntries, opEarned).slice(0,6);
   return {
     op, ctxTeam, goalInfo, opGoal, opEarned, opDaysLeft, pct, goalReached, goalTargetColor,
@@ -2987,7 +2987,7 @@ function buildOpStatsHtml(opts){
       ${modelShare.length ? modelShare.map(m=>{
         const amt=Math.round(m.amount||0);
         const pctL=Math.round((m.pct||0)*100);
-        const typeLines=(m.types||[]).map(([label,p])=>`<div style="display:flex;justify-content:space-between;font-size:10px;color:var(--hint);padding:2px 0"><span>${escapeHtml(label)}</span><span>${p}% · ${fmtA(Math.round(amt*p/100))}</span></div>`).join("");
+        const typeLines=(m.kinds||[]).map(k=>`<div style="display:flex;justify-content:space-between;font-size:10px;color:var(--hint);padding:2px 0"><span>${escapeHtml(k.label)}</span><span>${fmtA(Math.round(k.amount))} · ${k.pct}%</span></div>`).join("");
         return `<div style="margin-bottom:10px">
           <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px">
             <span>${escapeHtml(m.name)}</span>

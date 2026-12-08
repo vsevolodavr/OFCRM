@@ -2578,15 +2578,46 @@ function getApprovedEntriesByExplicitRange(from, to, opts={}){
   return _filterApprovedEntries(readAdminIncomeLegacy(), from, to, opts);
 }
 
+// Spec items 12, 15, 16, 22: Crypto is shown per requisite kind ("Crypto · USDT TRC 20", "Crypto · TG Wallet").
+// The kind is the requisite group saved on the entry (entry_subtype), falling back to the requisite itself.
+function incomeCryptoKind(e){
+  const req = e?.meta?.requisite || e?.requisite || null;
+  const raw = String(e?.subtype || e?.subtypeId || req?.network || req?.title || "").trim();
+  return raw;
+}
+function incomeKindOf(e){
+  const base = String(e?.typeId || "").trim() || "standard";
+  if(base === "alt"){
+    const kind = incomeCryptoKind(e);
+    const altLabel = (INCOME_TYPE_META.alt && INCOME_TYPE_META.alt.label) || "Crypto";
+    return { key: kind ? `alt:${kind.toLocaleLowerCase("ru")}` : "alt", base, label: kind ? `${altLabel} · ${kind}` : altLabel };
+  }
+  const meta = INCOME_TYPE_META[base];
+  return { key: base, base, label: meta ? meta.label : (e?.type || base) };
+}
+window.incomeKindOf = incomeKindOf;
+
+// "OnlyFans  $1 210 · 34%" rows under a model (spec item 16).
+function incomeKindRowsHtml(kinds){
+  const rows = (kinds || []).filter(k=>Number(k.amount||0) > 0);
+  if(!rows.length) return "";
+  return `<div style="margin-top:6px">${rows.map(k=>`<div style="display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-top:1px solid var(--wa-40);font-size:11px">
+    <span style="color:var(--text);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(k.label)}</span>
+    <span style="white-space:nowrap;font-weight:700">${fmtA(Math.round(k.amount))} <span style="color:var(--hint);font-weight:400">· ${k.pct}%</span></span>
+  </div>`).join("")}</div>`;
+}
+window.incomeKindRowsHtml = incomeKindRowsHtml;
+
 function buildTypeBreakdown(entries, totalFallback=0){
   const map = new Map();
   (entries || []).forEach(e=>{
-    const id = (e.typeId || "").trim() || "standard";
+    const kind = incomeKindOf(e);
+    const id = kind.base;
     const meta = INCOME_TYPE_META[id] || { label: (e.type || id), color:(window.OfUiDesign?OfUiDesign.accent("#60a5fa"):"#60a5fa"), icon:"•" };
-    const prev = map.get(id) || { id, name: meta.label, color: meta.color, icon: meta.icon, amount:0, count:0 };
+    const prev = map.get(kind.key) || { id, key: kind.key, name: kind.label, color: meta.color, icon: meta.icon, amount:0, count:0 };
     prev.amount += Math.max(0, Number(e.amt || 0));
     prev.count += 1;
-    map.set(id, prev);
+    map.set(kind.key, prev);
   });
   let out = Array.from(map.values()).sort((a,b)=>b.amount-a.amount);
   const total = out.reduce((s,x)=>s+x.amount,0) || Math.max(0, Number(totalFallback || 0));
@@ -2595,7 +2626,7 @@ function buildTypeBreakdown(entries, totalFallback=0){
     pct: total > 0 ? Math.round((x.amount / total) * 100) : 0,
   }));
   if(!out.length && totalFallback > 0){
-    out = [{ id:"standard", name:"OnlyFans", color:"#2563eb", icon:"💵", amount:totalFallback, count:0, pct:100 }];
+    out = [{ id:"standard", key:"standard", name:"OnlyFans", color:"#2563eb", icon:"💵", amount:totalFallback, count:0, pct:100 }];
   }
   return out;
 }
@@ -2717,7 +2748,8 @@ function buildModelBreakdown(entries, totalFallback=0){
       standardAmount:0,
       altAmount:0,
       count:0,
-      byType:new Map()
+      byType:new Map(),
+      byKind:new Map()
     };
     prev.modelId = prev.modelId || modelId;
     prev.deleted = prev.deleted || deletedModel;
@@ -2729,6 +2761,13 @@ function buildModelBreakdown(entries, totalFallback=0){
     prev.count += 1;
     const typeLabel = (e.subtype ? `${e.type} · ${e.subtype}` : (e.type || "—"));
     prev.byType.set(typeLabel, (prev.byType.get(typeLabel) || 0) + amt);
+    const kind = incomeKindOf(e);
+    if(kind.base !== "kpi"){
+      const k = prev.byKind.get(kind.key) || { key: kind.key, base: kind.base, label: kind.label, amount: 0, count: 0 };
+      k.amount += amt;
+      k.count += 1;
+      prev.byKind.set(kind.key, k);
+    }
     map.set(name, prev);
   });
   let out = Array.from(map.values()).sort((a,b)=>b.amount-a.amount);
@@ -2747,6 +2786,11 @@ function buildModelBreakdown(entries, totalFallback=0){
       count: x.count,
       pct: total > 0 ? x.amount / total : 0,
       types,
+      // Full list for display "OnlyFans · $635 · 26%": amount and share of this model, KPI (no money) left out.
+      kinds: Array.from(x.byKind.values())
+        .filter(k=>k.amount > 0)
+        .sort((a,b)=>b.amount-a.amount)
+        .map(k=>({ ...k, pct: x.amount > 0 ? Math.round((k.amount / x.amount) * 100) : 0 })),
     };
   });
   return out;
