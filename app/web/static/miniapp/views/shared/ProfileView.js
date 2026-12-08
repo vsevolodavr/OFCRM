@@ -65,7 +65,9 @@ function renderProfile(targetId=(S.isAdmin && S.page==="project" && S.management
       ${streamItems || `<div style="font-size:12px;color:var(--hint);padding:8px 4px">Поток пока пуст</div>`}
     </div>
   </div>`;
-  const visibleApprovalRows = profileNotifRows.filter(x=>x.a.requireAction || x.a.isLateIncome || S.adminCanApprove===false);
+  // Spec item 1: the queue holds only what the admin decides. Platform late income (OnlyFans) is counted at once
+  // (require_action=false) and stays visible in the journal ("Тип записи: Долеты"), not here.
+  const visibleApprovalRows = profileNotifRows.filter(x=>x.a.requireAction || S.adminCanApprove===false);
   const approvalsHtml=visibleApprovalRows.length
       ?visibleApprovalRows.map(({a,idx})=>{
         const status=a.status||"new";
@@ -1454,13 +1456,18 @@ function _repaintOperatorJournalList(){
   const J = window.JournalFilterSheets;
   const all = S.operatorJournalAllRows || [];
   const batchSize = 60;
+  // Spec item 21: Crypto kinds are filtered here (not via state.requisites), so "OnlyFans + Crypto · USDT"
+  // shows both; the kind set only narrows Crypto rows.
+  const opState = _ensureOperatorJournalFilters();
+  const kindSet = opState.requisites && opState.requisites.size ? opState.requisites : null;
   const rows = J
-    ? J.applyJournalFilters(all, _ensureOperatorJournalFilters(), {
+    ? J.applyJournalFilters(all, Object.assign({}, opState, { requisites: new Set() }), {
         typeOf: J.adminJournalTypeOf,
         modelOf: (r) => journalModelFilterKey(r),
         operatorOf: () => true,
-      })
+      }).filter((r) => !kindSet || _operatorJournalBaseType(r) !== "alt" || kindSet.has(_operatorJournalCryptoKindKey(r)))
     : all;
+  const cryptoTotalHtml = _operatorJournalCryptoTotalHtml(rows, opState);
   if(!S.operatorJournalVisibleCount) S.operatorJournalVisibleCount = batchSize;
   const visibleCount = Math.min(rows.length, Number(S.operatorJournalVisibleCount || batchSize));
   const visibleRows = rows.slice(0, visibleCount);
@@ -1468,7 +1475,7 @@ function _repaintOperatorJournalList(){
   const moreHint = visibleCount < rows.length
     ? `<button type="button" onclick="S.operatorJournalVisibleCount=Math.min((S.operatorJournalAllRows||[]).length,(S.operatorJournalVisibleCount||60)+60);_repaintOperatorJournalList()" style="width:100%;background:var(--wa-40);border:1px dashed var(--wa-160);color:var(--blue);font-size:12px;font-weight:800;text-align:center;padding:11px 10px;border-radius:11px;cursor:pointer">Нажми чтобы загрузить ещё</button>`
     : "";
-  const listHtml = rows.length ? countHint + visibleRows.map(n=>{
+  const listHtml = cryptoTotalHtml + (rows.length ? countHint + visibleRows.map(n=>{
     const st=adminJournalCardStyle(n);
     const detailsLine = `${n.model||"—"} · ${n.type||"—"}${n.subtype?` · ${n.subtype}`:""}${n.amt?` · ${fmtPay(n.amt)}`:""}`;
     const extraDetailsHtml = renderIncomeNoteDetails(n.note || "", {margin:"6px 0 0", size:"10px", requisite:n.requisite});
@@ -1496,7 +1503,7 @@ function _repaintOperatorJournalList(){
         ${n.screenToken?`<button onclick="openIncomeScreen('${n.screenToken}')" style="background:rgba(37,99,235,.16);border:1px solid rgba(37,99,235,.28);color:var(--blue);font-size:10px;font-weight:700;padding:5px 8px;border-radius:8px;cursor:pointer">Скрин</button>`:""}
       </div>
     </div>`;
-  }).join("") + moreHint : `<div style="font-size:12px;color:var(--hint);padding:10px 0">Записей за выбранный период нет</div>`;
+  }).join("") + moreHint : `<div style="font-size:12px;color:var(--hint);padding:10px 0">Записей за выбранный период нет</div>`);
   const el=document.getElementById("operator-journal-list");
   if(el){
     el.innerHTML=listHtml;
@@ -1508,7 +1515,53 @@ function _operatorJournalSubpageAfterRender(){
   if(Array.isArray(S.operatorJournalAllRows)) _repaintOperatorJournalList();
 }
 
+function _operatorJournalBaseType(row){
+  const J = window.JournalFilterSheets;
+  return J && typeof J.adminJournalTypeOf === "function" ? J.adminJournalTypeOf(row) : String(row?.typeId || "");
+}
+function _operatorJournalCryptoKindKey(row){
+  return typeof incomeKindOf === "function" ? incomeKindOf({ ...row, typeId: "alt" }).key : "alt";
+}
+function _operatorJournalCryptoKindOptions(rows){
+  const map = new Map();
+  (rows || []).forEach((r)=>{
+    if(_operatorJournalBaseType(r) !== "alt" || typeof incomeKindOf !== "function") return;
+    const k = incomeKindOf({ ...r, typeId: "alt" });
+    if(!map.has(k.key)) map.set(k.key, k.label);
+  });
+  return [...map.entries()].sort((a,b)=>a[1].localeCompare(b[1], "ru"));
+}
+// "Итого за период" over the shown Crypto rows, only confirmed money (spec item 21).
+function _operatorJournalCryptoTotalHtml(rows, state){
+  const kindsPicked = !!(state && state.requisites && state.requisites.size);
+  const altPicked = !!(state && state.types && state.types.has("alt"));
+  if(!kindsPicked && !altPicked) return "";
+  const byKind = new Map();
+  let total = 0;
+  (rows || []).forEach((r)=>{
+    if(_operatorJournalBaseType(r) !== "alt" || r.kind === "cancel") return;
+    const st = typeof incomeRowEntryStatus === "function" ? incomeRowEntryStatus(r) : String(r.entryStatus || r.status || "");
+    if(st !== "approved") return;
+    const amt = Math.max(0, Number(r.amt || 0));
+    if(!amt) return;
+    const k = incomeKindOf({ ...r, typeId: "alt" });
+    const prev = byKind.get(k.key) || { label: k.label.replace(/^Crypto · /, ""), amount: 0 };
+    prev.amount += amt;
+    byKind.set(k.key, prev);
+    total += amt;
+  });
+  const parts = [...byKind.values()].sort((a,b)=>b.amount-a.amount).map(x=>`${escapeHtml(x.label)} ${fmtPay(x.amount)}`).join(" · ");
+  return `<div style="border:1px solid rgba(37,99,235,.45);background:rgba(37,99,235,.08);border-radius:12px;padding:9px 11px;margin:0 0 10px">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px">
+      <span style="font-size:10px;font-weight:900;letter-spacing:.6px;text-transform:uppercase;color:var(--blue)">Итого Crypto за период</span>
+      <span style="font-size:15px;font-weight:900;color:var(--text);white-space:nowrap">${fmtPay(total)}</span>
+    </div>
+    <div style="font-size:10px;color:var(--hint);margin-top:3px">${parts || "Подтверждённых записей нет"}</div>
+  </div>`;
+}
+
 function _applyOperatorJournalFilters(draft){
+  if(!(draft && draft.types && draft.types.has("alt")) && draft && draft.requisites) draft.requisites.clear();
   S.operatorJournalFilters = draft;
   S.operatorJournalVisibleCount = 60;
   _repaintOperatorJournalFilters();
@@ -1520,7 +1573,12 @@ function showOperatorJournalFilterSheet(dimension, anchorBtn){
   if(!J || !anchorBtn) return;
   const state = _ensureOperatorJournalFilters();
   if(dimension==="type"){
-    J.showJournalFilterPopover("type", { title: "Тип записи", items: ADMIN_JOURNAL_KIND_OPTIONS.filter(x=>x[0]!=="all") }, state, _applyOperatorJournalFilters, anchorBtn);
+    J.showJournalFilterPopover("type", {
+      title: "Тип записи",
+      items: ADMIN_JOURNAL_KIND_OPTIONS.filter(x=>x[0]!=="all"),
+      nested: { alt: { title: "Виды Crypto", dimension: "requisite" } },
+      resolveNestedItems: (typeKey)=> String(typeKey) === "alt" ? _operatorJournalCryptoKindOptions(S.operatorJournalAllRows) : [],
+    }, state, _applyOperatorJournalFilters, anchorBtn);
     return;
   }
   if(dimension==="model"){
