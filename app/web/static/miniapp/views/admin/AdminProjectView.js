@@ -1079,6 +1079,7 @@ function showOpProfileSheet(tg){
       </div>
     </div>
 
+    ${typeof canManagePayroll !== "function" || canManagePayroll() ? `<button class="sheetbtn" onclick="closeSheet();showPayrollHistory('operator', ${escapeHtml(jsArg(op._uuid))})" style="background:rgba(74,222,128,.10);border:1px solid rgba(74,222,128,.28);color:var(--green)">История ЗП</button>` : ""}
     <button class="sheetbtn" onclick="closeSheet();showEditOpSheet(${tg})" style="background:rgba(37,99,235,.15);border:1px solid rgba(37,99,235,.3);color:var(--blue)">Редактировать</button>
     <button class="sheetbtn" onclick="closeSheet();showDeleteOperatorSheet(${escapeHtml(jsArg(op._uuid))})" style="background:rgba(248,113,113,.1);border:1px solid rgba(248,113,113,.3);color:var(--red)">Удалить оператора</button>
     <button class="sheetbtn cancel" onclick="closeSheet()">Закрыть</button>`);
@@ -1262,6 +1263,7 @@ function showModelProfileSheet(modelUuid){
       </div>`:""}
     </div>
 
+    ${typeof canManagePayroll !== "function" || canManagePayroll() ? `<button class="sheetbtn" onclick="closeSheet();showPayrollHistory('model', '${String(m._uuid).replace(/'/g,'&#39;')}')" style="background:rgba(74,222,128,.10);border:1px solid rgba(74,222,128,.28);color:var(--green)">История ЗП</button>` : ""}
     <button class="sheetbtn" onclick="showEditModelSheet('${String(m._uuid).replace(/'/g,'&#39;')}')">Редактировать</button>
     <button class="sheetbtn" onclick="showDeleteModelSheet('${String(m._uuid).replace(/'/g,'&#39;')}')" style="background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.3);color:var(--red)">Удалить модель</button>
     <button class="sheetbtn cancel" onclick="toggleModelActive('${String(m._uuid).replace(/'/g,'&#39;')}', ${m.active?0:1})">${m.active?"Выключить модель":"Включить модель"}</button>

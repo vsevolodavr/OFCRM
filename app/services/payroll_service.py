@@ -849,6 +849,39 @@ def list_operator_payroll_payload(
     return {"ok": True, "operators": result}, 200
 
 
+def _stored_payout_amounts(row: dict) -> dict:
+    """Amounts as saved in the payout row, before display decoration (which may recompute an old period
+    with today's rules). Spec item 7 history shows these: a closed period is never recalculated."""
+    def num(key):
+        try:
+            return float(row.get(key) or 0)
+        except (TypeError, ValueError):
+            return 0.0
+    return {
+        "stored_total_amount": num("total_amount"),
+        "stored_base_amount": num("base_amount"),
+        "stored_bonus_amount": num("bonus_amount"),
+    }
+
+
+def _attach_paid_by_names(rows: list[dict]) -> None:
+    """Spec item 7: "who paid" for the payroll history. Adds paid_by_name, changes nothing else."""
+    ids = set()
+    for r in rows:
+        payload = _payload_dict(r.get("payload_json"))
+        uid = payload.get("paid_by_user_id") or (r.get("created_by_user_id") if r.get("status") == "paid" else None)
+        r["_paid_by_uid"] = str(uid) if uid else ""
+        if uid:
+            ids.add(str(uid))
+    names = {}
+    if ids:
+        for u in pg_fetch("SELECT id::text AS id, display_name FROM app_users WHERE id::text = ANY(%s)", (list(ids),)):
+            names[u["id"]] = u.get("display_name") or ""
+    for r in rows:
+        uid = r.pop("_paid_by_uid", "")
+        r["paid_by_name"] = names.get(uid, "") if r.get("status") == "paid" else ""
+
+
 def operator_payout_history_payload(operator_id: str, ensure_payroll_schema_fn, materialize_operator_periods_fn):
     ensure_payroll_schema_fn()
     materialize_operator_periods_fn(operator_id)
@@ -859,7 +892,10 @@ def operator_payout_history_payload(operator_id: str, ensure_payroll_schema_fn, 
         r["status"] = payload.get("status") or ("paid" if r.get("created_by_user_id") else "pending")
         r["period_label"] = payload.get("period_label") or ""
         r["paid_at"] = payload.get("paid_at")
+        stored = _stored_payout_amounts(r)
         rows[idx] = _decorate_payout_row(r, for_operator=for_operator_view)
+        rows[idx].update(stored)
+    _attach_paid_by_names(rows)
     return {"ok": True, "payouts": rows}, 200
 
 
@@ -1096,7 +1132,10 @@ def model_payout_history_payload(
         r["status"] = payout_status_fn(r)
         r["period_label"] = payload.get("period_label") or ""
         r["paid_at"] = payload.get("paid_at")
+        stored = _stored_payout_amounts(r)
         _decorate_payout_row(r, for_operator=False)
+        r.update(stored)
+    _attach_paid_by_names(rows)
     return {"ok": True, "payouts": rows}, 200
 
 

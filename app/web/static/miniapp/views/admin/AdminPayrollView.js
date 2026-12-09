@@ -801,6 +801,74 @@ async function executeBulkPaySelected(){
   }
 }
 
+// Spec item 7: payroll history of one chatter or model, closed (paid) periods only. Read-only: numbers come
+// from the stored payouts, nothing is recalculated. Commission column appears once item 4 stores it.
+async function showPayrollHistory(kind, entityId){
+  const isModel = kind === "model";
+  const ent = isModel
+    ? (MODELS || []).find(m=>String(m._uuid || m.id) === String(entityId))
+    : (OPS || []).find(o=>String(o._uuid) === String(entityId));
+  const name = ent ? (isModel ? String(ent.name || "") : (typeof operatorNameOnly === "function" ? operatorNameOnly(ent) : String(ent.name || ""))) : "";
+  const key = `payroll-history-${kind}-${entityId}`;
+  const shell = (body) => `<div class="journal-shell">
+    <div class="journal-header">
+      <div style="font-size:14px;font-weight:900;margin-bottom:8px">${escapeHtml(name || (isModel ? "Модель" : "Оператор"))} · История ЗП</div>
+      ${body.head}
+    </div>
+    <div class="journal-list">${body.list}</div>
+  </div>`;
+  openJournalSubpage(key, () => shell({ head: "", list: `<div style="font-size:12px;color:var(--hint);padding:12px 4px">Загрузка...</div>` }));
+  let payouts = [];
+  let failed = false;
+  try{
+    const r = isModel ? await PayrollApi.modelHistory(entityId) : await PayrollApi.operatorHistory(entityId);
+    const d = await r.json().catch(()=>({}));
+    if(r.ok && d.ok) payouts = Array.isArray(d.payouts) ? d.payouts : [];
+    else failed = true;
+  }catch(_e){ failed = true; }
+  const paid = payouts
+    .filter(p=>String(p.status || "") === "paid")
+    .sort((a,b)=>String(b.period_to || "").localeCompare(String(a.period_to || "")));
+  // Saved amount of the payout (stored_*), not today's recalculation of an old period.
+  const paidAmount = (p)=>Number(p.stored_total_amount ?? p.total_amount ?? p.display_amount ?? 0);
+  const allTime = paid.reduce((s,p)=>s + paidAmount(p), 0);
+  const fmtDay = (v)=>{
+    const d = new Date(v || "");
+    return isNaN(d.getTime()) ? "" : d.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit"});
+  };
+  const head = `<div style="background:var(--wa-40);border-radius:12px;padding:11px 12px">
+      <div style="font-size:10px;font-weight:900;letter-spacing:.6px;text-transform:uppercase;color:var(--hint)">Выплачено за всё время</div>
+      <div style="font-size:24px;font-weight:900;color:var(--green);margin-top:2px">${fmtPay(allTime)}</div>
+      <div style="font-size:10px;color:var(--hint);margin-top:2px">${paid.length} ${paid.length===1?"период":(paid.length>=2&&paid.length<=4?"периода":"периодов")}</div>
+    </div>`;
+  const list = failed
+    ? `<div class="empty"><div class="empty-icon">⚠️</div><div>Не удалось загрузить историю</div></div>`
+    : paid.length
+    ? paid.map(p=>{
+      const period = p.period_label || `${fmtDay(p.period_from)} — ${fmtDay(p.period_to)}`;
+      const bonus = Number(p.stored_bonus_amount ?? p.bonus_amount ?? 0);
+      const accrued = paidAmount(p);
+      const commission = Number(p.commission_amount || 0);
+      const deductions = Number(p.deductions_amount || 0);
+      const parts = [`начислено ${fmtPay(accrued + commission + deductions)}`];
+      if(bonus > 0) parts.push(`бонус ${fmtPay(bonus)}`);
+      if(commission > 0) parts.push(`комиссия ${fmtPay(commission)}`);
+      if(deductions > 0) parts.push(`вычеты ${fmtPay(deductions)}`);
+      const paidLine = [fmtDay(p.paid_at), p.paid_by_name ? escapeHtml(p.paid_by_name) : ""].filter(Boolean).join(" · ");
+      return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 2px;border-bottom:1px solid var(--wa-50)">
+        <div style="min-width:0">
+          <div style="font-size:13px;font-weight:900">${escapeHtml(period)}</div>
+          <div style="font-size:10px;color:var(--hint);margin-top:2px">${parts.join(" · ")}</div>
+          ${paidLine ? `<div style="font-size:10px;color:var(--hint);margin-top:1px">выплачено ${paidLine}</div>` : ""}
+        </div>
+        <div style="font-size:14px;font-weight:900;color:var(--green);white-space:nowrap">${fmtPay(accrued)}</div>
+      </div>`;
+    }).join("")
+    : `<div class="empty"><div class="empty-icon">📭</div><div>Выплат ещё не было</div></div>`;
+  openJournalSubpage(key, () => shell({ head, list }), { replace: true });
+}
+window.showPayrollHistory = showPayrollHistory;
+
 async function showPayHistory(tg){
   const op=OPS.find(o=>o.tg===tg);
   if(!op?._uuid) return;
