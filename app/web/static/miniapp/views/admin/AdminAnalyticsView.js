@@ -463,7 +463,10 @@ function _paintAnalyticsPage(el){
       const selected=Number(S.analyticsFinanceChartSelected);
       if(Number.isInteger(selected) && selected >= 0) showExpensesBucket(selected);
     }
-    else if(t==="operators") drawAnalyticsOpChart();
+    else if(t==="operators"){
+      if(S.analyticsOpsMode === "detail") drawAnalyticsOpChart();
+      else drawAnalyticsOperatorsShareChart();
+    }
     else if(t==="models") drawAnalyticsModelsChart();
   });
   schedulePersist();
@@ -1243,7 +1246,141 @@ function renderAnalyticsOperatorsPickerBar(op){
     </button>
   </div>`;
 }
+// Spec item 23: the Operators tab opens as an overview like the Models tab (count, revenue, shares, one card per
+// operator); a card opens the existing detail screen. Totals use the same approved entries as the Models tab.
+function buildAnalyticsOperatorsBreakdown(){
+  const entries = getAnalyticsApprovedEntries();
+  const groups = new Map();
+  entries.forEach((e)=>{
+    const byId = e.operatorId ? findOperatorByUuid(String(e.operatorId)) : null;
+    const op = byId || (e.tg ? findOperatorByTg(e.tg) : null);
+    const key = op ? String(op._uuid || op.tg) : "__none__";
+    if(!groups.has(key)) groups.set(key, { op, entries: [] });
+    groups.get(key).entries.push(e);
+  });
+  (OPS || []).forEach((op)=>{
+    const key = String(op._uuid || op.tg);
+    if(!groups.has(key)) groups.set(key, { op, entries: [] });
+  });
+  const total = sumEntriesAmount(entries);
+  const rows = [...groups.values()].map((g)=>{
+    const amount = sumEntriesAmount(g.entries);
+    const kinds = buildTypeBreakdown(g.entries, amount).filter(k=>k.id !== "kpi" && k.amount > 0)
+      .map(k=>({ ...k, pct: amount > 0 ? Math.round(k.amount / amount * 100) : 0 }));
+    const kpi = new Map();
+    g.entries.filter(e=>(e.typeId || "")==="kpi").forEach((e)=>{
+      const sub = String(e.subtype || "Без подтипа").trim();
+      kpi.set(sub, (kpi.get(sub) || 0) + 1);
+    });
+    const op = g.op;
+    return {
+      op,
+      name: op ? String(op.name || "") : "Без оператора",
+      deleted: op ? isAnalyticsDeletedOperator(op) : false,
+      color: op?.color || "var(--blue)",
+      amount,
+      pct: total > 0 ? amount / total : 0,
+      kinds,
+      kpi: [...kpi.entries()].sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0])),
+    };
+  })
+  // Deleted operators and the "no operator" bucket only when they brought money in this period.
+  .filter(r=>r.amount > 0 || (r.op && !r.deleted))
+  .sort((a,b)=>b.amount-a.amount || a.name.localeCompare(b.name, "ru"));
+  return { rows, total };
+}
+
+function renderAnalyticsOperatorsOverview(){
+  if(analyticsOperatorsModelsDataPending()) return renderAnalyticsTabLoadingCard();
+  const { rows, total } = buildAnalyticsOperatorsBreakdown();
+  const { from:periodFrom, to:periodTo } = getAnalyticsRange();
+  const activeCount = (OPS || []).length;
+  const cards = rows.map((r)=>{
+    const pct = Math.round(r.pct * 100);
+    const goal = r.op && typeof operatorPlanForRange === "function" ? Number(operatorPlanForRange(r.op, periodFrom, periodTo) || 0) : 0;
+    const click = r.op && r.op._uuid ? `selectAnalyticsOperatorByUuid('${String(r.op._uuid).replace(/'/g,"&#39;")}')` : "";
+    const color = String(r.color || "#2563eb");
+    const chip = (k)=>`<div style="display:flex;justify-content:space-between;gap:8px;font-size:10px;font-weight:800;letter-spacing:.3px;padding:2px 0">
+        <span style="color:var(--hint);text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(k.name)}</span>
+        <span style="white-space:nowrap"><span style="color:${k.color}">${fmtA(Math.round(k.amount))}</span> <span style="color:var(--hint);font-weight:600">· ${k.pct}%</span></span>
+      </div>`;
+    return `<div class="card" style="margin-bottom:10px;${click ? "cursor:pointer" : ""}" ${click ? `onclick="${click}"` : ""}>
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+        ${r.op ? opAva(r.op, 36) : `<div style="width:36px;height:36px;border-radius:50%;background:var(--wa-60)"></div>`}
+        <div style="flex:1;min-width:0">
+          <div style="font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(r.name)}${r.deleted ? ` <span style="font-size:11px;color:var(--c-fca5a5,#fca5a5)">[уволен]</span>` : ""}</div>
+          <div style="font-size:11px;color:var(--hint)">${goal > 0 ? `цель <span style="color:var(--gold);font-weight:700">${fmtA(goal)}</span> · ` : ""}${pct}% выручки агентства</div>
+        </div>
+        <div style="font-size:17px;font-weight:900;color:var(--green);white-space:nowrap">${fmtA(r.amount)}</div>
+      </div>
+      ${r.kinds.length ? `<div style="background:var(--wa-40);border-radius:10px;padding:6px 9px">${r.kinds.map(chip).join("")}</div>` : `<div style="font-size:11px;color:var(--hint)">Нет подтверждённых записей за период</div>`}
+      ${r.kpi.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${r.kpi.map(([name,count])=>`<span style="font-size:10px;background:rgba(139,92,246,.12);color:var(--c-c4b5fd,#c4b5fd);border:1px solid rgba(139,92,246,.28);padding:3px 7px;border-radius:8px;font-weight:800">${escapeHtml(name)}: ${count}</span>`).join("")}</div>` : ""}
+      <div style="height:4px;background:var(--wa-70);border-radius:2px;overflow:hidden;margin-top:9px">
+        <div style="height:100%;width:${Math.max(3, goal > 0 ? Math.min(100, Math.round(r.amount / goal * 100)) : pct)}%;background:${color.startsWith("var(") ? color : color};border-radius:2px"></div>
+      </div>
+    </div>`;
+  }).join("");
+  return `
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
+      <div class="card" style="margin-bottom:0">
+        <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px">👤 ОПЕРАТОРОВ</div>
+        <div style="font-size:22px;font-weight:700;color:var(--num-neutral)">${activeCount}</div>
+      </div>
+      <div class="card" style="margin-bottom:0">
+        <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px">💰 ВЫРУЧКА</div>
+        <div style="font-size:22px;font-weight:700;color:var(--green)">${fmtA(total)}</div>
+      </div>
+    </div>
+    <div class="card"><div class="ct">Доли операторов</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:center"><div style="position:relative;height:150px;width:100%;overflow:hidden"><canvas id="a-ops-share-chart"></canvas></div><div id="a-ops-share-legend" style="max-height:150px;overflow:auto;padding-right:4px"></div></div></div>
+    ${cards || `<div class="empty"><div class="empty-icon">👤</div><div>Нет операторов</div></div>`}
+  `;
+}
+
+let _aOpsShareChartInst = null;
+let __analyticsOpsShareChartToken = 0;
+function drawAnalyticsOperatorsShareChart(){
+  const drawToken = ++__analyticsOpsShareChartToken;
+  if(_aOpsShareChartInst){ _aOpsShareChartInst.destroy(); _aOpsShareChartInst = null; }
+  const ctx = document.getElementById("a-ops-share-chart"); if(!ctx) return;
+  const { rows, total } = buildAnalyticsOperatorsBreakdown();
+  const withMoney = rows.filter(r=>r.amount > 0);
+  if(!withMoney.length) return;
+  // Top 4 by name, the rest as "Другие" (spec mockup).
+  const top = withMoney.slice(0, 4);
+  const rest = withMoney.slice(4);
+  const parts = top.map(r=>({ name: r.name, amount: r.amount, color: String(r.color || "#2563eb") }));
+  if(rest.length) parts.push({ name: "Другие", amount: rest.reduce((s,r)=>s+r.amount,0), color: "#64748b" });
+  const solid = (c)=>/^#/.test(c) ? c : "#2563eb";
+  const paint = ()=>{
+    if(drawToken !== __analyticsOpsShareChartToken || !document.getElementById("a-ops-share-chart")?.isConnected) return;
+    _aOpsShareChartInst = new Chart(ctx, { type: "doughnut",
+      data: { labels: parts.map(p=>p.name), datasets: [{ data: parts.map(p=>Math.round(p.amount)), backgroundColor: parts.map(p=>solid(p.color)+"cc"), borderColor: parts.map(p=>solid(p.color)), borderWidth: 2, borderRadius: 4 }] },
+      options: { responsive: true, maintainAspectRatio: false, animation: { duration: 400 }, cutout: "58%",
+        plugins: { legend: { display: false }, tooltip: { callbacks: { label: c=>`${c.label}: ${fmtA(c.raw)} (${total>0?Math.round(c.raw/total*100):0}%)` }, backgroundColor: "rgba(0,0,0,.85)", titleColor: "#fff", bodyColor: "#94a3b8" } } } });
+  };
+  if(typeof Chart !== "undefined") paint();
+  else if(window.MiniAppChartLoader) MiniAppChartLoader.ensureChartJs().then(paint).catch(()=>{});
+  const legendEl = document.getElementById("a-ops-share-legend");
+  if(legendEl){
+    legendEl.innerHTML = parts.map(p=>`<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:2px 0;font-size:10px;line-height:1.2">
+      <span style="display:flex;align-items:center;gap:5px;min-width:0"><span style="width:8px;height:8px;border-radius:50%;background:${solid(p.color)};flex-shrink:0"></span><span style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(p.name)}</span></span>
+      <span style="font-weight:800;color:var(--text);white-space:nowrap">${fmtA(p.amount)} · ${total>0?Math.round(p.amount/total*100):0}%</span>
+    </div>`).join("");
+  }
+}
+
+function showAnalyticsOperatorsOverview(){
+  S.analyticsOpsMode = "list";
+  renderAnalytics();
+}
+
 function renderAnalyticsOperators(){
+  if(S.analyticsOpsMode !== "detail") return renderAnalyticsOperatorsOverview();
+  const backBtn = `<button type="button" onclick="showAnalyticsOperatorsOverview()" style="background:none;border:none;color:var(--blue);font-size:13px;font-weight:800;padding:0 0 10px;cursor:pointer">‹ Все операторы</button>`;
+  return backBtn + renderAnalyticsOperatorsDetail();
+}
+
+function renderAnalyticsOperatorsDetail(){
   const op=getAnalyticsSelectedOperator();
   if(!op) return '<div class="empty"><div class="empty-icon">👤</div><div>Нет операторов</div></div>';
   if(analyticsOperatorsModelsDataPending()){
@@ -1724,6 +1861,7 @@ function selectAnalyticsOperatorByUuid(opUuid){
   if(!op) return;
   S.analyticsSelectedOpUuid = String(op._uuid || "");
   S.analyticsOpId = op.tg || 0;
+  S.analyticsOpsMode = "detail";
   renderAnalytics();
 }
 function selectAnalyticsOp(tg){
@@ -1731,12 +1869,14 @@ function selectAnalyticsOp(tg){
   if(!op) return;
   S.analyticsSelectedOpUuid = String(op._uuid || "");
   S.analyticsOpId = op.tg || 0;
+  S.analyticsOpsMode = "detail";
   renderAnalytics();
 }
 function setAnalyticsTab(t){
   const next = String(t || "finance");
   if(String(S.analyticsTab || "finance") === next) return;
   S.analyticsTab = next;
+  if(next === "operators") S.analyticsOpsMode = "list";
   const el = document.getElementById("page-analytics");
   if(S.page === "analytics" && el && analyticsCanSoftPaint()){
     const token = ++__renderAnalyticsToken;
