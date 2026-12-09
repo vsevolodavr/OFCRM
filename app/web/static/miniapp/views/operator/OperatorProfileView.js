@@ -201,6 +201,68 @@ function renderOperatorPendingCard(op){
   </div>`;
 }
 
+// Spec item 19: rating of the chatter's own team for the current period. Only confirmed income (the same
+// member metrics that make up the team "Внесено"); no salary or bonus of other chatters is shown.
+function operatorTeamMemberMetrics(ownTeam){
+  const teamCtx = window.MiniAppStore?.getScreenVm?.("stats")?.team_context;
+  if(Array.isArray(teamCtx?.member_metrics) && teamCtx.member_metrics.length) return teamCtx.member_metrics;
+  const members = Array.isArray(ownTeam?.members) ? ownTeam.members : [];
+  return members.some(m=>m && m.metrics) ? members : [];
+}
+
+function renderOperatorTeamRatingCard(op, ownTeam, goalInfo){
+  const members = operatorTeamMemberMetrics(ownTeam);
+  if(!members.length) return "";
+  const rows = members
+    .filter(Boolean)
+    .map(m=>{
+      const mt = m.metrics || {};
+      const standard = Number(mt.standard_amount || 0);
+      const alt = Number(mt.alt_amount || 0);
+      return { m, standard, alt, total: standard + alt, goal: Number(m.target_amount || 0) };
+    })
+    // Everyone whose income is in the team total stays (so rows add up to "Внесено"); inactive with $0 drop out.
+    .filter(r=>r.total > 0 || r.m.is_active !== false)
+    .sort((a,b)=>b.total-a.total || String(a.m.name||"").localeCompare(String(b.m.name||""), "ru"));
+  if(!rows.length) return "";
+  const teamTotal = rows.reduce((s,r)=>s+r.total,0);
+  const ownId = String(op?._uuid || S.operatorId || "");
+  const ownTg = String(op?.tg || "");
+  const medal = (i)=>i===0?"🥇":i===1?"🥈":i===2?"🥉":`${i+1}.`;
+  const fmtPeriod = ()=>{
+    if(!goalInfo?.from || !goalInfo?.to) return "";
+    const f = new Date(goalInfo.from), to = new Date(goalInfo.to);
+    return `${f.getDate()}-${to.getDate()}.${String(to.getMonth()+1).padStart(2,"0")}`;
+  };
+  const list = rows.map((r, i)=>{
+    const mine = (ownId && String(r.m.operator_id||"")===ownId) || (ownTg && String(r.m.telegram_id||"")===ownTg);
+    const share = teamTotal > 0 ? Math.round(r.total / teamTotal * 100) : 0;
+    const goalPct = r.goal > 0 ? Math.min(100, Math.round(r.total / r.goal * 100)) : 0;
+    const name = String(r.m.name || "Оператор");
+    return `<div style="border:1px solid ${mine ? "rgba(37,99,235,.65)" : "var(--wa-60)"};background:${mine ? "rgba(37,99,235,.08)" : "var(--wa-30, transparent)"};border-radius:12px;padding:10px 11px;margin-top:8px">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+        <div style="min-width:0">
+          <div style="font-size:13px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${medal(i)} ${escapeHtml(name)}${mine ? ` <span style="color:var(--hint);font-weight:600">(я)</span>` : ""}</div>
+          ${r.goal > 0 ? `<div style="font-size:10px;color:var(--hint);margin-top:2px">цель <span style="color:var(--gold);font-weight:700">${fmtA(r.goal)}</span></div>` : ""}
+        </div>
+        <div style="text-align:right;white-space:nowrap">
+          <div style="font-size:16px;font-weight:900;color:var(--green)">${fmtA(r.total)}</div>
+          <div style="font-size:10px;color:var(--hint)">${share}%</div>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:space-between;font-size:10px;font-weight:800;letter-spacing:.3px;margin-top:6px;color:var(--hint)">
+        <span>ONLYFANS <span style="color:var(--green)">${fmtA(r.standard)}</span></span>
+        <span>CRYPTO <span style="color:var(--gold)">${fmtA(r.alt)}</span></span>
+      </div>
+      ${r.goal > 0 ? `<div style="height:4px;background:var(--wa-70);border-radius:2px;overflow:hidden;margin-top:6px"><div style="height:100%;width:${Math.max(3, goalPct)}%;background:var(--blue);border-radius:2px"></div></div>` : ""}
+    </div>`;
+  }).join("");
+  return `<div class="card" style="margin-bottom:10px">
+    <div class="ct" style="margin-bottom:0">Рейтинг${fmtPeriod() ? ` · ${fmtPeriod()}` : ""}</div>
+    ${list}
+  </div>`;
+}
+
 // ── TAB: МОИ УСПЕХИ ──────────────────────────────────────────
 function getOperatorTeamContext(op){
   if(!S.isAdmin){
@@ -298,7 +360,12 @@ function _renderOpTeamTab(op){
   const opGoalReached=opPersonalGoal>0 && opPeriodEarned>=opPersonalGoal;
   const opGoalTargetColor=opGoalReached?"var(--green)":"var(--orange)";
   const operatorTotals = hasTeam ? (vmProgress?.operatorTotals || TEAM_OPERATOR_PERIOD_TOTALS || []) : [];
-  const totalsByTg = new Map(operatorTotals.map(x=>[String(x.telegram_id||""), Number(x.total||0)]));
+  // The badge uses the same confirmed per-member totals as the team card and the rating (spec item 19);
+  // team_progress.operators can describe an older agency goal period.
+  const memberMetrics = operatorTeamMemberMetrics(ownTeam);
+  const totalsByTg = memberMetrics.length
+    ? new Map(memberMetrics.map(m=>[String(m.telegram_id||""), Number(m.metrics?.standard_amount||0) + Number(m.metrics?.alt_amount||0)]))
+    : new Map(operatorTotals.map(x=>[String(x.telegram_id||""), Number(x.total||0)]));
   const rankInfo = hasTeam ? resolveOperatorTeamRank(op, ownTeam, totalsByTg) : { rank: 0, total: 0 };
   const rankBadge = hasTeam ? renderOperatorTeamRankBadge(rankInfo.rank, rankInfo.total) : "";
 
@@ -408,7 +475,8 @@ function _renderOpTeamTab(op){
   </div>`;
 
   const agencyCard = typeof ownerAgencyGoalV3 === "function" ? ownerAgencyGoalV3() : renderAgencyGoalCard();
-  return `<div class="goal-cards-scope">${agencyCard}${goalCard}${statStrip}${teamCard}${chartCard}${kpiCard}${altCard}</div>`;
+  const ratingCard = hasTeam ? renderOperatorTeamRatingCard(op, ownTeam, goalInfo) : "";
+  return `<div class="goal-cards-scope">${agencyCard}${goalCard}${statStrip}${teamCard}${ratingCard}${chartCard}${kpiCard}${altCard}</div>`;
 }
 
 function _drawOpTeamChart(op, retry=0){
