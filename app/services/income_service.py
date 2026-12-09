@@ -42,6 +42,16 @@ def list_income_payload(is_admin: bool, operator_id: str | None, date_from: str,
     return {"ok": True, "entries": rows}, 200
 
 
+def list_my_pending_income_payload(is_admin: bool, operator_id: str | None):
+    """Spec item 3: all of the chatter's own entries still waiting for the admin, any date."""
+    if is_admin or not operator_id:
+        return {"ok": True, "entries": []}, 200
+    rows = income_repo.list_income_operator(
+        "WHERE ie.operator_id = %s AND ie.status = 'pending_admin'", (operator_id,)
+    )
+    return {"ok": True, "entries": rows}, 200
+
+
 def list_expenses_payload(month: str):
     month = (month or "").strip()
     where_parts: list[str] = []

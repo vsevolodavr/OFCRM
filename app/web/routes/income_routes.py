@@ -9,7 +9,7 @@ from app.services.income_legacy_bridge import (
     upload_income_screen_handler,
     view_income_screen_handler,
 )
-from app.services.income_service import list_income_payload
+from app.services.income_service import list_income_payload, list_my_pending_income_payload
 from app.services.miniapp_summary_service import income_summary_payload
 from app.services.payroll_service import late_income_bounds_payload
 from app.web.common.responses import jsonify_safe
@@ -48,6 +48,12 @@ def register_income_routes(bp):
             date_from=request.args.get("from") or "",
             date_to=request.args.get("to") or "",
         )
+        return jsonify_safe(payload, status)
+
+    @bp.route("/income/pending", methods=["GET"])
+    @require_auth
+    def list_my_pending_income_route():
+        payload, status = list_my_pending_income_payload(is_admin=bool(g.is_admin), operator_id=g.operator_id)
         return jsonify_safe(payload, status)
 
     @bp.route("/income/summary", methods=["GET"])

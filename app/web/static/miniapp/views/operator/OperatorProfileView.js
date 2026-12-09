@@ -133,10 +133,72 @@ function renderOpProfile(){
     </div>`;}).join(""):`<div style="font-size:12px;color:var(--hint);padding:8px 0">Пока нет уведомлений</div>`}
   </div>`;
 
-  el.innerHTML=header+payCard+topActions+notifCard+renderOperatorKpiExecutionCard(op)+`<div id="shift-cal-container" style="margin-bottom:12px;max-width:100%;overflow:hidden">${buildShiftCalHTML()}</div>`;
+  el.innerHTML=header+payCard+topActions+renderOperatorPendingCard(op)+notifCard+renderOperatorKpiExecutionCard(op)+`<div id="shift-cal-container" style="margin-bottom:12px;max-width:100%;overflow:hidden">${buildShiftCalHTML()}</div>`;
   // Spec item 18: the chatter chooses design and theme too (stored in the account).
   if(!S.isAdmin && window.OfUiDesign && typeof OfUiDesign.mountSettings==="function") OfUiDesign.mountSettings(el);
   schedulePersist();
+}
+
+// Spec item 3: the chatter's own entries waiting for the admin (payments and KPI). Not part of "Мой доход"
+// until approved; an entry leaves the block as soon as the admin decides.
+let _opPendingFetchAt = 0;
+let _opPendingFetching = false;
+function _refreshOperatorPendingEntries(){
+  if(_opPendingFetching || Date.now() - _opPendingFetchAt < 15000) return;
+  if(!window.MiniAppApi || typeof MiniAppApi.request !== "function") return;
+  _opPendingFetching = true;
+  MiniAppApi.request(`/api/miniapp/income/pending?_ts=${Date.now()}`, { cache: "no-store" })
+    .then((r)=>r.ok ? r.json() : null)
+    .then((d)=>{
+      if(!d || !d.ok || !Array.isArray(d.entries)) return;
+      const next = d.entries.map((e)=>typeof mapIncomeEntryFromApi === "function" ? mapIncomeEntryFromApi(e) : e);
+      const sig = (rows)=>JSON.stringify((rows||[]).map(h=>[h._uuid, h.status, h.amt]));
+      const changed = sig(next) !== sig(S.opPendingEntries);
+      S.opPendingEntries = next;
+      if(changed && S.page==="profile" && !S.isAdmin) renderProfile();
+    })
+    .catch(()=>{})
+    .finally(()=>{ _opPendingFetching = false; _opPendingFetchAt = Date.now(); });
+}
+function renderOperatorPendingCard(op){
+  _refreshOperatorPendingEntries();
+  const ownId = String(op?._uuid || S.operatorId || "");
+  const source = Array.isArray(S.opPendingEntries)
+    ? S.opPendingEntries
+    : (Array.isArray(INCOME_HISTORY) ? INCOME_HISTORY : []);
+  const rows = source
+    .filter(h=>String(h.status||"")==="pending_admin" && (!ownId || !h.operatorId || String(h.operatorId)===ownId))
+    .sort((a,b)=>String(b.createdAt||"").localeCompare(String(a.createdAt||"")));
+  if(!rows.length) return "";
+  const total = rows.reduce((s,h)=>s+Math.max(0, Number(h.amt||0)),0);
+  const fmtSent = (v)=>{
+    const d = new Date(v || "");
+    return isNaN(d.getTime()) ? "—" : `${d.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit"})}, ${d.toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit",hour12:false})}`;
+  };
+  const list = rows.map((h)=>{
+    const base = String(h.rawTypeId || h.typeId || "");
+    const isKpi = base === "kpi";
+    const tag = isKpi
+      ? `<span style="font-size:9px;font-weight:900;color:var(--c-c4b5fd,#a78bfa);background:rgba(139,92,246,.14);border:1px solid rgba(139,92,246,.32);padding:2px 6px;border-radius:6px">KPI</span>`
+      : `<span style="font-size:9px;font-weight:900;color:var(--gold);background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.34);padding:2px 6px;border-radius:6px">${escapeHtml(base==="standard" ? "OnlyFans" : "Crypto")}</span>`;
+    const what = [h.model && h.model!=="—" ? h.model : "", h.subtype || ""].filter(Boolean).join(" · ") || (h.type || "Запись");
+    const amt = Number(h.amt || 0);
+    return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--wa-40)">
+      <div style="min-width:0">
+        <div style="display:flex;align-items:center;gap:6px;min-width:0">${tag}<span style="font-size:12px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(what)}</span></div>
+        <div style="font-size:10px;color:var(--hint);margin-top:2px">отправлено ${fmtSent(h.createdAt)}</div>
+      </div>
+      <div style="font-size:13px;font-weight:900;white-space:nowrap">${amt>0 ? fmtPay(amt) : "—"}</div>
+    </div>`;
+  }).join("");
+  return `<div class="card" style="margin-bottom:12px;border:1.5px solid rgba(245,158,11,.45)">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:4px">
+      <div style="font-size:10px;font-weight:900;letter-spacing:.6px;text-transform:uppercase;color:var(--gold)">На подтверждении</div>
+      <div style="font-size:13px;font-weight:900;color:var(--gold);white-space:nowrap">${rows.length} · ${fmtPay(total)}</div>
+    </div>
+    <div style="font-size:10px;color:var(--hint);margin-bottom:2px">Не входит в доход и выплату, пока админ не подтвердит</div>
+    ${list}
+  </div>`;
 }
 
 // ── TAB: МОИ УСПЕХИ ──────────────────────────────────────────
