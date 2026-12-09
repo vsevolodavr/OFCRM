@@ -75,6 +75,13 @@ Per item, in this order:
    checks pass and tell the owner what to look at. Items that change money or statuses (1, 4, 8, 9, 11, 24,
    27, parts of 25): ship them switched off or with defaults that change nothing (commission 0% etc.), so
    turning them on is the owner's action in production; warn him explicitly before such a deploy.
+   Screenshots of the test copy as any user (no Telegram needed; isolated tool in `/opt/ofcrm-tools`,
+   own venv/browser/libs, nothing installed system-wide):
+   `/opt/ofcrm-tools/shot.sh <telegram_id> /opt/ofcrm-dev/.shots/x.png "goPage('profile');;js2" [wait_ms] [width]`
+   (steps split by `;;`; prints page/console errors). Switch design with
+   `localStorage.setItem('ofbot.ui.design','clean');localStorage.setItem('ofbot.ui.theme','light');OfUiDesign.apply()`.
+   Run `scripts/ofcrm_compare.sh` after pytest has finished: rows the integration tests create
+   (`AUTO_TEST_…`) can otherwise show up in one snapshot only.
 8. After deploy: open the changed screens in production, watch `journalctl -u of_web_main -f` ~10 min.
    Problem → `scripts/deploy.sh --rollback` first, investigate after.
 

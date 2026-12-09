@@ -31,3 +31,4 @@ static/miniapp/
 # Claude Code local state and worktrees
 .claude/worktrees/
 .claude/settings.local.json
+.shots/
