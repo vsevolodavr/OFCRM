@@ -165,6 +165,7 @@ function renderSalary(){
               ? ""
               : `<button class="model-pct-square-btn" title="Проценты по моделям" onclick="event.stopPropagation();showOperatorModelPctSheet(${op.tg})">%</button>`}
             <button class="salary-action-btn model-payroll-payout-btn" onclick="event.stopPropagation();${operatorDeleted ? `showDeletedOperatorPayHistory('${String(op._uuid).replace(/'/g,"\\'")}')` : `openOperatorPayoutHistory(${op.tg})`}">К выплатам${pendingCount?` (${pendingCount})`:""}</button>
+            <button class="salary-action-btn payroll-history-btn" style="flex:1;min-width:0;background:rgba(74,222,128,.10);border-color:rgba(74,222,128,.28);color:var(--green)" onclick="event.stopPropagation();showPayrollHistory('operator', '${String(op._uuid).replace(/'/g,"\\'")}')">История ЗП</button>
           </div>
           <span class="salary-status-badge ${pendingTotal>0?"pending":"paid"}">${pendingTotal>0?`Ожидает ${fmtA(pendingTotal)}`:"Нет ожидающих выплат"}</span>
         </div>
@@ -199,6 +200,7 @@ function renderSalary(){
           <div class="salary-row-actions">
             <button class="model-pct-square-btn" title="Заданный процент" onclick="event.stopPropagation();showModelPctSheet('${safeModelId}')">${escapeHtml(pctLabel)}</button>
             <button class="salary-action-btn model-payroll-payout-btn" onclick="event.stopPropagation();openModelPayoutHistory('${safeModelId}')">К выплатам${pendingCount?` (${pendingCount})`:""}</button>
+            <button class="salary-action-btn payroll-history-btn" style="flex:1;min-width:0;background:rgba(74,222,128,.10);border-color:rgba(74,222,128,.28);color:var(--green)" onclick="event.stopPropagation();showPayrollHistory('model', '${safeModelId}')">История ЗП</button>
           </div>
           <span class="salary-status-badge ${pendingTotal>0?"pending":"paid"}">${pendingTotal>0?`Ожидает ${fmtA(pendingTotal)}`:"Нет ожидающих выплат"}</span>
         </div>
@@ -807,7 +809,8 @@ async function showPayrollHistory(kind, entityId){
   const isModel = kind === "model";
   const ent = isModel
     ? (MODELS || []).find(m=>String(m._uuid || m.id) === String(entityId))
-    : (OPS || []).find(o=>String(o._uuid) === String(entityId));
+    : [...(OPS || []), ...(typeof getDeletedOperatorsList === "function" ? getDeletedOperatorsList() : (window.DELETED_OPS || []))]
+        .find(o=>String(o._uuid) === String(entityId));
   const name = ent ? (isModel ? String(ent.name || "") : (typeof operatorNameOnly === "function" ? operatorNameOnly(ent) : String(ent.name || ""))) : "";
   const key = `payroll-history-${kind}-${entityId}`;
   const shell = (body) => `<div class="journal-shell">
