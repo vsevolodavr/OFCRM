@@ -59,7 +59,7 @@ Order agreed with the owner (2026-12-08), simple → complex, items with money c
 - Stage 2, existing data shown in more detail: 15, 12, 22, 16, 21, 3, 19, 7, 23.
 - Stage 3, new functions with small DB changes: 5, 6, 25.
 - Stage 4, model structure: 2 + 17 together, then 26 (log).
-- Last, money calculations: 1, 11, 4, 24, 27, 9.
+- Last, money calculations: 1, 11, 4, 24, 27. Item 9 is postponed to the very end by the owner (2026-12-11): do not start it until he says so.
 - Item 8 (Leadlock auto-check via API/OCR) is dropped from the plan by the owner (2026-12-11). Do not build it.
 
 Per item, in this order:
