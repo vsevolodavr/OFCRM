@@ -1563,3 +1563,6 @@ input.amount-expr-invalid,input.amount-expr-invalid:focus{border-color:var(--red
 .salary-header-extra{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;font-size:11px;color:var(--hint)}
 .salary-header-extra b{color:var(--text)}
 .salary-settings-btn{background:var(--wa-50);border:1px solid var(--wa-80);color:var(--text);font-size:11px;font-weight:800;padding:6px 10px;border-radius:10px;cursor:pointer;white-space:nowrap}
+/* Payroll settings: gear in the top-right corner of the ЗП header card. */
+.salary-page-header--gear{position:relative}
+.salary-settings-gear{position:absolute;top:10px;right:10px;width:34px;height:34px;display:flex;align-items:center;justify-content:center;background:var(--wa-50);border:1px solid var(--wa-80);border-radius:10px;font-size:16px;line-height:1;cursor:pointer;padding:0;z-index:2}

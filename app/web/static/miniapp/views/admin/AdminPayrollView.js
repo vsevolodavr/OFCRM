@@ -90,14 +90,15 @@ function renderSalary(){
   const monthlyPayroll=Number(financeSummary.payroll_total||0);
   const monthlyExpenses=Number(financeSummary.expense_total||0);
   const monthlyOutflow=monthlyPayroll+monthlyExpenses;
-  const header=`<div class="salary-page-header">
+  const header=`<div class="salary-page-header salary-page-header--gear">
+    ${t!=="expenses" ? `<button class="salary-settings-gear" onclick="showPayrollSettingsSheet()" title="Настройки выплат" aria-label="Настройки выплат">⚙️</button>` : ""}
     <div class="salary-page-title">${t==="expenses"?"📤 Расходы":"💵 Зарплаты"}</div>
     <div class="salary-header-metrics" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;align-items:stretch">
       <div class="salary-header-metric-pill finance-summary-expenses"><span>Расходы</span><b>${fmtA(monthlyExpenses)}</b></div>
       <div class="salary-header-metric-pill finance-summary-total"><span>Общая сумма расходов и выплат</span><b>${fmtA(monthlyOutflow)}</b></div>
       <div class="salary-header-metric-pill finance-summary-payroll"><span>Зарплаты</span><b>${fmtA(monthlyPayroll)}</b></div>
     </div>
-    ${t!=="expenses" ? `<div class="salary-header-extra">${Number(financeSummary.commission_total||0) > 0 ? `<span>Комиссия с выплат за месяц: <b>${fmtPay(Number(financeSummary.commission_total||0))}</b></span>` : "<span></span>"}<button class="salary-settings-btn" onclick="showPayrollSettingsSheet()">⚙️ Настройки выплат</button></div>` : ""}
+    ${t!=="expenses" && Number(financeSummary.commission_total||0) > 0 ? `<div class="salary-header-extra">Комиссия с выплат за месяц: <b>${fmtPay(Number(financeSummary.commission_total||0))}</b></div>` : ""}
   </div>`;
 
   if(typeof ensureRolesPayrollLoaded === "function") ensureRolesPayrollLoaded();
@@ -1769,7 +1770,7 @@ async function showPayrollSettingsSheet(){
   showSheet(`<h3>Настройки выплат</h3>
     <div class="field"><label>Комиссия с выплаты, %</label>
       <input id="payroll-commission-pct" inputmode="decimal" value="${String(s.commission_pct ?? 0).replace(".", ",")}" ${can ? "" : "disabled"} style="width:100%"></div>
-    ${can ? `<button class="okbtn" onclick="savePayrollSettings()">Сохранить</button>` : `<div style="font-size:12px;color:var(--hint)">Менять может только владелец.</div>`}
+    ${can ? `<button class="okbtn" onclick="savePayrollSettings()">Сохранить</button>` : ""}
     <button class="sheetbtn cancel" onclick="closeSheet()">Закрыть</button>`);
 }
 

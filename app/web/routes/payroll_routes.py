@@ -386,7 +386,7 @@ def register_payroll_routes(bp):
         from app.services.payout_extras_service import settings_payload
 
         payload, status = settings_payload()
-        payload["can_edit"] = bool(getattr(getattr(g, "scope", None), "is_owner", False))
+        payload["can_edit"] = True  # owners and teamleads with payroll access (owner, 2026-12-11)
         return jsonify_safe(payload, status)
 
     @bp.route("/payroll/settings", methods=["POST"])
@@ -394,8 +394,6 @@ def register_payroll_routes(bp):
     def payroll_settings_update_route():
         from app.services.payout_extras_service import update_settings_payload
 
-        if not bool(getattr(getattr(g, "scope", None), "is_owner", False)):
-            return jsonify_safe({"ok": False, "error": "owner_only"}, 403)
         payload, status = update_settings_payload(request.get_json(silent=True) or {}, g.user_id)
         if status == 200:
             _clear_payroll_cache()
