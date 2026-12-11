@@ -2,17 +2,15 @@ from flask import g, request
 
 from app.web.miniapp_auth import require_admin, require_auth
 from app.services.model_service import (
-    create_model_group_payload,
     create_model_payload,
-    create_platform_payload,
     delete_model_payload,
-    rename_model_group_payload,
     get_deactivated_models_payload,
     get_models_payload,
     update_model_payload,
 )
 from app.web.common.responses import jsonify_safe
-from app.services.settings_log_service import record_model_changes
+from app.services.settings_log_service import record_changes
+from app.services import model_group_service, platform_service
 
 
 def register_model_routes(bp):
@@ -32,16 +30,12 @@ def register_model_routes(bp):
     @require_admin
     def add_model_route():
         payload, status = create_model_payload(request.get_json(silent=True) or {}, actor_user_id=g.user_id)
-        if status == 200:
-            record_model_changes(payload.get("changes"), g.user_id)
         return jsonify_safe(payload, status)
 
     @bp.route("/models/<model_id>", methods=["PUT"])
     @require_admin
     def update_model_route(model_id):
         payload, status = update_model_payload(model_id, request.get_json(silent=True) or {}, actor_user_id=g.user_id)
-        if status == 200:
-            record_model_changes(payload.get("changes"), g.user_id)
         return jsonify_safe(payload, status)
 
     @bp.route("/models/<model_id>", methods=["DELETE"])
@@ -50,25 +44,64 @@ def register_model_routes(bp):
         payload, status = delete_model_payload(model_id)
         return jsonify_safe(payload, status)
 
-    # Spec items 2 + 17: platforms and models (persons) that group pages.
+    # Spec item 2: income platforms (Управление → Реквизиты → Площадки).
+    @bp.route("/platforms", methods=["GET"])
+    @require_admin
+    def list_platforms_route():
+        payload, status = platform_service.list_platforms_payload()
+        return jsonify_safe(payload, status)
+
     @bp.route("/platforms", methods=["POST"])
     @require_admin
     def create_platform_route():
-        payload, status = create_platform_payload(request.get_json(silent=True) or {}, g.user_id)
+        payload, status = platform_service.create_platform_payload(request.get_json(silent=True) or {}, g.user_id)
         if status == 200:
-            record_model_changes(payload.get("changes"), g.user_id)
+            record_changes(payload.get("changes"), g.user_id)
+        return jsonify_safe(payload, status)
+
+    @bp.route("/platforms/<platform_id>", methods=["POST"])
+    @require_admin
+    def update_platform_route(platform_id):
+        payload, status = platform_service.update_platform_payload(platform_id, request.get_json(silent=True) or {})
+        if status == 200:
+            record_changes(payload.get("changes"), g.user_id)
+        return jsonify_safe(payload, status)
+
+    @bp.route("/platforms/<platform_id>/delete", methods=["POST"])
+    @require_admin
+    def delete_platform_route(platform_id):
+        payload, status = platform_service.delete_platform_payload(platform_id)
+        if status == 200:
+            record_changes(payload.get("changes"), g.user_id)
+        return jsonify_safe(payload, status)
+
+    # Spec item 17: groups = one model (person) with several pages (Управление → Модели → Группы).
+    @bp.route("/model-groups", methods=["GET"])
+    @require_admin
+    def list_model_groups_route():
+        payload, status = model_group_service.list_groups_payload()
         return jsonify_safe(payload, status)
 
     @bp.route("/model-groups", methods=["POST"])
     @require_admin
     def create_model_group_route():
-        payload, status = create_model_group_payload(request.get_json(silent=True) or {}, g.user_id)
+        payload, status = model_group_service.create_group_payload(request.get_json(silent=True) or {}, g.user_id)
+        if status == 200:
+            record_changes(payload.get("changes"), g.user_id)
         return jsonify_safe(payload, status)
 
     @bp.route("/model-groups/<group_id>", methods=["POST"])
     @require_admin
-    def rename_model_group_route(group_id):
-        payload, status = rename_model_group_payload(group_id, request.get_json(silent=True) or {})
+    def update_model_group_route(group_id):
+        payload, status = model_group_service.update_group_payload(group_id, request.get_json(silent=True) or {})
         if status == 200:
-            record_model_changes(payload.get("changes"), g.user_id)
+            record_changes(payload.get("changes"), g.user_id)
+        return jsonify_safe(payload, status)
+
+    @bp.route("/model-groups/<group_id>/delete", methods=["POST"])
+    @require_admin
+    def delete_model_group_route(group_id):
+        payload, status = model_group_service.delete_group_payload(group_id)
+        if status == 200:
+            record_changes(payload.get("changes"), g.user_id)
         return jsonify_safe(payload, status)

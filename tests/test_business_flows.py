@@ -310,6 +310,19 @@ class BusinessFlowTests(unittest.TestCase):
         self.assertEqual(row["status"], "approved")
         self.assertAlmostEqual(_as_float(row["amount"]), 100.50)
 
+    def test_platform_income_keeps_platform_and_rejects_unknown(self):
+        # Spec item 2: Fansly is a 'standard' entry with its platform in entry_subtype; OnlyFans stays empty.
+        client = self.admin_client()
+        base = {"operator_id": str(self.operator["id"]), "model_name": self.model["name"], "entry_type": "standard"}
+        fansly = client.post("/api/miniapp/income", json={**base, "entry_subtype": "fansly", "amount": 10.10})
+        self.assertEqual(fansly.status_code, 200, fansly.get_data(as_text=True))
+        self.assertEqual(fansly.get_json()["entry"]["entry_subtype"], "Fansly")
+        of = client.post("/api/miniapp/income", json={**base, "entry_subtype": "OnlyFans", "amount": 10.20})
+        self.assertEqual(of.status_code, 200, of.get_data(as_text=True))
+        self.assertEqual(of.get_json()["entry"]["entry_subtype"] or "", "")
+        bad = client.post("/api/miniapp/income", json={**base, "entry_subtype": "NoSuchPlatform", "amount": 10.30})
+        self.assertEqual((bad.status_code, bad.get_json()["error"]), (400, "platform_not_found"))
+
     def test_approve_reject_and_double_approve_are_safe(self):
         client = self.admin_client()
         entry = self.insert_income(25.25, status="pending_admin", entry_type="alt")

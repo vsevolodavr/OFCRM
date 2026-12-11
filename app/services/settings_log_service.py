@@ -11,7 +11,7 @@ log = logging.getLogger(__name__)
 SETTING_GROUPS = {
     "commission": "Комиссия",
     "platform": "Площадки",
-    "page": "Страницы и модели",
+    "page": "Группы моделей",
     "expense_category": "Категории расходов",
 }
 
@@ -39,12 +39,17 @@ def record_category_changes(changes, user_id: str | None):
         record(f"expense_category_{action}", subject, c.get("before") or "", c.get("after") or "", user_id)
 
 
-def record_model_changes(changes, user_id: str | None):
-    mapping = {"page_platform": "page_platform", "page_group": "page_group", "platform": "platform_create", "model_group_name": "page_model_rename"}
+# Settings keys written by platform_service / model_group_service ("changes" of their answers).
+_KNOWN_SETTINGS = {
+    "platform_create", "platform_rename", "platform_delete", "platform_restore",
+    "page_group", "page_model_rename", "page_model_delete",
+}
+
+
+def record_changes(changes, user_id: str | None):
     for c in changes or []:
-        key = mapping.get(c.get("setting"))
-        if key:
-            record(key, c.get("subject") or "", c.get("before") or "", c.get("after") or "", user_id)
+        if c.get("setting") in _KNOWN_SETTINGS:
+            record(c["setting"], c.get("subject") or "", c.get("before") or "", c.get("after") or "", user_id)
 
 
 def list_log_payload(group: str = "", user_id: str = ""):

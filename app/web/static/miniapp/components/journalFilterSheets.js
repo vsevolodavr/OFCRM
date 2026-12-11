@@ -90,11 +90,10 @@
         if (isLate) return true;
         continue;
       }
-      // Spec item 2: "standard" = default platform (OnlyFans), "platform:<name>" = other platforms.
-      if (baseType === "standard" && typeof global.platformNameForModel === "function" && (t === "standard" || t.indexOf("platform:") === 0)) {
-        const name = global.platformNameForModel(row.modelId || row.model || "");
-        const first = ((typeof global.platformsList === "function" ? global.platformsList()[0] : null) || {}).name || "OnlyFans";
-        if (t === "standard" ? name === first : name === t.slice(9)) return true;
+      // Spec item 2: "standard" = OnlyFans, "platform:<name>" = other platforms (saved on the entry).
+      if (baseType === "standard" && (t === "standard" || t.indexOf("platform:") === 0)) {
+        const name = String(row.platform || "").trim() || "OnlyFans";
+        if (t === "standard" ? name === "OnlyFans" : name === t.slice(9)) return true;
         continue;
       }
       if (t === baseType) return true;

@@ -1,6 +1,6 @@
 /* Admin: requisites tree (Crypto), KPI catalog, OnlyFans info. */
 const REQ_BUCKET_TABS = [
-  ["onlyfans", "OnlyFans"],
+  ["onlyfans", "Площадки"],
   ["kpi", "KPI"],
   ["crypto", "Crypto"],
 ];
@@ -24,12 +24,13 @@ function _findReqGroupInTree(id){
 }
 function _reqAdminToggleInactive(){
   REQ_SHOW_INACTIVE = !REQ_SHOW_INACTIVE;
-  loadPaymentRequisites(REQ_SHOW_INACTIVE).then(()=>renderRequisitesAdmin());
+  Promise.all([loadPaymentRequisites(REQ_SHOW_INACTIVE), loadReqPlatforms()]).then(()=>renderRequisitesAdmin());
 }
 function setReqAdminBucket(bucket){
   REQ_ADMIN_BUCKET = String(bucket || "crypto");
   REQ_ADMIN_SELECTED_GROUP = "";
   renderRequisitesAdmin();
+  if(REQ_ADMIN_BUCKET === "onlyfans") loadReqPlatforms().then(()=>{ if(REQ_ADMIN_BUCKET === "onlyfans") renderRequisitesAdmin(); });
 }
 function _reqBucketTabHtml(){
   return `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
@@ -176,13 +177,110 @@ function _renderReqCard(r, idx, groupId){
     </div>
   </div>`;
 }
+// ---- Spec item 2: platforms (OnlyFans, Fansly, ...) — a button each in the income form ----
+let REQ_PLATFORMS = null;
+async function loadReqPlatforms(){
+  if(!S.isAdmin || typeof TeamApi === "undefined" || !TeamApi.listPlatforms) return;
+  try{
+    const r = await TeamApi.listPlatforms();
+    const d = await r.json().catch(()=>({}));
+    if(r.ok && d.ok){
+      REQ_PLATFORMS = d.platforms || [];
+      // the income form and filters use the active list
+      if(typeof applyPlatformsFromApi === "function") applyPlatformsFromApi(REQ_PLATFORMS.filter(p=>!p.archived));
+    }
+  }catch(_e){}
+}
+function _platformErrorText(d){
+  const e = String((d && d.error) || "");
+  if(e === "name_taken") return d.archived ? "Такая площадка есть среди удалённых — включите «Показать удалённые» и верните её" : "Такая площадка уже есть";
+  if(e === "system_platform") return "OnlyFans — основная площадка, её нельзя переименовать или удалить";
+  if(e === "name_required") return "Введите название";
+  return humanizeApiError(e, d && d.message);
+}
 function _renderOnlyfansAdmin(){
-  return `<div style="padding:16px 12px;text-align:center">
-    <div style="font-size:28px;margin-bottom:8px">💵</div>
-    <div style="font-size:14px;font-weight:800;margin-bottom:6px">OnlyFans — без реквизитов</div>
-    <div style="font-size:12px;color:var(--hint);line-height:1.45">Оператор вносит сумму и скрин. Кошельки и карты здесь не настраиваются.</div>
+  if(REQ_PLATFORMS === null) return `<div style="font-size:12px;color:var(--hint);padding:14px;text-align:center">Загрузка...</div>`;
+  const rows = REQ_PLATFORMS.filter(p=>REQ_SHOW_INACTIVE || !p.archived);
+  const btn = (label, onClick, tone)=>{
+    const c = tone === "red" ? ["rgba(248,113,113,.12)","rgba(248,113,113,.28)","var(--red)"]
+      : tone === "green" ? ["rgba(74,222,128,.12)","rgba(74,222,128,.28)","var(--green)"]
+      : ["rgba(37,99,235,.14)","rgba(37,99,235,.28)","var(--blue)"];
+    return `<button type="button" onclick='${onClick}' style="background:${c[0]};border:1px solid ${c[1]};color:${c[2]};border-radius:8px;padding:6px 10px;font-size:11px;font-weight:800;cursor:pointer">${label}</button>`;
+  };
+  const list = rows.map(p=>{
+    const id = escapeHtml(jsArg(p.id));
+    const meta = p.is_system ? "Основная · записей: " + Number(p.entries_count||0)
+      : `Записей: ${Number(p.entries_count||0)}${p.archived ? " · удалена, в форме не показывается" : ""}`;
+    const actions = p.is_system ? "" : (p.archived
+      ? btn("Вернуть", `restoreReqPlatform(${id})`, "green")
+      : btn("Изменить", `showReqPlatformSheet(${id})`) + btn("Удалить", `deleteReqPlatform(${id})`, "red"));
+    return `<div style="background:var(--wa-30);border:1px solid var(--wa-80);border-radius:12px;padding:10px;margin-bottom:8px;display:flex;justify-content:space-between;gap:8px;align-items:center;${p.archived?"opacity:.6":""}">
+      <div style="min-width:0">
+        <div style="font-size:14px;font-weight:900">💵 ${escapeHtml(p.name)}</div>
+        <div style="font-size:10px;color:var(--hint);margin-top:2px">${meta}</div>
+      </div>
+      <div style="display:flex;gap:4px;flex-shrink:0">${actions}</div>
+    </div>`;
+  }).join("");
+  return `<div>
+    <div style="font-size:11px;color:var(--hint);line-height:1.45;margin-bottom:10px">Площадка — кнопка в форме дохода рядом с KPI и Crypto. Оператор вносит сумму и скрин, как для OnlyFans; долеты засчитываются сразу. В журнале и аналитике каждая площадка отдельно.</div>
+    ${list}
+    <button class="addbtn" onclick="showReqPlatformSheet('')">+ Добавить площадку</button>
   </div>`;
 }
+function showReqPlatformSheet(id=""){
+  const p = (REQ_PLATFORMS||[]).find(x=>String(x.id)===String(id));
+  showSheet(`<h3>${p ? "Изменить площадку" : "Новая площадка"}</h3>
+    <div class="field"><label>Название</label><input id="req-platform-name" maxlength="40" autocomplete="off" value="${escapeHtml(p ? p.name : "")}" placeholder="Fansly"></div>
+    ${p && Number(p.entries_count||0) ? `<div style="font-size:11px;color:var(--hint);margin:-4px 0 10px">Старые записи (${Number(p.entries_count)}) получат новое название.</div>` : ""}
+    <button class="sheetbtn" onclick='saveReqPlatform(${escapeHtml(jsArg(id||""))})'>Сохранить</button>
+    <button class="sheetbtn cancel" onclick="closeSheet();renderRequisitesAdmin()">Назад</button>`);
+  setTimeout(()=>document.getElementById("req-platform-name")?.focus(), 50);
+}
+async function saveReqPlatform(id=""){
+  const name = (document.getElementById("req-platform-name")?.value || "").trim();
+  if(!name){ toast("Введите название"); return; }
+  try{
+    const r = id ? await TeamApi.updatePlatform(id, { name }) : await TeamApi.createPlatform({ name });
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok){ toast(_platformErrorText(d)); return; }
+    await loadReqPlatforms();
+    closeSheet();
+    toast(id ? "Площадка переименована ✓" : `${name} добавлена ✓`);
+    renderRequisitesAdmin();
+  }catch(_e){ toast("Ошибка соединения"); }
+}
+async function deleteReqPlatform(id){
+  const p = (REQ_PLATFORMS||[]).find(x=>String(x.id)===String(id));
+  if(!p) return;
+  const n = Number(p.entries_count||0);
+  const text = n
+    ? `Удалить площадку «${p.name}»? Кнопка пропадёт из формы дохода. Старые записи (${n}) останутся с этим названием, площадку можно будет вернуть.`
+    : `Удалить площадку «${p.name}»?`;
+  if(!confirm(text)) return;
+  try{
+    const r = await TeamApi.deletePlatform(id);
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok){ toast(_platformErrorText(d)); return; }
+    await loadReqPlatforms();
+    toast("Площадка удалена ✓");
+    renderRequisitesAdmin();
+  }catch(_e){ toast("Ошибка соединения"); }
+}
+async function restoreReqPlatform(id){
+  try{
+    const r = await TeamApi.updatePlatform(id, { archived: false });
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok){ toast(_platformErrorText(d)); return; }
+    await loadReqPlatforms();
+    toast("Площадка возвращена ✓");
+    renderRequisitesAdmin();
+  }catch(_e){ toast("Ошибка соединения"); }
+}
+window.showReqPlatformSheet = showReqPlatformSheet;
+window.saveReqPlatform = saveReqPlatform;
+window.deleteReqPlatform = deleteReqPlatform;
+window.restoreReqPlatform = restoreReqPlatform;
 function _renderKpiAdmin(){
   const rows = (KPI_SUBTYPES||[]).slice().sort((a,b)=>(a.sort_order-b.sort_order)||a.label.localeCompare(b.label));
   const list = rows.length ? rows.map(s=>`
@@ -252,6 +350,7 @@ function showPaymentRequisitesSheet(){
   Promise.all([
     loadPaymentRequisites(REQ_SHOW_INACTIVE),
     typeof loadKpiSubtypes === "function" ? loadKpiSubtypes(REQ_SHOW_INACTIVE) : Promise.resolve(),
+    loadReqPlatforms(),
   ]).then(()=>renderRequisitesAdmin());
 }
 function renderRequisitesAdmin(){

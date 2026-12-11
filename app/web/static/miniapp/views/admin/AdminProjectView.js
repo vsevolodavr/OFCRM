@@ -398,6 +398,7 @@ function renderProject(){
             <div style="font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${m.name}</div>
             ${linkText ? `<div onclick="copyToClipboard('${linkCopy}')" style="font-size:10px;color:var(--blue);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer" title="Скопировать линк">🔗 ${linkText}</div>` : ""}
             <div style="font-size:10px;margin-top:1px;color:${m.active?"var(--green)":"var(--red)"}">● ${m.active?"Активна":"Неактивна"}</div>
+            ${m.groupName?`<div style="font-size:10px;margin-top:1px;color:var(--hint)">Группа: <b style="color:var(--text)">${escapeHtml(m.groupName)}</b></div>`:""}
           </div>
           <button class="pbtn ${m.active?"red":"green"}" onclick="toggleModelActive('${String(m._uuid).replace(/'/g,'&#39;')}', ${m.active?0:1})">${m.active?"Откл.":"Вкл."}</button>
           <button class="pbtn red" onclick="showDeleteModelSheet('${String(m._uuid).replace(/'/g,'&#39;')}')" title="Удалить модель">🗑</button>
@@ -407,7 +408,7 @@ function renderProject(){
         </button>
       </div>`;
     }).join("");
-    el.innerHTML=tabs+cards+`<button class="addbtn" onclick="showAddModelSheet()">+ Добавить модель</button>`;
+    el.innerHTML=tabs+modelGroupsBlockHtml()+cards+`<button class="addbtn" onclick="showAddModelSheet()">+ Добавить модель</button>`;
     schedulePersist();
   }
 }
@@ -1225,7 +1226,7 @@ function showModelProfileSheet(modelUuid){
       <div>
         <div style="font-size:20px;font-weight:800">${m.name}</div>
         <div style="font-size:12px;margin-top:3px;color:${m.active?"var(--green)":"var(--hint)"}">● ${m.active?"Активна":"Неактивна"}</div>
-        <div style="font-size:12px;margin-top:3px;color:var(--hint)">${escapeHtml(m.platformName||"OnlyFans")}${m.groupName?` · модель <b style="color:var(--text)">${escapeHtml(m.groupName)}</b>`:""}</div>
+        ${m.groupName?`<div style="font-size:12px;margin-top:3px;color:var(--hint)">Группа: <b style="color:var(--text)">${escapeHtml(m.groupName)}</b></div>`:""}
       </div>
     </div>
 
@@ -1273,51 +1274,6 @@ function showModelProfileSheet(modelUuid){
     <button class="sheetbtn cancel" onclick="closeSheet()">Закрыть</button>`);
 }
 
-// Spec items 2 + 17: page settings — platform (OnlyFans, Fansly, new) and the model (person) it belongs to.
-function pageSettingsFieldsHtml(m){
-  const platforms = typeof platformsList === "function" ? platformsList() : [{ name: "OnlyFans" }];
-  const curPlatform = (m && m.platformName) || (platforms[0] || {}).name || "OnlyFans";
-  const groups = typeof modelGroupsList === "function" ? modelGroupsList() : [];
-  const curGroup = (m && m.groupId) || "";
-  const radio = (name)=>`<label style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-bottom:1px solid var(--wa-50);cursor:pointer">
-      <span style="font-size:13px;font-weight:700">${escapeHtml(name)}</span>
-      <input type="radio" name="page-platform" value="${escapeHtml(name)}" ${name===curPlatform?"checked":""} style="width:18px;height:18px;accent-color:var(--blue)">
-    </label>`;
-  return `<div class="field"><label>Площадка</label>
-      <div style="background:var(--wa-40);border:1px solid var(--wa-80);border-radius:12px;overflow:hidden">
-        ${platforms.map(p=>radio(p.name)).join("")}
-        <div id="page-new-platform-wrap" style="padding:8px 12px">
-          <button type="button" onclick="document.getElementById('page-new-platform-wrap').innerHTML='<input id=&quot;page-new-platform&quot; maxlength=&quot;60&quot; placeholder=&quot;Название площадки&quot; autocomplete=&quot;off&quot;>';document.getElementById('page-new-platform').focus()" style="background:none;border:none;color:var(--blue);font-size:12px;font-weight:800;cursor:pointer;padding:2px 0">＋ Создать площадку</button>
-        </div>
-      </div>
-    </div>
-    <div class="field"><label>Модель (человек)</label>
-      <select id="page-group" onchange="document.getElementById('page-new-group-wrap').style.display=this.value==='__new__'?'block':'none'">
-        <option value="" ${curGroup?"":"selected"}>— без модели —</option>
-        ${groups.map(g=>`<option value="${escapeHtml(g.id)}" ${g.id===curGroup?"selected":""}>${escapeHtml(g.name)}</option>`).join("")}
-        <option value="__new__">＋ Новая модель…</option>
-      </select>
-      <div id="page-new-group-wrap" style="display:none;margin-top:8px"><input id="page-new-group" maxlength="60" placeholder="Имя модели, например Саша" autocomplete="off"></div>
-      <div style="font-size:10px;color:var(--hint);margin-top:4px">Страницы одной модели суммируются в аналитике. Старые записи остаются на странице.</div>
-    </div>`;
-}
-function collectPageSettings(){
-  const out = {};
-  const newPlatform = (document.getElementById("page-new-platform")?.value || "").trim();
-  const picked = document.querySelector('input[name="page-platform"]:checked')?.value || "";
-  if(newPlatform) out.platform_name = newPlatform;
-  else if(picked) out.platform_name = picked;
-  const g = document.getElementById("page-group")?.value ?? null;
-  if(g === "__new__"){
-    const name = (document.getElementById("page-new-group")?.value || "").trim();
-    if(!name) return { error: "Введите имя новой модели" };
-    out.group_name = name;
-  } else if(g !== null){
-    out.group_id = g;
-  }
-  return out;
-}
-
 function showEditModelSheet(modelUuid){
   const m=MODELS.find(x=>String(x._uuid)===String(modelUuid));
   if(!m) return;
@@ -1330,7 +1286,6 @@ function showEditModelSheet(modelUuid){
       <input type="text" id="edit-mod-contact" value="${(m.contact_other||"").replace(/"/g,"&quot;")}"></div>
     <div class="field"><label>Комментарий</label>
       <input type="text" id="edit-mod-note" value="${(m.profile_note||"").replace(/"/g,"&quot;")}"></div>
-    ${pageSettingsFieldsHtml(m)}
     <div class="field"><label>Статус</label>
       <select id="edit-mod-active">
         <option value="1" ${m.active?"selected":""}>Активна</option>
@@ -1348,8 +1303,6 @@ async function confirmEditModel(modelUuid){
   const note = document.getElementById("edit-mod-note")?.value?.trim() || "";
   const active = (document.getElementById("edit-mod-active")?.value || "1") === "1";
   if(!name){ toast("Введите имя модели"); return; }
-  const pageSettings = collectPageSettings();
-  if(pageSettings.error){ toast(pageSettings.error); return; }
   try{
     const r = await TeamApi.updateModel(modelUuid, {
       name,
@@ -1357,12 +1310,10 @@ async function confirmEditModel(modelUuid){
       other_contact: contact,
       note,
       is_active: active,
-      ...pageSettings,
     });
     const d = await r.json();
     if(!r.ok || !d.ok){ toast("Ошибка: "+humanizeApiError(d.error, d.message)); return; }
     upsertModelFromApi(d.model);
-    if(typeof loadModelsOnly === "function") await loadModelsOnly();
     toast("Модель обновлена ✓");
     showModelProfileSheet(modelUuid);
     renderProject();
@@ -1382,7 +1333,6 @@ function showAddModelSheet(){
       <input type="text" id="new-mod-contact" placeholder="Телефон или другое" style="width:100%;background:var(--wa-70);border:1px solid var(--wa-100);color:#fff;border-radius:10px;padding:11px 12px;font-size:14px;outline:none"></div>
     <div class="field"><label>Заметка</label>
       <input type="text" id="new-mod-note" placeholder="Описание, специализация..." style="width:100%;background:var(--wa-70);border:1px solid var(--wa-100);color:#fff;border-radius:10px;padding:11px 12px;font-size:14px;outline:none"></div>
-    ${pageSettingsFieldsHtml(null)}
     <button class="sheetbtn" onclick="confirmAddModel()">Добавить модель</button>
     <button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
 }
@@ -1393,14 +1343,11 @@ async function confirmAddModel(){
   const tg      = document.getElementById("new-mod-tg")?.value?.trim()||"";
   const contact = document.getElementById("new-mod-contact")?.value?.trim()||"";
   const note    = document.getElementById("new-mod-note")?.value?.trim()||"";
-  const pageSettings = collectPageSettings();
-  if(pageSettings.error){ toast(pageSettings.error); return; }
   try{
-    const r = await TeamApi.createModel({name,telegram_contact:tg,other_contact:contact,note,...pageSettings});
+    const r = await TeamApi.createModel({name,telegram_contact:tg,other_contact:contact,note});
     const d = await r.json();
     if(!r.ok || !d.ok){ toast("Ошибка: "+humanizeApiError(d.error, d.message)); return; }
     upsertModelFromApi(d.model);
-    if(typeof loadModelsOnly === "function") await loadModelsOnly();
     toast(`${name} добавлена ✓`);
     closeSheet();
     renderProject();
@@ -1476,13 +1423,16 @@ function _settingsLogText(e){
     case "expense_category_archive": return `Категория ${q(e.subject)} в архив`;
     case "expense_category_unarchive": return `Категория ${q(e.subject)} возвращена из архива`;
     case "expense_category_delete": return `Категория ${q(e.subject)} удалена`;
-    case "page_platform": return `Площадка ${s}: ${b} → ${a}`;
     case "page_group":
-      if(!e.before_value) return `Страница ${s} привязана к ${q(e.after_value)}`;
-      if(!e.after_value) return `Страница ${s} отвязана от ${q(e.before_value)}`;
-      return `Страница ${s}: ${q(e.before_value)} → ${q(e.after_value)}`;
-    case "page_model_rename": return `Модель ${q(e.before_value)} → ${q(e.after_value)}`;
+      if(!e.before_value) return `${s} добавлена в группу ${q(e.after_value)}`;
+      if(!e.after_value) return `${s} убрана из группы ${q(e.before_value)}`;
+      return `${s} перенесена: ${q(e.before_value)} → ${q(e.after_value)}`;
+    case "page_model_rename": return `Группа ${q(e.before_value)} → ${q(e.after_value)}`;
+    case "page_model_delete": return `Группа ${q(e.subject)} удалена`;
     case "platform_create": return `Новая площадка ${q(e.after_value)}`;
+    case "platform_rename": return `Площадка ${q(e.before_value)} → ${q(e.after_value)}`;
+    case "platform_delete": return `Площадка ${q(e.subject)} удалена`;
+    case "platform_restore": return `Площадка ${q(e.subject)} возвращена`;
     default: return `${escapeHtml(e.setting)} ${s}: ${b} → ${a}`;
   }
 }
@@ -1542,3 +1492,99 @@ function setSettingsLogFilter(kind, value){
 
 window.openSettingsLogPage = openSettingsLogPage;
 window.setSettingsLogFilter = setSettingsLogFilter;
+
+
+// ---- Spec item 17: groups — several models (pages) of one person, summed in Аналитика → Модели ----
+function _modelGroupMembers(groupId){
+  return sortModelsByActiveThenName((MODELS || []).filter(m=>String(m.groupId || "") === String(groupId)));
+}
+function modelGroupsBlockHtml(){
+  if(!S.isAdmin) return "";
+  const groups = (typeof modelGroupsList === "function" ? modelGroupsList() : []);
+  const rows = groups.map(g=>{
+    const members = _modelGroupMembers(g.id);
+    return `<div style="display:flex;align-items:center;gap:8px;padding:9px 0;border-top:1px solid var(--wa-50)">
+      <div style="flex:1;min-width:0">
+        <div style="font-size:13px;font-weight:900">${escapeHtml(g.name)} <span style="font-size:10px;color:var(--hint);font-weight:700">· ${members.length}</span></div>
+        <div style="font-size:11px;color:var(--hint);margin-top:2px;line-height:1.35">${members.map(m=>escapeHtml(m.name)).join(", ") || "—"}</div>
+      </div>
+      <button class="pbtn" onclick='showModelGroupSheet(${escapeHtml(jsArg(g.id))})'>Изменить</button>
+    </div>`;
+  }).join("");
+  return `<div style="background:var(--sec);border-radius:12px;padding:10px 11px;margin-bottom:10px;border:1px solid var(--wa-60)">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+      <div>
+        <div style="font-size:13px;font-weight:900">Группы</div>
+        <div style="font-size:10px;color:var(--hint);margin-top:1px">Несколько моделей одного человека. В аналитике — одной строкой с общей суммой.</div>
+      </div>
+    </div>
+    ${rows}
+    <button class="addbtn" style="margin:10px 0 0" onclick="showModelGroupSheet('')">+ Объединить в группу</button>
+  </div>`;
+}
+function showModelGroupSheet(groupId=""){
+  const g = groupId ? (modelGroupsList().find(x=>String(x.id)===String(groupId)) || null) : null;
+  if(groupId && !g){ toast("Группа не найдена"); return; }
+  const models = sortModelsByActiveThenName((MODELS || []).slice());
+  const rows = models.map(m=>{
+    const checked = g ? String(m.groupId || "") === String(g.id) : false;
+    const other = m.groupName && (!g || String(m.groupId) !== String(g.id)) ? `<span style="font-size:10px;color:var(--gold)">сейчас в «${escapeHtml(m.groupName)}»</span>` : "";
+    return `<label style="display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:1px solid var(--wa-50);cursor:pointer">
+      <input type="checkbox" class="model-group-pick" value="${escapeHtml(m._uuid)}" ${checked?"checked":""} style="width:18px;height:18px;flex-shrink:0">
+      <span style="flex:1;min-width:0">
+        <span style="display:block;font-size:13px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(m.name)}${m.active?"":` <span style="color:var(--hint);font-weight:600">· неактивна</span>`}</span>
+        ${other}
+      </span>
+    </label>`;
+  }).join("");
+  showSheet(`<h3>${g ? "Группа" : "Объединить в группу"}</h3>
+    <div class="field"><label>Название группы</label>
+      <input id="model-group-name" maxlength="60" autocomplete="off" placeholder="Например, Саша" value="${escapeHtml(g ? g.name : "")}"></div>
+    <div class="field"><label>Модели в группе</label>
+      <div style="max-height:46vh;overflow:auto;background:var(--wa-30);border:1px solid var(--wa-80);border-radius:12px;padding:2px 10px">${rows || `<div style="padding:10px;color:var(--hint);font-size:12px">Нет моделей</div>`}</div>
+    </div>
+    <div style="font-size:10px;color:var(--hint);margin:-4px 0 10px">Модель может быть только в одной группе. Записи и суммы моделей не меняются.</div>
+    <button class="sheetbtn" onclick='saveModelGroup(${escapeHtml(jsArg(groupId||""))})'>Сохранить</button>
+    ${g ? `<button class="sheetbtn sheetbtn-danger" onclick='deleteModelGroupConfirm(${escapeHtml(jsArg(g.id))})'>Удалить группу</button>` : ""}
+    <button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
+}
+function _modelGroupErrorText(d){
+  const e = String((d && d.error) || "");
+  if(e === "name_taken") return "Группа с таким названием уже есть";
+  if(e === "name_required") return "Введите название группы";
+  if(e === "models_required") return "Отметьте хотя бы одну модель";
+  return humanizeApiError(e, d && d.message);
+}
+async function _afterModelGroupChange(message){
+  if(typeof loadModelsOnly === "function") await loadModelsOnly();
+  closeSheet();
+  toast(message);
+  renderProject();
+}
+async function saveModelGroup(groupId=""){
+  const name = (document.getElementById("model-group-name")?.value || "").trim();
+  const modelIds = [...document.querySelectorAll(".model-group-pick:checked")].map(x=>x.value);
+  if(!name){ toast("Введите название группы"); return; }
+  if(!groupId && !modelIds.length){ toast("Отметьте хотя бы одну модель"); return; }
+  if(groupId && !modelIds.length && !confirm("Ни одна модель не отмечена — группа будет удалена. Продолжить?")) return;
+  try{
+    const r = groupId
+      ? await TeamApi.updateModelGroup(groupId, { name, model_ids: modelIds })
+      : await TeamApi.createModelGroup({ name, model_ids: modelIds });
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok){ toast(_modelGroupErrorText(d)); return; }
+    await _afterModelGroupChange(groupId ? "Группа сохранена ✓" : `Группа «${name}» создана ✓`);
+  }catch(_e){ toast("Ошибка соединения"); }
+}
+async function deleteModelGroupConfirm(groupId){
+  if(!confirm("Удалить группу? Модели останутся, просто перестанут объединяться в аналитике.")) return;
+  try{
+    const r = await TeamApi.deleteModelGroup(groupId);
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok){ toast(_modelGroupErrorText(d)); return; }
+    await _afterModelGroupChange("Группа удалена ✓");
+  }catch(_e){ toast("Ошибка соединения"); }
+}
+window.showModelGroupSheet = showModelGroupSheet;
+window.saveModelGroup = saveModelGroup;
+window.deleteModelGroupConfirm = deleteModelGroupConfirm;

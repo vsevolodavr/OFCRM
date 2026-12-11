@@ -198,30 +198,11 @@ function _repaintIncomeScreenAttachButton(){
   return true;
 }
 
-// Spec item 2: platform buttons (OnlyFans, Fansly, ...) above the page list; a platform shows only its pages.
-function _incomePlatformChipsHtml(allModels){
-  const names = [...new Set((allModels || []).map(m=>m.platformName || "OnlyFans"))];
-  if(names.length < 2) return "";
-  const order = (typeof platformsList === "function" ? platformsList().map(p=>p.name) : []);
-  names.sort((a,b)=>{ const ia=order.indexOf(a), ib=order.indexOf(b); return (ia<0?99:ia)-(ib<0?99:ib) || a.localeCompare(b); });
-  const cur = S.incPlatformFilter || "";
-  const chip = (value, label)=>`<button type="button" class="sbtn${cur===value?" active":""}" style="min-height:0;padding:8px 6px;font-size:12px" onclick="setIncomePlatformFilter('${String(value).replace(/'/g,"\\'")}')">${escapeHtml(label)}</button>`;
-  return `<div style="display:grid;grid-template-columns:repeat(${Math.min(4, names.length+1)},1fr);gap:6px;padding:0 14px 10px">${chip("", "Все")}${names.map(n=>chip(n, n)).join("")}</div>`;
-}
-function setIncomePlatformFilter(name){
-  S.incPlatformFilter = String(name || "");
-  renderIncome();
-}
-window.setIncomePlatformFilter = setIncomePlatformFilter;
 
 function renderIncomeStepBody(){
-  const allIncomeModels = getIncomeModelsForSelect();
-  const platformFilter = S.incPlatformFilter || "";
-  const incomeModels = platformFilter
-    ? allIncomeModels.filter(m=>(m.platformName || "OnlyFans") === platformFilter)
-    : allIncomeModels;
+  const incomeModels = getIncomeModelsForSelect();
   if(!S.incMod){
-    return `<div class="scard"><div class="shead">${platformFilter ? `Страница · ${escapeHtml(platformFilter)}` : "Модель"}</div>${_incomePlatformChipsHtml(allIncomeModels)}${
+    return `<div class="scard"><div class="shead">Модель</div>${
       incomeModels.length
         ? `<div class="mgrid">${incomeModels.map(m=>{
             const selectable = !!m.active || !!S.isAdmin;
@@ -231,8 +212,11 @@ function renderIncomeStepBody(){
     }</div>`;
   }
   if(!S.incType){
-    return `<div class="scard"><div class="shead">Тип дохода</div><div class="tgrid">
-      <button class="sbtn" onclick="iSetType('standard',${escapeHtml(JSON.stringify(_incomePlatformLabel()))})">💵<br>${escapeHtml(_incomePlatformLabel())}</button>
+    // Spec item 2: one button per platform (OnlyFans, Fansly, ... from Управление → Реквизиты → Площадки).
+    const platformButtons = platformsList().map(p=>`<button class="sbtn" onclick="iSetType('standard',${escapeHtml(JSON.stringify(p.name))})">💵<br>${escapeHtml(p.name)}</button>`).join("");
+    const typeCount = platformsList().length + 2;
+    return `<div class="scard"><div class="shead">Тип дохода</div><div class="tgrid" style="grid-template-columns:repeat(${typeCount === 4 ? 2 : 3},1fr)">
+      ${platformButtons}
       <button class="sbtn" onclick="iSetType('kpi','KPI')">🎯<br>KPI</button>
       <button class="sbtn" onclick="iSetType('alt','Crypto')">💵<br>Crypto</button>
     </div></div>`;
@@ -1049,9 +1033,15 @@ function renderIncomeEntryToggle(){
     <span class="income-entry-toggle-chevron">${open?"▴":"▾"}</span>
   </button>`;
 }
+/** Platform picked in the income form (type button label); "OnlyFans" by default. */
 function _incomePlatformLabel(){
-  const ref = S.incMod?._uuid || S.incMod?.name || "";
-  return (ref && typeof platformNameForModel === "function") ? platformNameForModel(ref) : "OnlyFans";
+  return (S.incType?.id === "standard" && S.incType.label) ? String(S.incType.label) : "OnlyFans";
+}
+/** entry_subtype for a platform entry: "" for OnlyFans (system platform), otherwise the platform name. */
+function _incomePlatformSubtype(){
+  const name = _incomePlatformLabel();
+  const p = platformsList().find(x=>x.name === name);
+  return (!p || p.isSystem || name === "OnlyFans") ? "" : name;
 }
 function iSetMod(id,name,uuid){
   const model = (getIncomeModelsForSelect() || []).find(m=>m.id===id || String(m._uuid)===String(uuid) || m.name===name)
@@ -1182,6 +1172,7 @@ async function iSave(submitForReview=false){
   const amt=readAmt(S.incMeta.stdAmt||document.getElementById("amt-input")?.value||"0");
   let historyAmt=amt;
   let subtypeLabel=S.incSub?.label||"";
+  if(S.incType?.id==="standard") subtypeLabel=_incomePlatformSubtype();
   const meta={};
 
   if(!S.incMod){ toast("Выберите модель"); return; }

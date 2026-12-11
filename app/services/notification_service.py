@@ -683,10 +683,14 @@ def parse_reject_reason(data: dict):
 def _rejected_body(payload: dict, reason_text: str) -> str:
     type_labels = {"standard": "OnlyFans", "alt": "Crypto", "kpi": "KPI"}
     raw_type = str(payload.get("type") or "").strip()
+    subtype = str(payload.get("subtype") or "").strip()
+    type_label = type_labels.get(raw_type.lower(), raw_type)
+    if raw_type.lower() == "standard" and subtype:
+        type_label, subtype = subtype, ""  # spec item 2: platform name (Fansly, ...) instead of OnlyFans
     parts = [
         str(payload.get("model") or "").strip(),
-        type_labels.get(raw_type.lower(), raw_type),
-        str(payload.get("subtype") or "").strip(),
+        type_label,
+        subtype,
     ]
     what = " · ".join(p for p in parts if p)
     try:

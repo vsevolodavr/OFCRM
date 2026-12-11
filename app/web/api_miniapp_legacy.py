@@ -2093,6 +2093,13 @@ def create_income():
         return _jsonify({"ok": False, "error": "model_name required"}, 400)
     if entry_type not in ("standard", "kpi", "alt"):
         return _jsonify({"ok": False, "error": "invalid entry_type"}, 400)
+    if entry_type == "standard":
+        # Spec item 2: platform (Fansly, ...) of a platform entry; empty = OnlyFans.
+        from app.services.platform_service import resolve_income_platform
+
+        entry_subtype, platform_error = resolve_income_platform(entry_subtype)
+        if platform_error:
+            return _jsonify({"ok": False, "error": platform_error}, 400)
     if amount < 0:
         return _jsonify({"ok": False, "error": "amount_must_not_be_negative"}, 400)
     if entry_type != "kpi" and amount <= 0:

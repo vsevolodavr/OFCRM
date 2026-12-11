@@ -1080,6 +1080,10 @@ def _run_migrations_tail():
            )"""
     )
     _try_exec("CREATE UNIQUE INDEX IF NOT EXISTS ux_miniapp_platforms_name ON miniapp_platforms(name)")
+    # Platform is chosen per income entry (entry_subtype of a 'standard' entry; empty = OnlyFans), like a
+    # requisite. A deleted platform that has entries is only archived, so old entries keep their name.
+    _try_exec("ALTER TABLE miniapp_platforms ADD COLUMN IF NOT EXISTS archived_at timestamptz")
+    # miniapp_model_page_settings.platform_id (first version of item 2) is no longer used.
     _try_exec(
         """CREATE TABLE IF NOT EXISTS miniapp_model_groups (
                id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1099,17 +1103,10 @@ def _run_migrations_tail():
            )"""
     )
     if not pg_one("SELECT 1 AS ok FROM miniapp_schema_meta WHERE key='miniapp_platforms_v1'"):
-        # One-time seed: default platforms; pages already named "ФАНСЛИ ..." / "Fansly ..." get Fansly.
+        # One-time seed: default platforms (Управление → Реквизиты → Площадки).
         _try_exec(
             """INSERT INTO miniapp_platforms (name, sort_order) VALUES ('OnlyFans', 1), ('Fansly', 2)
                ON CONFLICT (name) DO NOTHING"""
-        )
-        _try_exec(
-            """INSERT INTO miniapp_model_page_settings (model_id, platform_id)
-               SELECT m.id, (SELECT id FROM miniapp_platforms WHERE name='Fansly')
-               FROM models m
-               WHERE m.name ILIKE 'ФАНСЛИ%%' OR m.name ILIKE 'FANSLY%%'
-               ON CONFLICT (model_id) DO NOTHING"""
         )
         _exec(
             """INSERT INTO miniapp_schema_meta(key, value)

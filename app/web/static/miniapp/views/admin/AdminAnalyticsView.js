@@ -1547,7 +1547,7 @@ function renderAnalyticsOperatorsDetail(){
 }
 
 // Spec item 17: pages grouped under their model (person). A group row = sum of its pages and opens into
-// the pages; each page shows its platform, OnlyFans/Crypto and Crypto by requisite. Pages without a model are
+// the pages; each page shows its platforms (OnlyFans, Fansly...), Crypto and Crypto by requisite. Pages without a model are
 // listed on their own as before. Sum of a model = sum of its pages.
 function buildAnalyticsModelUnits(entries, totalRev){
   const pages = buildModelBreakdown(entries, totalRev);
@@ -1556,7 +1556,7 @@ function buildAnalyticsModelUnits(entries, totalRev){
   const units = [];
   pages.forEach((p)=>{
     const ref = pageInfo(p);
-    const page = { ...p, platform: (ref && ref.platformName) || "OnlyFans" };
+    const page = { ...p };
     if(ref && ref.groupId){
       if(!groups.has(ref.groupId)){
         const g = { type: "group", id: ref.groupId, name: ref.groupName || "Модель", color: modelColorByName(ref.groupName || ""), amount: 0, pages: [] };
@@ -1580,7 +1580,7 @@ function buildAnalyticsModelUnits(entries, totalRev){
       units.push(g);
     }
     if(!g.pages.some(p=>String(p.modelId) === String(m._uuid) || p.name === m.name)){
-      g.pages.push({ name: m.name, modelId: m._uuid, amount: 0, kinds: [], platform: m.platformName || "OnlyFans", color: modelColorByName(m.name) });
+      g.pages.push({ name: m.name, modelId: m._uuid, amount: 0, kinds: [], color: modelColorByName(m.name) });
     }
   });
   const total = units.reduce((s,u)=>s + u.amount, 0) || Number(totalRev || 0);
@@ -1648,7 +1648,7 @@ function renderAnalyticsModels(){
         <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
           <div style="width:12px;height:12px;border-radius:50%;background:${m.color};flex-shrink:0"></div>
           <div style="flex:1">
-            <div style="font-size:15px;font-weight:700">${escapeHtml(m.name)}${m.deleted ? " (удалена)" : ""} <span style="font-size:11px;color:var(--blue);font-weight:700">· ${escapeHtml(m.platform)}</span></div>
+            <div style="font-size:15px;font-weight:700">${escapeHtml(m.name)}${m.deleted ? " (удалена)" : ""}</div>
             <div style="font-size:11px;color:var(--hint)">${pct}% выручки агентства</div>
           </div>
           <div style="font-size:17px;font-weight:800;color:var(--green)">${fmtA(amt)}</div>
@@ -1671,7 +1671,7 @@ function renderAnalyticsModels(){
     u.pages.forEach(p=>(p.kinds||[]).forEach(k=>{ const x = allKinds.get(k.key) || { ...k, amount: 0 }; x.amount += Number(k.amount||0); allKinds.set(k.key, x); }));
     const pagesHtml = u.pages.map(p=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--wa-50)">
         <div style="min-width:0">
-          <div style="font-size:12px;font-weight:800">${escapeHtml(p.name)} <span style="color:var(--blue)">· ${escapeHtml(p.platform)}</span></div>
+          <div style="font-size:12px;font-weight:800">${escapeHtml(p.name)}</div>
           ${_analyticsPageMoneyLines(p.kinds)}
         </div>
         <div style="font-size:13px;font-weight:800;white-space:nowrap">${fmtA(Math.round(p.amount||0))}</div>

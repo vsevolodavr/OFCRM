@@ -171,29 +171,28 @@ function apiModelToUi(m, i, prevByUuid){
     contact_other: m.other_contact || "",
     profile_note: m.note || "",
     active: !!m.is_active,
-    // Spec items 2 + 17: platform of the page and the model (person) it belongs to.
-    platformId: m.platform_id || prev.platformId || "",
-    platformName: m.platform_name || prev.platformName || "OnlyFans",
+    // Spec item 17: the model (person) this page belongs to.
     groupId: m.group_id || "",
     groupName: m.group_name || "",
   };
 }
 
-// Spec items 2 + 17: platforms and models (persons) from /models and bootstrap.
+// Spec item 2: income platforms (OnlyFans first); item 17: models (persons). From /models and bootstrap.
 let PLATFORMS = [];
 let MODEL_GROUPS = [];
 function applyPlatformsFromApi(list){
-  if(Array.isArray(list)) PLATFORMS = list.map(p=>({ id: String(p.id || ""), name: String(p.name || "") })).filter(p=>p.name);
+  if(Array.isArray(list)) PLATFORMS = list.map(p=>({ id: String(p.id || ""), name: String(p.name || ""), isSystem: !!p.is_system })).filter(p=>p.name);
 }
 function applyModelGroupsFromApi(list){
   if(Array.isArray(list)) MODEL_GROUPS = list.map(g=>({ id: String(g.id || ""), name: String(g.name || "") })).filter(g=>g.name);
 }
 function platformsList(){
-  if(PLATFORMS.length) return PLATFORMS.slice();
-  const seen = new Map();
-  (MODELS || []).forEach(m=>{ const n = m.platformName || "OnlyFans"; if(!seen.has(n)) seen.set(n, { id: m.platformId || "", name: n }); });
-  if(!seen.size) seen.set("OnlyFans", { id: "", name: "OnlyFans" });
-  return [...seen.values()];
+  return PLATFORMS.length ? PLATFORMS.slice() : [{ id: "", name: "OnlyFans", isSystem: true }];
+}
+/** Platform of an income entry: 'standard' entries carry it in subtype, empty = OnlyFans. "" for KPI/Crypto. */
+function platformOfEntry(typeId, subtype){
+  if(String(typeId || "") !== "standard") return "";
+  return String(subtype || "").trim() || "OnlyFans";
 }
 function modelGroupsList(){ return MODEL_GROUPS.slice(); }
 function findModelRef(ref){
@@ -202,16 +201,12 @@ function findModelRef(ref){
   const all = (MODELS || []).concat(typeof DELETED_MODELS !== "undefined" ? (DELETED_MODELS || []) : []);
   return all.find(m=>String(m._uuid) === s) || all.find(m=>String(m.name) === s) || null;
 }
-/** Platform name of a page (model row); "OnlyFans" when unknown. */
-function platformNameForModel(ref){
-  const m = findModelRef(ref);
-  return (m && m.platformName) || (platformsList()[0] || {}).name || "OnlyFans";
-}
 window.applyPlatformsFromApi = applyPlatformsFromApi;
 window.applyModelGroupsFromApi = applyModelGroupsFromApi;
 window.platformsList = platformsList;
 window.modelGroupsList = modelGroupsList;
-window.platformNameForModel = platformNameForModel;
+window.platformOfEntry = platformOfEntry;
+window.findModelRef = findModelRef;
 
 function replaceModelsFromApi(rawModels){
   const prevByUuid = new Map((MODELS || []).map(m=>[String(m._uuid), m]));

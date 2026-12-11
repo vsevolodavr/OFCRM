@@ -2202,10 +2202,10 @@ async function loadStateFromBackend(){
   hydrateNonCriticalDomains();
 }
 
-function toIncomeTypeLabel(t, modelRef){
+function toIncomeTypeLabel(t, subtype){
   if(t==="split") return "Разделение";
-  // Spec item 2: platform income is labelled by the page's platform (OnlyFans, Fansly, ...).
-  if(t==="standard" && modelRef != null && modelRef !== "" && typeof platformNameForModel === "function") return platformNameForModel(modelRef);
+  // Spec item 2: a platform entry is labelled by its platform (entry_subtype; empty = OnlyFans).
+  if(t==="standard" && String(subtype || "").trim()) return String(subtype).trim();
   if(typeof incomeEntryTypeLabel === "function" && ["standard","alt","kpi"].includes(String(t||""))) return incomeEntryTypeLabel(t);
   if(t==="standard") return "OnlyFans";
   if(t==="kpi") return "KPI";
@@ -2230,12 +2230,13 @@ function mapIncomeEntryFromApi(e){
     modelId: e.model_id || "",
     operatorName: op?.name || e.operator_name || "",
     model: e.model_name || "—",
-    type: toIncomeTypeLabel(entryTypeId, e.model_id || e.model_name || ""),
+    type: toIncomeTypeLabel(entryTypeId, e.entry_subtype || ""),
+    platform: platformOfEntry(e.entry_type, e.entry_subtype),
     typeId: entryTypeId,
     rawTypeId: e.entry_type || "",
     splitWithName: splitMeta?.with_operator_name || "",
     splitTotalAmount: splitMeta?.total_amount != null ? Number(splitMeta.total_amount) : null,
-    subtype: e.entry_subtype || "",
+    subtype: e.entry_type === "standard" ? "" : (e.entry_subtype || ""),
     subtypeId: e.entry_subtype || "",
     subtypeIcon: "",
     amt: parseFloat(e.amount || 0),
@@ -2355,8 +2356,9 @@ function applyProfileSummaryPayload(payload){
           requireAction: !!p.require_action,
           model: p.model || "",
           amount: parseFloat(p.amount || 0),
-          type: toIncomeTypeLabel(p.type || "", p.model_id || p.model || ""),
-          subtype: p.subtype || "",
+          type: toIncomeTypeLabel(p.type || "", p.subtype || ""),
+          platform: platformOfEntry(p.type, p.subtype),
+          subtype: p.type === "standard" ? "" : (p.subtype || ""),
           comment: p.comment || "",
           note: p.note || "",
           screenToken: p.screen_token || "",
@@ -2606,15 +2608,13 @@ function incomeKindOf(e){
     const altLabel = (INCOME_TYPE_META.alt && INCOME_TYPE_META.alt.label) || "Crypto";
     return { key: kind ? `alt:${kind.toLocaleLowerCase("ru")}` : "alt", base, label: kind ? `${altLabel} · ${kind}` : altLabel };
   }
-  if(base === "standard" && typeof platformNameForModel === "function"){
-    // Spec item 2: OnlyFans and Fansly are separate kinds. The default platform keeps key "standard".
-    const ref = e?.modelId || e?.model || "";
-    const platform = ref ? platformNameForModel(ref) : "";
-    const first = (typeof platformsList === "function" ? (platformsList()[0] || {}).name : "") || "OnlyFans";
-    if(platform && platform !== first){
-      return { key: `standard:${platform.toLocaleLowerCase("ru")}`, base, label: platform, platform };
-    }
-    return { key: base, base, label: platform || first, platform: platform || first };
+  if(base === "standard"){
+    // Spec item 2: each platform is its own kind (OnlyFans keeps key "standard"). The platform is saved on
+    // the entry (entry_subtype), so it never changes afterwards.
+    const platform = String(e?.platform || e?.subtypeId || "").trim() || "OnlyFans";
+    if(platform !== "OnlyFans") return { key: `standard:${platform.toLocaleLowerCase("ru")}`, base, label: platform, platform };
+    const meta = INCOME_TYPE_META.standard;
+    return { key: base, base, label: meta ? meta.label : "OnlyFans", platform: "OnlyFans" };
   }
   const meta = INCOME_TYPE_META[base];
   return { key: base, base, label: meta ? meta.label : (e?.type || base) };
@@ -3242,9 +3242,10 @@ function mapAdminNotificationRow(n){
     color: "#2563eb",
     model: p.model || "—",
     modelId: p.model_id || "",
-    type: toIncomeTypeLabel(p.type || "standard", p.model_id || p.model || ""),
+    type: toIncomeTypeLabel(p.type || "standard", p.subtype || ""),
+    platform: platformOfEntry(p.type || "standard", p.subtype),
     typeId: p.type || "",
-    subtype: p.subtype || "",
+    subtype: (p.type || "standard") === "standard" ? "" : (p.subtype || ""),
     amt: splitAmt,
     halfAmount: parseFloat(p.half_amount || p.halfAmount || 0) || null,
     hasScreen: !!p.screen_token,
@@ -3345,8 +3346,9 @@ async function loadOperatorNotifications(){
         requireAction: !!p.require_action,
         model: p.model || "",
         amount: parseFloat(p.amount || 0),
-        type: toIncomeTypeLabel(p.type || "", p.model_id || p.model || ""),
-        subtype: p.subtype || "",
+        type: toIncomeTypeLabel(p.type || "", p.subtype || ""),
+        platform: platformOfEntry(p.type, p.subtype),
+        subtype: p.type === "standard" ? "" : (p.subtype || ""),
         comment: p.comment || "",
         note: p.note || "",
         screenToken: p.screen_token || "",

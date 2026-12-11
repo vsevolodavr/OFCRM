@@ -220,7 +220,32 @@
     return global.MiniAppApi.request(`/api/miniapp/models/${id}`, { method: "DELETE" });
   }
 
+  // Spec item 2: income platforms; item 17: groups of pages (one model = person).
+  function _postJson(url, payload) {
+    return global.MiniAppApi.request(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload || {}),
+    });
+  }
+  function listPlatforms() { return global.MiniAppApi.request(`/api/miniapp/platforms?_ts=${Date.now()}`, { cache: "no-store" }); }
+  function createPlatform(payload) { return _postJson("/api/miniapp/platforms", payload); }
+  function updatePlatform(id, payload) { return _postJson(`/api/miniapp/platforms/${encodeURIComponent(id)}`, payload); }
+  function deletePlatform(id) { return _postJson(`/api/miniapp/platforms/${encodeURIComponent(id)}/delete`, {}); }
+  function listModelGroups() { return global.MiniAppApi.request(`/api/miniapp/model-groups?_ts=${Date.now()}`, { cache: "no-store" }); }
+  function createModelGroup(payload) { return _postJson("/api/miniapp/model-groups", payload); }
+  function updateModelGroup(id, payload) { return _postJson(`/api/miniapp/model-groups/${encodeURIComponent(id)}`, payload); }
+  function deleteModelGroup(id) { return _postJson(`/api/miniapp/model-groups/${encodeURIComponent(id)}/delete`, {}); }
+
   global.TeamApi = {
+    listPlatforms: listPlatforms,
+    createPlatform: createPlatform,
+    updatePlatform: updatePlatform,
+    deletePlatform: deletePlatform,
+    listModelGroups: listModelGroups,
+    createModelGroup: createModelGroup,
+    updateModelGroup: updateModelGroup,
+    deleteModelGroup: deleteModelGroup,
     teamDashboard: teamDashboard,
     saveTeam: saveTeam,
     reorderTeams: reorderTeams,

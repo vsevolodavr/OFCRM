@@ -4,7 +4,9 @@ import unittest
 
 from app.db.pg import pg_exec, pg_one
 from app.services import expense_category_service as cats
+from app.services import model_group_service as groups
 from app.services import model_service as models
+from app.services import platform_service as platforms
 from app.services import settings_log_service as svc
 
 PREFIX = "AUTO_TEST_log_"
@@ -48,15 +50,18 @@ class SettingsLogTests(unittest.TestCase):
             ("expense_category_create", PREFIX + "A", "", PREFIX + "A"),
         ])
 
-    def test_page_changes_and_new_platform_are_logged(self):
+    def test_platform_and_group_changes_are_logged(self):
+        payload, _ = platforms.create_platform_payload({"name": PREFIX + "Plat"}, None)
+        svc.record_changes(payload["changes"], None)
+        payload, _ = platforms.update_platform_payload(payload["platform"]["id"], {"name": PREFIX + "Plat2"})
+        svc.record_changes(payload["changes"], None)
         payload, _ = models.create_model_payload({"name": PREFIX + "page"}, None)
         mid = str(payload["model"]["id"])
-        payload, status = models.update_model_payload(mid, {"platform_name": PREFIX + "Plat", "group_name": PREFIX + "Sasha"})
-        self.assertEqual(status, 200, payload)
-        svc.record_model_changes(payload["changes"], None)
+        payload, _ = groups.create_group_payload({"name": PREFIX + "Sasha", "model_ids": [mid]}, None)
+        svc.record_changes(payload["changes"], None)
         self.assertEqual(_rows(), [
             ("page_group", PREFIX + "page", "", PREFIX + "Sasha"),
-            ("page_platform", PREFIX + "page", "OnlyFans", PREFIX + "Plat"),
+            ("platform_rename", PREFIX + "Plat", PREFIX + "Plat", PREFIX + "Plat2"),
             ("platform_create", PREFIX + "Plat", "", PREFIX + "Plat"),
         ])
 

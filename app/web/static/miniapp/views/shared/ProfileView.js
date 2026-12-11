@@ -862,10 +862,8 @@ function _mirrorAdminJournalFilterState(state){
 }
 
 function _adminJournalTypeLabelMap(){
-  // Spec item 2: one option per platform that has pages (OnlyFans, Fansly, ...).
-  const platforms = typeof platformsList === "function" ? platformsList() : [];
-  const used = new Set((MODELS || []).map(m=>m.platformName || "OnlyFans"));
-  const shown = platforms.filter((p, i)=>i===0 || used.has(p.name));
+  // Spec item 2: one option per platform (OnlyFans, Fansly, ... from Управление → Реквизиты → Площадки).
+  const shown = typeof platformsList === "function" ? platformsList() : [];
   const out = [];
   ADMIN_JOURNAL_KIND_OPTIONS.filter(x=>x[0]!=="all").forEach(([id,label])=>{
     if(id === "standard" && shown.length){
@@ -986,7 +984,7 @@ function showAdminJournalFilterSheet(dimension, anchorBtn){
   if(dimension==="type"){
     J.showJournalFilterPopover("type", {
       title: "Тип записи",
-      items: ADMIN_JOURNAL_KIND_OPTIONS.filter(x=>x[0]!=="all"),
+      items: Object.entries(_adminJournalTypeLabelMap()),
       nested: {
         alt: { title: "Реквизиты", dimension: "requisite" },
         kpi: { title: "Типы KPI", dimension: "kpiSubtype" },
@@ -1588,7 +1586,7 @@ function showOperatorJournalFilterSheet(dimension, anchorBtn){
   if(dimension==="type"){
     J.showJournalFilterPopover("type", {
       title: "Тип записи",
-      items: ADMIN_JOURNAL_KIND_OPTIONS.filter(x=>x[0]!=="all"),
+      items: Object.entries(_adminJournalTypeLabelMap()),
       nested: { alt: { title: "Виды Crypto", dimension: "requisite" } },
       resolveNestedItems: (typeKey)=> String(typeKey) === "alt" ? _operatorJournalCryptoKindOptions(S.operatorJournalAllRows) : [],
     }, state, _applyOperatorJournalFilters, anchorBtn);
