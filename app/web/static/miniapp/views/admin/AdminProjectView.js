@@ -72,9 +72,11 @@ function renderProject(){
     }
     return;
   }
-  if(!["journal","people","models"].includes(S.managementTab)) S.managementTab="journal";
+  // Управление: two tabs, "Журнал" and "Команда"; inside Команда: Операторы | Модели | Роли.
+  if(S.managementTab==="models"){ S.managementTab="people"; S.projectPeopleTab="models"; }
+  if(!["journal","people"].includes(S.managementTab)) S.managementTab="journal";
   const managementTab=S.managementTab;
-  const t=managementTab==="people" ? "ops" : (managementTab==="models" ? "mods" : (S.managementSubtab==="shifts" ? "shifts" : "journal"));
+  const t=managementTab==="people" ? (S.projectPeopleTab==="models" ? "mods" : "ops") : (S.managementSubtab==="shifts" ? "shifts" : "journal");
   const days=["Пн","Вт","Ср","Чт","Пт","Сб","Вс"];
   const todayDow=(new Date().getDay()+6)%7; // 0=Пн
   const shiftPendingTotal=(SHIFT_SUBMISSIONS||[]).filter(s=>(s.status||"")==="submitted").length;
@@ -82,7 +84,6 @@ function renderProject(){
   const tabs=`<div class="tabs management-tabs">
     <button class="tab ${managementTab==="journal"&&t!=="shifts"?"active":""}" onclick="setManagementTab('journal')">Журнал</button>
     <button class="tab ${managementTab==="people"?"active":""}" onclick="setManagementTab('people')">Команда</button>
-    <button class="tab ${managementTab==="models"?"active":""}" onclick="setManagementTab('models')">Модели</button>
   </div>`;
 
   if(managementTab==="journal" && t==="journal"){
@@ -275,6 +276,7 @@ function renderProject(){
   else if(t==="ops"){
     const canManageLeads = canManageAdmins();
     let peopleTab = S.projectPeopleTab || "operators";
+    if(!["operators","admins"].includes(peopleTab)) peopleTab = "operators";
     if(!canManageLeads && peopleTab === "admins") peopleTab = "operators";
     S.projectPeopleTab = peopleTab;
     if(canManageLeads && peopleTab === "admins" && !ADMINS.length && !S.__managementAdminsLoading && typeof loadPeopleDomain === "function"){
@@ -283,14 +285,7 @@ function renderProject(){
         if(S.page==="project" && S.managementTab==="people" && S.projectPeopleTab==="admins") renderProject();
       }).catch(()=>null).finally(()=>{ S.__managementAdminsLoading = false; });
     }
-    const peopleTabs = canManageLeads
-      ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:10px">
-          <button class="tab ${peopleTab==="operators"?"active":""}" onclick="S.projectPeopleTab='operators';renderProject()" style="${peopleTab==="operators"?"background:rgba(245,158,11,.18);border-color:rgba(245,158,11,.42);color:var(--orange)":""}">Операторы</button>
-          <button class="tab ${peopleTab==="admins"?"active":""}" onclick="S.projectPeopleTab='admins';renderProject()" style="${peopleTab==="admins"?"background:rgba(245,158,11,.18);border-color:rgba(245,158,11,.42);color:var(--orange)":""}">Тимлиды</button>
-        </div>`
-      : `<div style="display:grid;grid-template-columns:1fr;gap:7px;margin-bottom:10px">
-          <button class="tab active" onclick="S.projectPeopleTab='operators';renderProject()" style="background:rgba(245,158,11,.18);border-color:rgba(245,158,11,.42);color:var(--orange)">Операторы</button>
-        </div>`;
+    const peopleTabs = managementPeopleTabsHtml(peopleTab);
     const cards=peopleTab==="operators" ? OPS.map(op=>{
       const dur=workDuration(op.joined);
       const dispName = op.name || op.tg_contact || "Оператор";
@@ -397,14 +392,14 @@ function renderProject(){
         <button class="addbtn" onclick="showModelGroupSheet('')">+ Объединить страницы в модель</button>
         <button class="addbtn" onclick="showAddModelSheet()">+ Добавить страницу</button>
       </div>` : "";
-    el.innerHTML=tabs+intro
+    el.innerHTML=tabs+managementPeopleTabsHtml("models")+intro
       +(groupCards ? `<div class="mg-section-title">Модели · ${groups.length}</div>${groupCards}` : "")
       +(looseCards ? `<div class="mg-section-title">${groupCards ? "Страницы без модели" : "Модели"} · ${loose.length}</div>${looseCards}` : "")
       +(S.isAdmin ? "" : `<button class="addbtn" onclick="showAddModelSheet()">+ Добавить модель</button>`);
     schedulePersist();
     if(S.isAdmin && typeof loadModelGroupsFull === "function" && !modelPagePercentsKnown() && !S.__mgPctLoading){
       S.__mgPctLoading = true;
-      loadModelGroupsFull().then(()=>{ S.__mgPctLoading = false; if(S.page==="project" && S.managementTab==="models") renderProject(); });
+      loadModelGroupsFull().then(()=>{ S.__mgPctLoading = false; if(S.page==="project" && S.managementTab==="people" && S.projectPeopleTab==="models") renderProject(); });
     }
   }
 }
@@ -1394,13 +1389,30 @@ function setProjTab(t){
 }
 
 function setManagementTab(tab){
-  const next=["journal","people","models"].includes(String(tab)) ? String(tab) : "journal";
+  let next=["journal","people","models"].includes(String(tab)) ? String(tab) : "journal";
+  if(next==="models"){ next="people"; S.projectPeopleTab="models"; }
   S.managementTab=next;
   S.managementSubtab="";
-  if(next==="people") S.projTab="ops";
-  if(next==="models") S.projTab="mods";
+  if(next==="people") S.projTab=S.projectPeopleTab==="models" ? "mods" : "ops";
   renderProject();
 }
+
+// Управление → Команда: Операторы | Модели | Роли ("Роли" = former "Тимлиды", for those who manage leads).
+function managementPeopleTabsHtml(active){
+  const canLeads = typeof canManageAdmins === "function" && canManageAdmins();
+  const items = [["operators","Операторы"],["models","Модели"]].concat(canLeads ? [["admins","Роли"]] : []);
+  return `<div class="tabs management-people-tabs" style="display:grid;grid-template-columns:repeat(${items.length},minmax(0,1fr));gap:7px;margin-bottom:10px">
+    ${items.map(([id,label])=>`<button class="tab ${active===id?"active":""}" onclick="setManagementPeopleTab('${id}')" style="${active===id?"background:rgba(245,158,11,.18);border-color:rgba(245,158,11,.42);color:var(--orange)":""}">${label}</button>`).join("")}
+  </div>`;
+}
+function setManagementPeopleTab(id){
+  S.managementTab="people";
+  S.managementSubtab="";
+  S.projectPeopleTab=id;
+  S.projTab=id==="models" ? "mods" : "ops";
+  renderProject();
+}
+window.setManagementPeopleTab = setManagementPeopleTab;
 
 function setManagementShifts(){
   S.managementTab="journal";
