@@ -325,8 +325,18 @@ class BusinessFlowTests(unittest.TestCase):
 
         rejected_entry = self.insert_income(33.33, status="pending_admin", entry_type="alt")
         rejected_notif = self.insert_notification(rejected_entry)
-        rejected = client.post(f"/api/miniapp/admin/notifications/{rejected_notif['id']}/reject", json={"comment": "test"})
+        # Spec item 25: no reason -> refused, nothing changes.
+        no_reason = client.post(f"/api/miniapp/admin/notifications/{rejected_notif['id']}/reject", json={"comment": "test"})
+        self.assertEqual(no_reason.status_code, 400, no_reason.get_data(as_text=True))
+        self.assertEqual(pg_one("SELECT status FROM income_entries WHERE id=%s", (rejected_entry["id"],))["status"], "pending_admin")
+        rejected = client.post(
+            f"/api/miniapp/admin/notifications/{rejected_notif['id']}/reject",
+            json={"reason": "amount_mismatch", "comment": "test"},
+        )
         self.assertEqual(rejected.status_code, 200, rejected.get_data(as_text=True))
+        meta = pg_one("SELECT meta_json FROM income_entries WHERE id=%s", (rejected_entry["id"],))["meta_json"]
+        self.assertEqual(meta["rejection"]["code"], "amount_mismatch")
+        self.assertEqual(meta["rejection"]["text"], "Сумма не сходится: test")
         self.assertEqual(pg_one("SELECT status FROM income_entries WHERE id=%s", (rejected_entry["id"],))["status"], "rejected")
         self.assertEqual(pg_one("SELECT status FROM admin_notifications WHERE id=%s", (rejected_notif["id"],))["status"], "rejected")
 

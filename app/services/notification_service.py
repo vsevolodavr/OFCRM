@@ -653,6 +653,53 @@ def approve_notification_payload(
     return {"ok": True}, 200
 
 
+# Spec item 25: rejecting an income entry (income, KPI, late income, split) needs a reason.
+REJECT_REASONS = {
+    "no_screen": "Нет скрина",
+    "amount_mismatch": "Сумма не сходится",
+    "duplicate": "Дубль",
+    "wrong_model": "Не та модель",
+    "other": "Прочее",
+}
+
+
+def parse_reject_reason(data: dict):
+    """Returns (reason, None) or (None, error). reason = {code, label, comment, text}."""
+    data = data or {}
+    code = str(data.get("reason") or "").strip()
+    comment = " ".join(str(data.get("comment") or "").split())[:500]
+    if code not in REJECT_REASONS:
+        return None, "reason_required"
+    if code == "other" and not comment:
+        return None, "comment_required"
+    label = REJECT_REASONS[code]
+    if code == "other":
+        text = comment
+    else:
+        text = f"{label}: {comment}" if comment else label
+    return {"code": code, "label": label, "comment": comment, "text": text}, None
+
+
+def _rejected_body(payload: dict, reason_text: str) -> str:
+    type_labels = {"standard": "OnlyFans", "alt": "Crypto", "kpi": "KPI"}
+    raw_type = str(payload.get("type") or "").strip()
+    parts = [
+        str(payload.get("model") or "").strip(),
+        type_labels.get(raw_type.lower(), raw_type),
+        str(payload.get("subtype") or "").strip(),
+    ]
+    what = " · ".join(p for p in parts if p)
+    try:
+        amount = float(payload.get("amount") or 0)
+    except (TypeError, ValueError):
+        amount = 0.0
+    if amount > 0:
+        money = f"${amount:,.2f}".replace(",", " ")
+        what = f"{what} · {money}" if what else money
+    head_line = f"Администратор отклонил платеж: {what}" if what else "Администратор отклонил платеж."
+    return f"{head_line}\nПричина: {reason_text}"
+
+
 def reject_notification_payload(
     notif_id: str,
     data: dict,
@@ -689,6 +736,12 @@ def reject_notification_payload(
         if n["related_entity_type"] == "income_entry" and n["related_entity_id"]:
             eid = to_str_fn(n["related_entity_id"])
             operator_id = to_str_fn(n.get("operator_id"))
+            reason = None
+            if not payload.get("cancel"):
+                reason, reason_error = parse_reject_reason(data)
+                if reason_error:
+                    return {"ok": False, "error": reason_error}, 400
+                comment = reason["text"]
 
             if payload.get("kind") == "split_income_review":
                 result, status = reject_split_notification(
@@ -703,8 +756,29 @@ def reject_notification_payload(
                 if not result.get("ok"):
                     return result, status
                 notifications_repo.patch_admin_notification_payload(
-                    notif_id, _resolved_by_patch(user_id, decided_at), conn=conn
+                    notif_id, {**_resolved_by_patch(user_id, decided_at), "reject_reason": reason}, conn=conn
                 )
+                if operator_id:
+                    insert_operator_notification_fn(
+                        operator_id,
+                        "Разделение платежа отклонено",
+                        _rejected_body(payload, reason["text"]),
+                        {
+                            "entry_id": eid,
+                            "kind": "payment_rejected",
+                            "amount": payload.get("amount"),
+                            "model": payload.get("model"),
+                            "type": payload.get("type"),
+                            "subtype": payload.get("subtype"),
+                            "comment": comment,
+                            "reason": reason["code"],
+                            "reason_label": reason["label"],
+                            "requested_at": requested_at,
+                            "decision_at": decided_at,
+                            "operator_tg_id": tg_id,
+                        },
+                        conn=conn,
+                    )
                 for event_id in pending_activity_event_ids:
                     dispatch_event(event_id)
                 return {"ok": True}, 200
@@ -761,11 +835,16 @@ def reject_notification_payload(
                 )
             else:
                 notifications_repo.reject_income_entry(eid, conn=conn)
+                notifications_repo.set_income_rejection(
+                    eid,
+                    {**reason, "by_user_id": to_str_fn(user_id), "at": decided_at},
+                    conn=conn,
+                )
                 amount, kpi_count = _entry_activity_fields(entry)
                 team_id = _operator_team_id(operator_id, conn)
                 notifications_repo.insert_income_event(eid, user_id, "rejected", comment, conn=conn)
                 notifications_repo.patch_admin_notification_payload(
-                    notif_id, _resolved_by_patch(user_id, decided_at), conn=conn
+                    notif_id, {**_resolved_by_patch(user_id, decided_at), "reject_reason": reason}, conn=conn
                 )
                 notifications_repo.mark_admin_notification_status(notif_id, "rejected", conn=conn)
                 _record_activity_event(
@@ -778,6 +857,8 @@ def reject_notification_payload(
                     payload={
                         "notification_id": notif_id,
                         "comment": comment,
+                        "reason": reason["code"],
+                        "reason_label": reason["label"],
                         "model": payload.get("model"),
                         "type": payload.get("type"),
                         "subtype": payload.get("subtype"),
@@ -788,10 +869,12 @@ def reject_notification_payload(
                 insert_operator_notification_fn(
                     operator_id,
                     "Платеж отклонен",
-                    "Администратор отклонил платеж.",
+                    _rejected_body(payload, reason["text"]),
                     {
                         "entry_id": eid,
                         "kind": "payment_rejected",
+                        "reason": reason["code"],
+                        "reason_label": reason["label"],
                         "amount": payload.get("amount"),
                         "model": payload.get("model"),
                         "type": payload.get("type"),

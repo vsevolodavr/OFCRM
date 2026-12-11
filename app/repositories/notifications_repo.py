@@ -1,5 +1,7 @@
 """Notification-related SQL queries."""
 
+import json
+
 from app.db.pg import pg_exec, pg_fetch, pg_one
 
 
@@ -177,6 +179,15 @@ def reject_income_entry(entry_id: str, conn):
     return pg_exec(
         "UPDATE income_entries SET status='rejected', rejected_at=now(), updated_at=now() WHERE id=%s",
         (entry_id,),
+        conn=conn,
+    )
+
+
+def set_income_rejection(entry_id: str, rejection: dict, conn):
+    """Spec item 25: keeps the rejection reason on the entry (meta_json.rejection) for the chatter's card."""
+    return pg_exec(
+        "UPDATE income_entries SET meta_json = coalesce(meta_json, '{}'::jsonb) || jsonb_build_object('rejection', %s::jsonb) WHERE id=%s",
+        (json.dumps(rejection, ensure_ascii=False, default=str), entry_id),
         conn=conn,
     )
 

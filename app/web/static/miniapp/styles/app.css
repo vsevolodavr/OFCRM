@@ -1450,3 +1450,5 @@ input.amount-expr-invalid,input.amount-expr-invalid:focus{border-color:var(--red
 .amount-expr-wrap.is-focused .amount-expr-ops{display:flex}
 .amount-expr-ops button{flex:1;height:32px;border-radius:9px;border:1px solid var(--wa-120);background:var(--wa-60);color:var(--text);font-size:16px;font-weight:800;cursor:pointer;padding:0}
 .amount-expr-ops button:last-child{color:var(--blue)}
+/* Spec item 25: red "Отклонить" in the reject-reason sheet, both designs */
+.sheetbtn.sheetbtn-danger,html.ui-clean .sheetbtn.sheetbtn-danger{background:linear-gradient(135deg,#f87171,#dc2626)!important;border-color:#dc2626!important;color:#fff!important;box-shadow:none!important}

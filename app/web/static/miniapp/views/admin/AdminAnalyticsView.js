@@ -519,6 +519,9 @@ function confirmAdminNotificationAction(idx, action){
   if(!item) return;
   const isShift = item.kind==="shift";
   const isCancel = item.kind==="cancel";
+  // Spec item 25: rejecting a payment (income, KPI, late income, split) needs a reason.
+  const needsReason = action!=="approve" && !isShift && !isCancel;
+  S.rejectReason = ""; S.rejectComment = "";
   const actionLabel = isCancel
     ? (action==="approve" ? "подтвердить отмену и удалить платеж" : "отклонить отмену и оставить платеж")
     : (action==="approve" ? "подтвердить" : (isShift ? "вернуть на правку" : "отклонить"));
@@ -538,8 +541,8 @@ function confirmAdminNotificationAction(idx, action){
     <div style="background:var(--wa-40);border:1px solid var(--wa-80);border-radius:12px;padding:10px 12px;margin-bottom:12px">
       ${summary}
     </div>
-    <div style="font-size:12px;color:var(--hint);margin-bottom:10px">Вы уверены, что хотите ${actionLabel} эту заявку?</div>
-    <button class="sheetbtn" onclick="${action==="approve"?"approveAdminPayment":"rejectAdminPayment"}(${idx})">${isCancel?(action==="approve"?"Подтвердить отмену":"Отклонить отмену"):(action==="approve"?"Подтвердить":(isShift?"Вернуть":"Отклонить"))}</button>
+    ${needsReason ? rejectReasonPickerHtml() : `<div style="font-size:12px;color:var(--hint);margin-bottom:10px">Вы уверены, что хотите ${actionLabel} эту заявку?</div>`}
+    <button class="sheetbtn${needsReason ? " sheetbtn-danger" : ""}" onclick="${action==="approve"?"approveAdminPayment":"rejectAdminPayment"}(${idx})">${isCancel?(action==="approve"?"Подтвердить отмену":"Отклонить отмену"):(action==="approve"?"Подтвердить":(isShift?"Вернуть":"Отклонить"))}</button>
     <button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
 }
 
@@ -575,13 +578,45 @@ async function approveAdminPayment(idx){
   }
 }
 
+const REJECT_REASON_OPTIONS = [
+  ["no_screen","Нет скрина"],
+  ["amount_mismatch","Сумма не сходится"],
+  ["duplicate","Дубль"],
+  ["wrong_model","Не та модель"],
+  ["other","Прочее"],
+];
+function rejectReasonPickerHtml(){
+  const rows = REJECT_REASON_OPTIONS.map(([code,label])=>`<label class="reject-reason-row" style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 12px;border-bottom:1px solid var(--wa-50);cursor:pointer">
+      <span style="font-size:13px;font-weight:700">${label}</span>
+      <input type="radio" name="reject-reason" value="${code}" onchange="selectRejectReason('${code}')" style="width:18px;height:18px;accent-color:var(--blue)">
+    </label>`).join("");
+  return `<div style="font-size:13px;font-weight:900;margin-bottom:8px">Причина отклонения</div>
+    <div style="background:var(--wa-40);border:1px solid var(--wa-80);border-radius:12px;overflow:hidden;margin-bottom:10px">${rows}</div>
+    <div class="field" style="margin-bottom:10px"><input id="reject-comment" maxlength="500" autocomplete="off" placeholder="Комментарий (необязательно)" oninput="S.rejectComment=this.value"></div>`;
+}
+function selectRejectReason(code){
+  S.rejectReason = String(code || "");
+  const input = document.getElementById("reject-comment");
+  if(input) input.placeholder = S.rejectReason === "other" ? "Комментарий (обязательно)" : "Комментарий (необязательно)";
+}
+window.selectRejectReason = selectRejectReason;
+
 async function rejectAdminPayment(idx){
   const item=S.adminPaymentApprovals[idx];
   if(!item) return;
+  const needsReason = item.kind!=="shift" && item.kind!=="cancel";
+  const comment = String(document.getElementById("reject-comment")?.value || S.rejectComment || "").trim();
+  if(needsReason && !S.rejectReason){ toast("Выберите причину отклонения"); return; }
+  if(needsReason && S.rejectReason==="other" && !comment){ toast("Напишите комментарий к причине «Прочее»"); return; }
+  const body = needsReason ? { reason: S.rejectReason, comment } : { comment:"Отклонено администратором" };
   try{
-    const r = await NotificationApi.adminReject(item._uuid, {comment:"Отклонено администратором"});
+    const r = await NotificationApi.adminReject(item._uuid, body);
     const d = await r.json();
-    if(!r.ok || !d.ok){ toast("Ошибка: "+(d.error||"не удалось отклонить")); return; }
+    if(!r.ok || !d.ok){
+      const e = d.error || "";
+      toast(e==="reason_required" ? "Выберите причину отклонения" : e==="comment_required" ? "Напишите комментарий к причине «Прочее»" : "Ошибка: "+(e||"не удалось отклонить"));
+      return;
+    }
     closeSheet();
     if(item.kind==="shift") pushNotif(`Расписание возвращено на правку: ${item.operator}`, "error", "↩");
     else if(item.kind==="cancel") pushNotif(`Отмена отклонена: платеж ${item.operator} оставлен`, "success", "✅");

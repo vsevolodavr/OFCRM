@@ -51,6 +51,16 @@ function incomeStatusTone(status){
   if(s === "pending_admin" || s === "pending" || s === "new") return "pending";
   return "neutral";
 }
+// Spec item 25: reason line on a rejected entry / journal row. Accepts an income entry (meta.rejection) or a
+// journal row (rejectReason).
+function rejectReasonHtml(src, opts={}){
+  const text = String((src && (src.rejectReason || (src.meta && src.meta.rejection && src.meta.rejection.text))) || "").trim();
+  if(!text) return "";
+  const esc = typeof escapeHtml === "function" ? escapeHtml : (s)=>String(s);
+  return `<div style="margin:${opts.margin || "6px 0 0"};background:rgba(248,113,113,.10);border:1px solid rgba(248,113,113,.28);border-radius:9px;padding:6px 8px;font-size:${opts.size || "11px"};color:var(--red);font-weight:700;line-height:1.35">Причина отклонения: ${esc(text)}</div>`;
+}
+window.rejectReasonHtml = rejectReasonHtml;
+
 function incomeStatusBadgeHtml(status, label){
   const tone = INCOME_STATUS_TONES[incomeStatusTone(status)];
   const text = label || (typeof toIncomeStatusLabel === "function" ? toIncomeStatusLabel(status) : String(status || ""));
@@ -3232,6 +3242,7 @@ function mapAdminNotificationRow(n){
     resolvedByName: p.resolved_by_name || "",
     resolvedByUserId: p.resolved_by_user_id || "",
     comment: p.comment || "",
+    rejectReason: (p.reject_reason && p.reject_reason.text) || "",
     note: p.note || "",
     requisite: p.requisite || null,
     isLateIncome,

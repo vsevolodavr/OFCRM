@@ -810,6 +810,7 @@ function renderIncomeForm(el){
             <div style="font-size:13px;font-weight:600">${h.model} · ${h.subtype?h.subtype+" · ":""}${h.type}</div>
             <div class="hist-sub">${h.time} · ${incomeStatusBadgeHtml(h.status)}${h.metaLabel?` · ${h.metaLabel}`:""}</div>
             ${renderIncomeNoteDetails(note, {margin:"6px 0 0", size:"10px", requisite:h.meta?.requisite})}
+            ${typeof rejectReasonHtml === "function" ? rejectReasonHtml(h, {size:"10px"}) : ""}
           </div>
           <div class="hist-amt">${h.amt>0?fmtPay(h.amt):"—"}</div>
           ${h.screenToken?`<button onclick="openIncomeScreen('${h.screenToken}')" style="background:rgba(37,99,235,.15);border:1px solid rgba(37,99,235,.3);color:var(--blue);font-size:11px;font-weight:600;padding:5px 9px;border-radius:8px;cursor:pointer;margin-left:6px">Скрин</button>`:""}
@@ -828,6 +829,7 @@ function renderIncomeForm(el){
           <div style="font-size:16px;font-weight:900;color:${amountColor};line-height:1;white-space:nowrap">${amountText}</div>
         </div>
         ${renderIncomeNoteDetails(note, {margin:"6px 0 0", size:"10px", requisite:h.meta?.requisite})}
+        ${typeof rejectReasonHtml === "function" ? rejectReasonHtml(h, {size:"10px"}) : ""}
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:7px">
           ${h.screenToken?`<button onclick="openIncomeScreen('${h.screenToken}')" style="background:rgba(37,99,235,.16);border:1px solid rgba(37,99,235,.28);color:var(--blue);font-size:10px;font-weight:700;padding:5px 8px;border-radius:8px;cursor:pointer">Скрин</button>`:""}
           ${canCancelIncome?`<button onclick="showCancelIncomeSheet(${i})" style="background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.28);color:var(--red);font-size:10px;font-weight:700;padding:5px 8px;border-radius:8px;cursor:pointer">Отменить</button>`:""}

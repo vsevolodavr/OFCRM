@@ -930,6 +930,7 @@ function _repaintAdminJournalList(){
         ${n.amt?`<div style="font-size:16px;font-weight:900;color:${journalAmountColor(n)};white-space:nowrap">${n.kind==="cancel"?"-":"+"}${fmtPay(n.amt)}</div>`:""}
       </div>
       ${n.body?`<div style="font-size:10px;color:var(--hint);margin-top:3px">${escapeHtml(n.body)}</div>`:""}
+      ${typeof rejectReasonHtml === "function" ? rejectReasonHtml(n, {size:"10px"}) : ""}
       ${extraDetailsHtml}
       ${lateHtml}
       ${cancelHtml}
@@ -1495,6 +1496,7 @@ function _repaintOperatorJournalList(){
         ${n.amt?`<div style="font-size:16px;font-weight:900;color:${journalAmountColor(n)};white-space:nowrap">${n.kind==="cancel"?"-":"+"}${fmtPay(n.amt)}</div>`:""}
       </div>
       ${n.body?`<div style="font-size:10px;color:var(--hint);margin-top:3px">${escapeHtml(n.body)}</div>`:""}
+      ${typeof rejectReasonHtml === "function" ? rejectReasonHtml(n, {size:"10px"}) : ""}
       ${extraDetailsHtml}
       ${lateHtml}
       ${cancelHtml}
