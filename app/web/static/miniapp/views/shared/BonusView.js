@@ -401,10 +401,12 @@
 
   function showTeamSchemeSheet(teamId, current){
     const cur = SCHEME_LABEL[current] ? current : "none";
+    const team = typeof getLoadedTeamDashboard === "function" ? (getLoadedTeamDashboard().teams || []).find(t=>String(t.id) === String(teamId)) : null;
+    const teamName = team ? String(team.name || "").trim() : "";
     showSheet(`<div class="sheet-handle"></div><div style="padding:4px 16px 16px">
-      <div style="font-size:16px;font-weight:900;margin-bottom:10px">Бонусы команды</div>
+      <div style="font-size:16px;font-weight:900;margin-bottom:10px">Бонусы команды${teamName ? ` ${esc(teamName)}` : ""}</div>
       ${["tiger", "king", "none"].map(k=>`<button class="sbtn bonus-scheme-opt ${cur === k ? "active" : ""}" onclick="saveTeamScheme('${teamId}','${k}')">
-        <b>${SCHEME_LABEL[k]}</b><span>${k === "tiger" ? "Tiger Bonus по тигрикам и бонус за закрепы, подтверждает тимлид" : k === "king" ? "бонус за подтверждённые закрепы, подтверждает владелец" : "бонусной системы нет"}</span></button>`).join("")}
+        <b>${SCHEME_LABEL[k]}</b></button>`).join("")}
     </div>`);
   }
 
