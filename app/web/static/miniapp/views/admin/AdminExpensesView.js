@@ -380,7 +380,34 @@ function bindExpensesChartGestures(){
   scheduleExpensesChartDraw();
 }
 
+// Spec item 6: categories managed in "Управление → Категории расходов". The form shows active ones in the
+// saved order; archived ones are hidden from the form but stay on old expenses and in reports.
+let __expenseCategoriesManaged = null;
+let __expenseCategoriesLoading = null;
+function loadExpenseCategories(force=false){
+  if(!force && __expenseCategoriesManaged) return Promise.resolve(__expenseCategoriesManaged);
+  if(!force && __expenseCategoriesLoading) return __expenseCategoriesLoading;
+  if(!window.ExpenseApi || typeof ExpenseApi.categories !== "function") return Promise.resolve(null);
+  __expenseCategoriesLoading = ExpenseApi.categories()
+    .then((r)=>r.json().then((d)=>({ r, d })).catch(()=>({ r, d: {} })))
+    .then(({ r, d })=>{
+      if(r.ok && d && d.ok && Array.isArray(d.categories)) __expenseCategoriesManaged = d.categories;
+      return __expenseCategoriesManaged;
+    })
+    .catch(()=>__expenseCategoriesManaged)
+    .finally(()=>{ __expenseCategoriesLoading = null; });
+  return __expenseCategoriesLoading;
+}
+function activeExpenseCategoryNames(){
+  if(!Array.isArray(__expenseCategoriesManaged)) return null;
+  return __expenseCategoriesManaged.filter((c)=>!c.archived).map((c)=>String(c.name || "")).filter(Boolean);
+}
+window.loadExpenseCategories = loadExpenseCategories;
+window.activeExpenseCategoryNames = activeExpenseCategoryNames;
+
 function _expensesViewCategories(modelName=""){
+  const managed = activeExpenseCategoryNames();
+  if(managed && !modelName) return managed;
   const values = __expensesViewCategoriesCache.concat(__expensesViewRows)
     .filter((row)=>!modelName || row.model === modelName)
     .map((row)=>String(row.type || "").trim())
@@ -404,6 +431,9 @@ function showExpensesAddChooser(){
 }
 
 function showExpenseForm(kind){
+  if(!Array.isArray(__expenseCategoriesManaged)){
+    loadExpenseCategories().then((list)=>{ if(Array.isArray(list)) showExpenseForm(kind); });
+  }
   const isModel = kind === "model";
   const modelOptions = (MODELS || []).filter((model)=>model.active !== false).map((model)=>`<option value="${escapeHtml(model.name)}">${escapeHtml(model.name)}</option>`).join("");
   const categories = _expensesViewCategories();
@@ -435,6 +465,7 @@ async function saveExpensesViewExpense(kind){
     const payload = await response.json().catch(()=>({}));
     if(!response.ok || !payload.ok){ toast("Ошибка: " + (payload.error || "не удалось сохранить")); return; }
     EXPENSES = await fetchExpensesViewAll();
+    loadExpenseCategories(true);
     closeSheet();
     toast("Расход добавлен");
     await renderExpensesPage();
@@ -669,3 +700,159 @@ window._expensesJournalStep = _expensesJournalStep;
 window.showExpensesJournalCalendar = showExpensesJournalCalendar;
 window.toggleExpensesPieGroup = toggleExpensesPieGroup;
 window.confirmDeleteExpensesViewRow = confirmDeleteExpensesViewRow;
+
+// ---- Spec item 6: "Управление → Категории расходов" ----
+const EXPENSE_CATEGORIES_PAGE_KEY = "expense-categories";
+
+function _expenseCategoryById(id){
+  return (__expenseCategoriesManaged || []).find((c)=>String(c.id) === String(id)) || null;
+}
+
+function _renderExpenseCategoriesPage(){
+  const list = Array.isArray(__expenseCategoriesManaged) ? __expenseCategoriesManaged : null;
+  if(!list) return `<div class="journal-shell"><div class="journal-header"><div style="font-size:14px;font-weight:900">Категории расходов</div></div><div class="journal-list"><div style="font-size:12px;color:var(--hint);padding:12px 4px">Загрузка...</div></div></div>`;
+  const active = list.filter((c)=>!c.archived);
+  const archived = list.filter((c)=>c.archived);
+  const jsId = (c)=>escapeHtml(jsArg(String(c.id)));
+  const btn = (label, onclick, extra="")=>`<button type="button" onclick="${onclick}" style="background:none;border:none;color:var(--hint);font-size:15px;font-weight:800;padding:4px 6px;cursor:pointer;${extra}">${label}</button>`;
+  const activeRows = active.map((c, i)=>`<div style="display:flex;align-items:center;gap:4px;padding:8px 2px;border-bottom:1px solid var(--wa-50)">
+      <div style="display:flex;flex-direction:column;line-height:1">
+        ${btn("▴", `moveExpenseCategory(${jsId(c)},-1)`, i===0 ? "opacity:.25;pointer-events:none" : "")}
+        ${btn("▾", `moveExpenseCategory(${jsId(c)},1)`, i===active.length-1 ? "opacity:.25;pointer-events:none" : "")}
+      </div>
+      <div style="flex:1;min-width:0">
+        <div style="font-size:13px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(c.name)}</div>
+        <div style="font-size:10px;color:var(--hint)">${c.expenses_count ? `расходов: ${c.expenses_count}` : "расходов нет"}</div>
+      </div>
+      ${btn("✎", `showExpenseCategoryEditSheet(${jsId(c)})`, "color:var(--blue)")}
+    </div>`).join("");
+  const archivedRows = archived.map((c)=>`<div style="display:flex;align-items:center;gap:8px;padding:10px 2px;border-bottom:1px solid var(--wa-50)">
+      <div style="flex:1;min-width:0">
+        <div style="font-size:13px;color:var(--hint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(c.name)}</div>
+        <div style="font-size:10px;color:var(--hint)">${c.expenses_count ? `расходов: ${c.expenses_count}` : "расходов нет"}</div>
+      </div>
+      <button type="button" onclick="setExpenseCategoryArchived(${jsId(c)},false)" style="background:none;border:none;color:var(--blue);font-size:12px;font-weight:800;cursor:pointer">вернуть</button>
+    </div>`).join("");
+  return `<div class="journal-shell">
+    <div class="journal-header">
+      <div style="font-size:14px;font-weight:900;margin-bottom:4px">Категории расходов</div>
+      <div style="font-size:11px;color:var(--hint)">Порядок как в форме «Прочие расходы». Архивные скрыты из формы, но остаются в отчётах.</div>
+    </div>
+    <div class="journal-list">
+      <div class="card" style="padding:4px 12px">${activeRows || `<div style="font-size:12px;color:var(--hint);padding:12px 0">Активных категорий нет</div>`}</div>
+      ${archived.length ? `<div style="font-size:10px;font-weight:900;letter-spacing:.6px;color:var(--hint);text-transform:uppercase;margin:14px 2px 6px">Архив</div><div class="card" style="padding:4px 12px">${archivedRows}</div>` : ""}
+      <button class="sheetbtn" style="margin-top:12px" onclick="showNewExpenseCategorySheet()">＋ Новая категория</button>
+    </div>
+  </div>`;
+}
+
+function _refreshExpenseCategoriesPage(){
+  if(typeof openJournalSubpage === "function") openJournalSubpage(EXPENSE_CATEGORIES_PAGE_KEY, _renderExpenseCategoriesPage, { replace: true });
+}
+
+async function openExpenseCategoriesPage(){
+  _refreshExpenseCategoriesPage();
+  await loadExpenseCategories(true);
+  _refreshExpenseCategoriesPage();
+}
+
+async function _expenseCategoryCall(promise, okToast){
+  try{
+    const r = await promise;
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok) return { ok: false, status: r.status, data: d };
+    if(okToast) toast(okToast);
+    await loadExpenseCategories(true);
+    _refreshExpenseCategoriesPage();
+    return { ok: true, data: d };
+  }catch(_e){
+    toast("Ошибка сети");
+    return { ok: false, status: 0, data: {} };
+  }
+}
+
+async function moveExpenseCategory(id, dir){
+  const active = (__expenseCategoriesManaged || []).filter((c)=>!c.archived);
+  const i = active.findIndex((c)=>String(c.id) === String(id));
+  const j = i + Number(dir || 0);
+  if(i < 0 || j < 0 || j >= active.length) return;
+  const ids = active.map((c)=>c.id);
+  [ids[i], ids[j]] = [ids[j], ids[i]];
+  // Optimistic: reorder locally first so the list doesn't jump.
+  const byId = new Map(active.map((c)=>[String(c.id), c]));
+  __expenseCategoriesManaged = ids.map((x)=>byId.get(String(x))).concat((__expenseCategoriesManaged || []).filter((c)=>c.archived));
+  _refreshExpenseCategoriesPage();
+  const res = await _expenseCategoryCall(ExpenseApi.reorderCategories(ids));
+  if(!res.ok) toast("Порядок не сохранён");
+}
+
+function showNewExpenseCategorySheet(){
+  showSheet(`<h3>Новая категория</h3>
+    <div class="field"><label>Название</label><input id="expense-category-name" maxlength="60" placeholder="Например, Реддит" autocomplete="off"></div>
+    <button class="sheetbtn" onclick="confirmNewExpenseCategory()">Создать</button>
+    <button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
+  setTimeout(()=>document.getElementById("expense-category-name")?.focus(), 50);
+}
+
+async function confirmNewExpenseCategory(){
+  const name = (document.getElementById("expense-category-name")?.value || "").trim();
+  if(!name){ toast("Введите название"); return; }
+  const res = await _expenseCategoryCall(ExpenseApi.createCategory(name), "Категория создана");
+  if(res.ok){ closeSheet(); return; }
+  if(res.data?.error === "name_taken") toast(res.data.archived ? "Такая категория есть в архиве: верните её" : "Такая категория уже есть");
+  else toast("Не удалось создать категорию");
+}
+
+function showExpenseCategoryEditSheet(id){
+  const c = _expenseCategoryById(id);
+  if(!c) return;
+  const jsId = escapeHtml(jsArg(String(c.id)));
+  const canDelete = !c.expenses_count;
+  showSheet(`<h3>Категория</h3>
+    <div class="field"><label>Название</label><input id="expense-category-name" maxlength="60" value="${escapeHtml(c.name)}" autocomplete="off"></div>
+    <div style="font-size:11px;color:var(--hint);margin:-4px 2px 12px">${c.expenses_count ? `Новое название получат и ${c.expenses_count} старых расходов этой категории.` : "У категории нет расходов."}</div>
+    <button class="sheetbtn" onclick="confirmRenameExpenseCategory(${jsId})">Сохранить</button>
+    <button class="sheetbtn" onclick="setExpenseCategoryArchived(${jsId},true)" style="background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.3);color:var(--orange)">Убрать в архив</button>
+    ${canDelete ? `<button class="sheetbtn" onclick="deleteExpenseCategory(${jsId})" style="background:rgba(248,113,113,.1);border:1px solid rgba(248,113,113,.3);color:var(--red)">Удалить</button>` : ""}
+    <button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
+}
+
+async function confirmRenameExpenseCategory(id, merge=false){
+  const c = _expenseCategoryById(id);
+  const name = (document.getElementById("expense-category-name")?.value || "").trim() || String(window.__pendingExpenseCategoryMergeName || "");
+  if(!c || !name){ toast("Введите название"); return; }
+  if(name === c.name){ closeSheet(); return; }
+  const res = await _expenseCategoryCall(ExpenseApi.updateCategory(c.id, { name, merge: !!merge }), merge ? "Категории объединены" : "Переименовано");
+  if(res.ok){ window.__pendingExpenseCategoryMergeName = ""; closeSheet(); return; }
+  if(res.data?.error === "name_taken"){
+    window.__pendingExpenseCategoryMergeName = name;
+    const jsId = escapeHtml(jsArg(String(c.id)));
+    showSheet(`<h3>Объединить категории?</h3>
+      <div style="font-size:13px;line-height:1.5;margin-bottom:12px">Категория «${escapeHtml(name)}» уже есть. Расходы из «${escapeHtml(c.name)}» (${Number(res.data.expenses_count||0)}) перейдут в неё, а «${escapeHtml(c.name)}» исчезнет.</div>
+      <button class="sheetbtn" onclick="confirmRenameExpenseCategory(${jsId}, true)">Объединить</button>
+      <button class="sheetbtn cancel" onclick="window.__pendingExpenseCategoryMergeName='';closeSheet()">Отмена</button>`);
+    return;
+  }
+  toast("Не удалось переименовать");
+}
+
+async function setExpenseCategoryArchived(id, archived){
+  const res = await _expenseCategoryCall(ExpenseApi.updateCategory(id, { archived: !!archived }), archived ? "Убрано в архив" : "Категория возвращена");
+  if(res.ok) closeSheet();
+  else toast("Не удалось сохранить");
+}
+
+async function deleteExpenseCategory(id){
+  const res = await _expenseCategoryCall(ExpenseApi.deleteCategory(id), "Категория удалена");
+  if(res.ok){ closeSheet(); return; }
+  toast(res.data?.error === "has_expenses" ? "У категории есть расходы: уберите её в архив" : "Не удалось удалить");
+}
+
+window.openExpenseCategoriesPage = openExpenseCategoriesPage;
+window.moveExpenseCategory = moveExpenseCategory;
+window.showNewExpenseCategorySheet = showNewExpenseCategorySheet;
+window.confirmNewExpenseCategory = confirmNewExpenseCategory;
+window.showExpenseCategoryEditSheet = showExpenseCategoryEditSheet;
+window.confirmRenameExpenseCategory = confirmRenameExpenseCategory;
+window.setExpenseCategoryArchived = setExpenseCategoryArchived;
+window.deleteExpenseCategory = deleteExpenseCategory;

@@ -1039,6 +1039,35 @@ def _run_migrations_tail():
                updated_at timestamptz NOT NULL DEFAULT now()
            )"""
     )
+    # Spec item 6: expense categories managed in settings. Expenses keep their category as text
+    # (miniapp_expenses.expense_type), so old code works unchanged on this schema.
+    _try_exec(
+        """CREATE TABLE IF NOT EXISTS miniapp_expense_categories (
+               id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+               name text NOT NULL,
+               sort_order integer NOT NULL DEFAULT 0,
+               archived_at timestamptz,
+               created_by_user_id uuid REFERENCES app_users(id) ON DELETE SET NULL,
+               created_at timestamptz NOT NULL DEFAULT now(),
+               updated_at timestamptz NOT NULL DEFAULT now()
+           )"""
+    )
+    _try_exec("CREATE UNIQUE INDEX IF NOT EXISTS ux_miniapp_expense_categories_name ON miniapp_expense_categories(name)")
+    if not pg_one("SELECT 1 AS ok FROM miniapp_schema_meta WHERE key='miniapp_expense_categories_v1'"):
+        # One-time seed from the categories already used in expenses, most used first.
+        _try_exec(
+            """INSERT INTO miniapp_expense_categories (name, sort_order)
+               SELECT expense_type, (row_number() OVER (ORDER BY count(*) DESC, expense_type))::int
+               FROM miniapp_expenses
+               WHERE btrim(coalesce(expense_type, '')) <> ''
+               GROUP BY expense_type
+               ON CONFLICT (name) DO NOTHING"""
+        )
+        _exec(
+            """INSERT INTO miniapp_schema_meta(key, value)
+               VALUES ('miniapp_expense_categories_v1', '1')
+               ON CONFLICT (key) DO UPDATE SET value='1', updated_at=now()"""
+        )
     for key in [
         "income_screens_v1",
         "miniapp_alt_subtypes_20260429",

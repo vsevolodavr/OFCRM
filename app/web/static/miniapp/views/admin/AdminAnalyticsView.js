@@ -608,8 +608,7 @@ function showNewExpenseSheet(){
     <div class="field">
       <label>Тип</label>
       <select id="expense-type">
-        <option value="Реклама">Реклама</option>
-        <option value="Прочее">Прочее</option>
+        ${((typeof activeExpenseCategoryNames === "function" && activeExpenseCategoryNames()) || ["Реклама","Прочее"]).map(n=>`<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join("")}
       </select>
     </div>
     <div class="field">

@@ -1,5 +1,6 @@
 """Income/expense read-side service payloads."""
 
+import logging
 import re
 
 from app.db.date_range import inclusive_date_range_bounds
@@ -92,6 +93,12 @@ def create_expense_payload(data: dict, expense_id: str, user_id: str):
         occurred_at=occurred_at or None,
         created_by_user_id=user_id,
     )
+    # Spec item 6: a category typed in the expense form joins the managed list.
+    try:
+        from app.services.expense_category_service import ensure_category
+        ensure_category(expense_type, user_id)
+    except Exception:
+        logging.getLogger(__name__).exception("expense category upsert failed")
     return {"ok": True, "expense": row}, 200
 
 
