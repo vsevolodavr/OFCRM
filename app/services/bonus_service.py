@@ -25,7 +25,7 @@ from app.db.pg import pg_conn, pg_exec, pg_fetch, pg_one
 log = logging.getLogger(__name__)
 
 SCHEMES = ("tiger", "king", "none")
-SCHEME_LABELS = {"tiger": "Tiger", "king": "King", "none": "Без бонусов"}
+SCHEME_LABELS = {"tiger": "Тигрики + закрепы", "king": "Только закрепы", "none": "Без бонусов"}
 
 DEFAULT_RULES = {
     "tiger_levels": [[7, 20], [10, 40], [14, 70], [18, 100]],

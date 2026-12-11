@@ -1425,7 +1425,7 @@ function renderTeamDetailHeroCard(team){
   // Spec item 9: which bonus scheme the team's chatters get (Tiger / King / none).
   if(S.isAdmin && typeof showTeamSchemeSheet === "function"){
     const scheme = (S.teamBonusScheme || {})[team.id] || team.bonus_scheme || "none";
-    const label = { tiger: "🐯 Tiger", king: "👑 King", none: "Бонусы" }[scheme] || "Бонусы";
+    const label = { tiger: "Бонусы: тигрики", king: "Бонусы: закрепы", none: "Бонусы" }[scheme] || "Бонусы";
     actions.push(canEditGoal
       ? `<button type="button" class="ui-chip-btn" onclick="event.stopPropagation();showTeamSchemeSheet('${team.id}','${scheme}')">${label}</button>`
       : (scheme !== "none" ? `<span class="ui-chip-btn is-muted">${label}</span>` : ""));

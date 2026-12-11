@@ -206,7 +206,7 @@
     fan_required: "Укажите фана", fan_taken: "Этот фан уже закреплён за другим чатером", fan_already_yours: "Этот фан уже закреплён за вами",
     invalid_fan_date: "Неверная дата $80", fixation_required: "Выберите закреп", fixation_not_found: "Закреп не найден",
     fixation_wrong_status: "Закреп уже в другом статусе", shift_kpi_is_automatic: "Смены 100+ и 250+ засчитываются сами по платежам",
-    king_events_owner_only: "События King подтверждает только владелец", not_your_chatter: "Это чатер другого тимлида",
+    king_events_owner_only: "В этой команде бонусные события подтверждает только владелец", not_your_chatter: "Это чатер другого тимлида",
     comment_required: "Нужен комментарий", wrong_status: "Закреп уже в другом статусе", nothing_to_fix: "Порог смены ещё не достигнут",
     no_shift: "Смена не открыта", no_payments: "В смене нет платежей", invalid_rules: "Проверьте числа", invalid_scheme: "Неверная схема",
   };
@@ -396,7 +396,7 @@
   }
 
   // ---------------------------------------------------------------- team scheme
-  const SCHEME_LABEL = { tiger: "Tiger", king: "King", none: "Без бонусов" };
+  const SCHEME_LABEL = { tiger: "Тигрики + закрепы", king: "Только закрепы", none: "Без бонусов" };
   function teamSchemeOf(team){ const s = team && (team.bonus_scheme || (team.payload_json || {}).bonus_scheme); return SCHEME_LABEL[s] ? s : "none"; }
 
   function showTeamSchemeSheet(teamId, current){
@@ -404,7 +404,7 @@
     showSheet(`<div class="sheet-handle"></div><div style="padding:4px 16px 16px">
       <div style="font-size:16px;font-weight:900;margin-bottom:10px">Бонусы команды</div>
       ${["tiger", "king", "none"].map(k=>`<button class="sbtn bonus-scheme-opt ${cur === k ? "active" : ""}" onclick="saveTeamScheme('${teamId}','${k}')">
-        <b>${SCHEME_LABEL[k]}</b><span>${k === "tiger" ? "тигрики, Tiger Bonus и бонус за закрепы" : k === "king" ? "только бонус за закрепы" : "бонусной системы нет"}</span></button>`).join("")}
+        <b>${SCHEME_LABEL[k]}</b><span>${k === "tiger" ? "Tiger Bonus по тигрикам и бонус за закрепы, подтверждает тимлид" : k === "king" ? "бонус за подтверждённые закрепы, подтверждает владелец" : "бонусной системы нет"}</span></button>`).join("")}
     </div>`);
   }
 
