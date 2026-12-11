@@ -18,9 +18,14 @@
     if (!String(url).startsWith("/api/miniapp/")) return next;
 
     const initData = global.MiniAppTelegram ? global.MiniAppTelegram.initData() : "";
-    if (!initData) return next;
+    let opMode = "";
+    try { opMode = global.localStorage.getItem("ofbot.operatorMode") || ""; } catch (_e) {}
+    if (!initData && !opMode) return next;
 
     const headers = new Headers(next.headers || (typeof input !== "string" && input.headers) || {});
+    // Item 27: teamlead + operator mode survives a lost session cookie (Telegram Web).
+    if (opMode && !headers.has("X-MiniApp-Operator-Mode")) headers.set("X-MiniApp-Operator-Mode", opMode === "1" ? "1" : "0");
+    if (!initData) return Object.assign({}, next, { headers: headers });
     if (!headers.has("X-Telegram-Init-Data")) headers.set("X-Telegram-Init-Data", initData);
     const viewAsToken = String(global.MiniAppViewAsToken || "").trim();
     if (viewAsToken && !headers.has("X-MiniApp-View-As-Token")) {

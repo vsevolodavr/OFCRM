@@ -88,10 +88,7 @@ function renderProject(){
 
   if(managementTab==="journal" && t==="journal"){
     // Item 27: the teamlead is also an operator — same account, operator screens one tap away.
-    const leadOpBar = S.canOperatorMode ? `<div class="lead-op-bar" style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:10px">
-        <button class="addbtn" style="margin:0;background:rgba(34,197,94,.12);border-color:rgba(34,197,94,.35);color:var(--green)" onclick="switchOperatorMode(true,'income')">+ Внести доход</button>
-        <button class="addbtn" style="margin:0" onclick="switchOperatorMode(true,'profile')">Профиль оператора</button>
-      </div>` : "";
+    const leadOpBar = "";  // operator pages are in the bottom menu ("Доход", "Профиль")
     el.innerHTML=tabs+leadOpBar+`<div id="management-journal"></div>
       <button class="addbtn management-shifts-link" onclick="setManagementShifts()">Смены${shiftPendingTotal?` · ${shiftPendingTotal}`:""}</button>
       ${S.isAdmin ? `<button class="addbtn management-shifts-link" onclick="openSettingsLogPage()">Лог изменений</button>` : ""}`;

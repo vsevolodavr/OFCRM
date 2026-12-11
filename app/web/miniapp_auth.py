@@ -110,6 +110,22 @@ def apply_view_as_session(owner_tg: int, user: dict, operator: dict | None, is_a
     apply_miniapp_session(int(user.get("telegram_id") or 0), user, operator, is_admin)
 
 
+def operator_mode_requested() -> bool:
+    """Item 27: the teamlead+operator mode. The app sends it with every request (kept in localStorage),
+    because Telegram Web may drop the session cookie and the session is then rebuilt from init data."""
+    from flask import has_request_context, request
+
+    if has_request_context():
+        raw = (request.headers.get("X-MiniApp-Operator-Mode") or "").strip()
+        if raw in ("0", "1"):
+            if raw == "1":
+                session["ma_operator_mode"] = True
+            else:
+                session.pop("ma_operator_mode", None)
+            return raw == "1"
+    return bool(session.get("ma_operator_mode"))
+
+
 def clear_view_as_session_flags() -> None:
     session.pop("ma_view_as_active", None)
     session.pop("ma_view_as_owner_tg", None)
@@ -140,7 +156,7 @@ def _apply_user_access(user: dict) -> tuple[bool, dict | None, bool, str, int]:
 def _build_auth_response(user: dict, operator: dict | None, is_admin: bool, tg_id: int):
     # Item 27: teamlead + operator in one account; operator mode is a session flag (see decorators).
     can_operator_mode = bool(is_admin and operator)
-    operator_mode = bool(can_operator_mode and session.get("ma_operator_mode"))
+    operator_mode = bool(can_operator_mode and operator_mode_requested())
     if not can_operator_mode:
         session.pop("ma_operator_mode", None)
     if operator_mode:
