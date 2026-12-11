@@ -1769,7 +1769,6 @@ async function showPayrollSettingsSheet(){
   showSheet(`<h3>Настройки выплат</h3>
     <div class="field"><label>Комиссия с выплаты, %</label>
       <input id="payroll-commission-pct" inputmode="decimal" value="${String(s.commission_pct ?? 0).replace(".", ",")}" ${can ? "" : "disabled"} style="width:100%"></div>
-    <div style="font-size:11px;color:var(--hint);margin:-4px 0 10px">Считается от ЗП плюс бонусы и удерживается из выплаты. 0 — без комиссии. Уже выплаченные периоды не меняются. Отдельному сотруднику — «Без комиссии» в его выплатах.</div>
     <label class="payout-person-toggle" style="margin-bottom:6px">
       <input type="checkbox" id="payroll-split-any" ${s.split_any_team ? "checked" : ""} ${can ? "" : "disabled"}>
       <span>Разделять платёж с чатерами других команд</span>
