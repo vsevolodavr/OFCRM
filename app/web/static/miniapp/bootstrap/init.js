@@ -206,8 +206,12 @@ async function initApp(){
 
 function bootMiniapp(){
   initAuth()
-    .then((ok) => {
+    .then(async (ok) => {
       if (!ok) return null;
+      // Design sync first: if the account's design differs, the page reloads now, not after all data loaded.
+      try{
+        if(window.OfUiDesign && typeof OfUiDesign.syncAccount === "function" && await OfUiDesign.syncAccount()) return null;
+      }catch(_e){}
       return initApp().catch((e) => {
         console.error("initApp error", e);
         showAppShell();

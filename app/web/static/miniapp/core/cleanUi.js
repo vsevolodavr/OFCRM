@@ -208,16 +208,21 @@
     parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, " ");
     return p.pre + parts.join(p.sep || ".") + p.post;
   }
-  function countUp(el) {
+  // allowFromZero: only the first paint of a visit may count up from 0. Re-renders (3-4 while a screen
+  // loads) used to restart every unkeyed number from 0, so the figures kept "shaking".
+  function countUp(el, allowFromZero) {
     if (el.__cxDone) return;
     el.__cxDone = true;
     var key = el.getAttribute("data-k") || "";
     var final = el.textContent;
     var p = parseNum(final);
     if (!p) return;
+    if (!key && !allowFromZero) return;
     var from = key && money[key] != null ? money[key] : 0;
     if (key) money[key] = p.value;
     if (from === p.value) return;
+    if (key && from === 0 && money["__seen:" + key] && !allowFromZero) return;
+    if (key) money["__seen:" + key] = 1;
     var t0 = null, dur = 750;
     var inner = el.querySelector("span") || el;
     var tick = function (ts) {
@@ -247,7 +252,8 @@
       el.style.setProperty("--i", String(Math.min(i++, 9)));
       el.classList.add("cx-in");
     });
-    page.querySelectorAll(".cx-count").forEach(countUp);
+    var firstPaint = !visitQuiet && (!visitAt || now - visitAt <= 250);
+    page.querySelectorAll(".cx-count").forEach(function (el) { countUp(el, firstPaint); });
   }
   function schedule() { if (timer) return; timer = global.setTimeout(function () { timer = null; sweep(); }, 40); }
 

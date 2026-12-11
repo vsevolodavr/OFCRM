@@ -76,7 +76,8 @@
 
   function pumpBackgroundQueue() {
     while (activeBackgroundRequests < MAX_BACKGROUND_REQUESTS && backgroundQueue.length) {
-      const job = backgroundQueue.shift();
+      // Newest first: the page the user has just opened is served before the pages he tapped through.
+      const job = backgroundQueue.pop();
       activeBackgroundRequests += 1;
       Promise.resolve()
         .then(job.run)
@@ -88,13 +89,38 @@
     }
   }
 
+  // Identical GET requests that are already running share one network request (re-renders used to fire
+  // the same heavy request many times and filled the background queue, so the open page waited behind them).
+  const inflightGets = new Map();
+  function inflightKey(url, next) {
+    const method = String((next && next.method) || "GET").toUpperCase();
+    if (method !== "GET") return "";
+    const clean = String(url).replace(/([?&])_?ts=[^&]*(&|$)/, (m, a, b) => (b ? a : "")).replace(/[?&]$/, "");
+    let op = "";
+    try { op = new Headers(next.headers || {}).get("X-MiniApp-Operator-Mode") || ""; } catch (_e) {}
+    return clean + "|" + op;
+  }
+
   function request(input, init) {
-    const started = typeof performance !== "undefined" ? performance.now() : Date.now();
     const url = getUrl(input);
-    const next = Object.assign(
+    const next0 = Object.assign(
       { credentials: "same-origin", cache: "no-store" },
       withTelegramHeader(input, init || {})
     );
+    const key = typeof input === "string" && !(init && init.signal) ? inflightKey(url, next0) : "";
+    if (key && inflightGets.has(key)) return inflightGets.get(key).then((r) => r.clone());
+    const p = requestNow(input, init, next0);
+    if (key) {
+      inflightGets.set(key, p);
+      p.then(() => inflightGets.delete(key), () => inflightGets.delete(key));
+      return p.then((r) => r.clone());
+    }
+    return p;
+  }
+
+  function requestNow(input, init, next) {
+    const started = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const url = getUrl(input);
     const priority = requestPriority(next);
     const run = () => fetchWithTimeout(input, next, priority).then((response) => {
       if (global.MiniAppPerf && String(url).startsWith("/api/miniapp/")) {

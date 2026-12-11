@@ -201,10 +201,15 @@
     }).catch(function () {});
   }
 
+  // Returns a promise: true when the page is reloading for the account's design. Called right after the
+  // login, before the data is loaded, so a design change costs one reload of the login only.
+  var pulled = null;
   function pullAccount() {
+    if (pulled) return pulled;
     var a = api();
-    if (!a) return;
-    a.request(PREFS_URL, { miniappPriority: "critical" })
+    if (!a) return Promise.resolve(false);
+    var reloading = false;
+    pulled = a.request(PREFS_URL, { miniappPriority: "critical", miniappTimeoutMs: 4000 })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (d) {
         if (!d || !d.ok || d.view_as) return;
@@ -224,12 +229,15 @@
         try { guard = global.sessionStorage.getItem(KEY_SYNC_RELOAD); } catch (_e) {}
         if (designChanged && guard !== design()) {
           try { global.sessionStorage.setItem(KEY_SYNC_RELOAD, design()); } catch (_e) {}
+          reloading = true;
           global.location.reload();
           return;
         }
         apply();
       })
-      .catch(function () {});
+      .catch(function () {})
+      .then(function () { return reloading; });
+    return pulled;
   }
 
   document.addEventListener("click", function (ev) {
@@ -270,13 +278,13 @@
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", add); else add();
   }
 
-  global.OfUiDesign = { accent: accent, ink: ink, set: set, apply: apply, syncBody: syncBody, design: design, theme: theme, mountSettings: mountSettings };
+  global.OfUiDesign = { accent: accent, ink: ink, set: set, apply: apply, syncBody: syncBody, design: design, theme: theme, mountSettings: mountSettings, syncAccount: pullAccount };
 
   apply();
   loadRuntime();
   document.addEventListener("DOMContentLoaded", apply);
   global.addEventListener("load", function () {
-    global.setTimeout(pullAccount, 1200);
+    global.setTimeout(pullAccount, 1200);  // fallback; normally already done right after the login
     var tg = global.Telegram && global.Telegram.WebApp;
     if (tg && tg.onEvent) { try { tg.onEvent("themeChanged", apply); } catch (_e) {} }
     apply();

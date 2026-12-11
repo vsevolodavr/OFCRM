@@ -949,14 +949,25 @@ function closeBulkPayrollSheet(){
   }
 }
 
+// renderSalary() runs on every re-render: the heavy bulk summary is only re-fetched when it is older than
+// a minute (actions that change payouts reload it themselves).
+const BULK_PREFETCH_TTL_MS = 60000;
 async function prefetchBulkPayrollData(){
   if(!S.isAdmin) return;
+  S.__bulkPrefetchAt = S.__bulkPrefetchAt || {};
+  const fresh = (k)=>Date.now() - Number(S.__bulkPrefetchAt[k] || 0) < BULK_PREFETCH_TTL_MS;
   const kind=bulkPayrollKind();
-  try{
-    await loadBulkPayrollData(true, kind);
-  }catch(_e){}
   const other=kind==="operators"?"models":"operators";
-  loadBulkPayrollData(true, other).catch(()=>null);
+  if(!fresh(kind)){
+    S.__bulkPrefetchAt[kind] = Date.now();
+    try{
+      await loadBulkPayrollData(true, kind);
+    }catch(_e){ S.__bulkPrefetchAt[kind] = 0; }
+  }
+  if(!fresh(other)){
+    S.__bulkPrefetchAt[other] = Date.now();
+    loadBulkPayrollData(true, other).catch(()=>{ S.__bulkPrefetchAt[other] = 0; });
+  }
 }
 
 async function refreshBulkPayrollAfterChange(){

@@ -219,6 +219,15 @@
     });
   }
 
+  // Lists that every visit of a page used to reload: at most once per ttl unless forced.
+  const lastLoad = {};
+  function once(name, ttlMs, force) {
+    const now = Date.now();
+    if (!force && now - (lastLoad[name] || 0) < ttlMs) return false;
+    lastLoad[name] = now;
+    return true;
+  }
+
   async function loadRoute(route, opts) {
     const options = opts || {};
     const page = String(route || current);
@@ -258,7 +267,7 @@
     }
     if (page === "analytics") {
       jobs.push(Promise.resolve(global.loadIncomeHistoryDomain?.(!!options.force)).catch(() => null));
-      if (global.S?.isAdmin) {
+      if (global.S?.isAdmin && once("expenses", 30000, options.force)) {
         jobs.push(Promise.resolve(global.loadExpenses?.()).catch(() => null));
       }
     }
@@ -280,7 +289,7 @@
     }
     if (page === "project") {
       jobs.push(Promise.resolve(global.loadShiftsDomain?.(!!options.force)).catch(() => null));
-      lazyJobs.push(global.loadKpiGoals?.());
+      if (once("kpiGoals", 30000, options.force)) lazyJobs.push(global.loadKpiGoals?.());
     }
     if (page === "profile") {
       if (global.S?.isAdmin) {
