@@ -971,6 +971,11 @@ function showStandardOcrReview(review){
 
 function getIncomeSplitCandidates(){
   const me = String(S.operatorId || "");
+  // Spec item 11 (when the owner switched it on): anyone in the agency, grouped by team, own team first.
+  const agency = window.MiniAppStore?.getScreenVm?.("income")?.split_candidates;
+  if(!S.isAdmin && Array.isArray(agency) && agency.length){
+    return agency.filter(m => String(m.operator_id || "") !== me);
+  }
   const vmMembers = window.MiniAppStore?.getScreenVm?.("income")?.team?.members;
   if(!S.isAdmin && Array.isArray(vmMembers) && vmMembers.length){
     return vmMembers.filter(m => String(m.operator_id || "") !== me);
@@ -992,7 +997,21 @@ function toggleIncomeSplit(on){
 function showIncomeSplitPartnerSheet(){
   const rows = getIncomeSplitCandidates();
   if(!rows.length){ toast("В команде нет других операторов"); return; }
-  const list = rows.map(o=>`<button class="sheetbtn" onclick="selectIncomeSplitPartner('${String(o.operator_id).replace(/'/g,"&#39;")}','${String(o.name||o.display_name||"Оператор").replace(/'/g,"&#39;")}')">${escapeHtml(o.name||o.display_name||"Оператор")}</button>`).join("");
+  const btn = (o)=>`<button class="sheetbtn" onclick="selectIncomeSplitPartner('${String(o.operator_id).replace(/'/g,"&#39;")}','${String(o.name||o.display_name||"Оператор").replace(/'/g,"&#39;")}')">${escapeHtml(o.name||o.display_name||"Оператор")}</button>`;
+  const grouped = rows.some(o=>o.team_name !== undefined);
+  let list = "";
+  if(grouped){
+    const teams = [];
+    rows.forEach(o=>{
+      const key = String(o.team_id || "") || "-";
+      let g = teams.find(x=>x.key === key);
+      if(!g){ g = { key, name: o.team_name || "Без команды", own: !!o.own_team, rows: [] }; teams.push(g); }
+      g.rows.push(o);
+    });
+    list = teams.map(g=>`<div class="split-team-head">${escapeHtml(g.name)}${g.own ? " · моя команда" : ""}</div>${g.rows.map(btn).join("")}`).join("");
+  }else{
+    list = rows.map(btn).join("");
+  }
   showSheet(`<h3>Разделить чек с</h3><div style="display:grid;gap:8px">${list}</div><button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
 }
 function selectIncomeSplitPartner(id, name){

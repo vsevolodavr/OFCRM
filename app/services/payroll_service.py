@@ -451,6 +451,15 @@ def _decorate_payout_row(row: dict, *, for_operator: bool = False, op: dict | No
     row["revenue_amount"] = revenue
     row["bonus_amount"] = bonus
     row["total_amount"] = _money_round(base + bonus)
+    if row.get("operator_id") and not for_operator:
+        # Spec items 4 + 24: manual bonuses, commission and deductions. With commission 0% and no extras
+        # (the defaults) total_amount stays base + bonus. The operator's own view stays as before (bonuses
+        # are hidden there); the person gets the full calculation in the "Отправить расчёт" message.
+        from app.services.payout_extras_service import calc_payout
+
+        extra = calc_payout(base, bonus, payload, operator_id=str(row.get("operator_id")))
+        row.update({k: v for k, v in extra.items() if k != "salary_amount"})
+        row["total_amount"] = extra["payable_amount"]
     row["operator_visible_amount"] = base
     row["display_amount"] = base if for_operator else row["total_amount"]
     row["has_bonus"] = bonus > 0
@@ -460,7 +469,9 @@ def _decorate_payout_row(row: dict, *, for_operator: bool = False, op: dict | No
         payload = _payload_dict(row.get("payload_json"))
         if isinstance(payload, dict):
             slim = dict(payload)
-            for key in ("bonus_mode", "bonus_value", "bonus_assigned_at", "bonus_assigned_by"):
+            for key in ("bonus_mode", "bonus_value", "bonus_assigned_at", "bonus_assigned_by",
+                        "extras", "commission_pct", "no_commission", "commission_amount", "deductions_amount",
+                        "manual_bonus_amount", "accrued_amount", "payable_amount"):
                 slim.pop(key, None)
             row["payload_json"] = slim
     return row
@@ -954,8 +965,10 @@ def assign_operator_payout_bonus_payload(
             bonus_amount = _money_round(revenue_amount * bonus_value)
         else:
             bonus_amount = _money_round(bonus_value)
-        total_amount = _money_round(base_amount + bonus_amount)
         payload = _merge_income_snapshot(payload, calc)
+        from app.services.payout_extras_service import calc_payout
+
+        total_amount = calc_payout(base_amount, bonus_amount, payload, operator_id=str(operator_id))["payable_amount"]
         payload["bonus_mode"] = mode
         payload["bonus_value"] = bonus_value
         payload["bonus_assigned_at"] = datetime.now(timezone.utc).isoformat()
@@ -997,6 +1010,7 @@ def create_operator_payout_payload(
         status = payload.get("status") or ("paid" if row.get("created_by_user_id") else "pending")
         if status == "paid":
             return {"ok": False, "error": "already_paid"}, 409
+        payload = _freeze_operator_payout(row, _payload_dict(payload), conn)
         payload["status"] = "paid"
         payload["paid_at"] = datetime.now(timezone.utc).isoformat()
         payload["paid_by_user_id"] = to_str_fn(user_id)
@@ -1271,7 +1285,28 @@ def _group_bulk_payouts(items: list[dict]) -> list[dict]:
 
 
 def _payout_row_amount(row: dict) -> float:
-    return _money_round(float(row.get("total_amount") or 0))
+    """Amount of a payout row for the period reconciliation (salary vs. what was paid).
+
+    Operator payouts: before commission, deductions and manual bonuses (spec items 4/24), so those never
+    look like a missing part of the salary. With commission 0% and no extras this is total_amount, as before."""
+    total = _money_round(float(row.get("total_amount") or 0))
+    if not row.get("operator_id"):
+        return total
+    payload = _payload_dict(row.get("payload_json"))
+    if _payout_row_status(row) == "paid":
+        if "commission_pct" not in payload:
+            return total
+        adj = float(payload.get("commission_amount") or 0) + float(payload.get("deductions_amount") or 0) \
+            - float(payload.get("manual_bonus_amount") or 0)
+        return _money_round(total + adj)
+    from app.services.payout_extras_service import calc_payout
+
+    c = calc_payout(float(row.get("base_amount") or 0), float(row.get("bonus_amount") or 0), payload,
+                    operator_id=str(row.get("operator_id")))
+    if not c["extras"] and c["commission_amount"] <= 0:
+        return total  # nothing of items 4/24 on this row: exactly as before
+    # Every writer of a pending operator row stores base + bonus as the gross amount.
+    return _money_round(float(row.get("base_amount") or 0) + float(row.get("bonus_amount") or 0))
 
 
 def _partition_period_payout_rows(rows: list[dict]) -> dict:
@@ -1469,6 +1504,32 @@ def _reconcile_period_adjustment_rows(
     apply_adjustment(primary, desired_adj)
 
 
+def _flag_cache(op: dict | None, row: dict) -> dict:
+    from app.services.payout_extras_service import operator_flag
+
+    return operator_flag(str(row.get("operator_id") or (op or {}).get("id") or ""))
+
+
+def _freeze_operator_payout(row: dict, payload: dict, conn) -> dict:
+    """Spec item 4: the commission % (and amounts) are stored with the payout when it is paid."""
+    from app.services.payout_extras_service import calc_payout, freeze_on_pay
+
+    decorated = _decorate_payout_row(dict(row, payload_json=payload))
+    calc = calc_payout(
+        float(decorated.get("base_amount") or 0),
+        float(decorated.get("bonus_amount") or 0),
+        payload,
+        operator_id=str(row.get("operator_id") or ""),
+    )
+    payload = freeze_on_pay(payload, calc)
+    pg_exec(
+        "UPDATE miniapp_operator_payouts SET total_amount=%s WHERE id=%s",
+        (calc["payable_amount"], str(row["id"])),
+        conn=conn,
+    )
+    return payload
+
+
 def _refresh_pending_operator_payout_row(row: dict, op: dict) -> None:
     payload = _payload_dict(row.get("payload_json"))
     if _payout_row_status(row) != "pending":
@@ -1486,9 +1547,12 @@ def _refresh_pending_operator_payout_row(row: dict, op: dict) -> None:
         return
     bonus = _operator_payout_bonus_amount(new_revenue, row, payload)
     total = _money_round(new_base + bonus)
-    if total <= 0:
+    from app.services.payout_extras_service import calc_payout, extras_of
+
+    if total <= 0 and not extras_of(payload):
         _delete_pending_payout_row("miniapp_operator_payouts", str(row["id"]))
         return
+    total = calc_payout(new_base, bonus, payload, operator_id=str(row["operator_id"]), flag=_flag_cache(op, row))["payable_amount"]
     payload = _merge_income_snapshot(payload, calc)
     pg_exec(
         """UPDATE miniapp_operator_payouts
@@ -1835,6 +1899,7 @@ def bulk_pay_payouts_payload(
                     if _payout_row_status(row) == "paid":
                         errors.append({"payout_id": payout_id, "error": "already_paid"})
                         continue
+                    payload = _freeze_operator_payout(row, payload, conn)
                     payload["status"] = "paid"
                     payload["paid_at"] = datetime.now(timezone.utc).isoformat()
                     payload["paid_by_user_id"] = to_str_fn(user_id)

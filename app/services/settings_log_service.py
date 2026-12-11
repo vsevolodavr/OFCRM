@@ -14,6 +14,8 @@ SETTING_GROUPS = {
     "page": "Модели и страницы",
     "expense_category": "Категории расходов",
     "role": "Роли",
+    "payout": "Бонусы и вычеты",
+    "split": "Разделение платежа",
 }
 
 _CATEGORY_ACTIONS = {"create", "rename", "merge", "archive", "unarchive", "delete"}

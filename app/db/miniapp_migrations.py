@@ -1235,6 +1235,24 @@ def _run_migrations_tail():
                updated_at timestamptz NOT NULL DEFAULT now()
            )"""
     )
+    # Spec items 4, 11, 24: agency payroll settings (commission %, split across teams) and per-operator
+    # payroll flags ("Без комиссии", payout requisites for "Отправить расчёт"). Defaults change nothing.
+    _try_exec(
+        """CREATE TABLE IF NOT EXISTS miniapp_payroll_settings (
+               key text PRIMARY KEY,
+               value text NOT NULL DEFAULT '',
+               updated_at timestamptz NOT NULL DEFAULT now(),
+               updated_by_user_id uuid REFERENCES app_users(id) ON DELETE SET NULL
+           )"""
+    )
+    _try_exec(
+        """CREATE TABLE IF NOT EXISTS miniapp_operator_payroll_settings (
+               operator_id uuid PRIMARY KEY REFERENCES operators(id) ON DELETE CASCADE,
+               no_commission boolean NOT NULL DEFAULT false,
+               payout_requisites text NOT NULL DEFAULT '',
+               updated_at timestamptz NOT NULL DEFAULT now()
+           )"""
+    )
     for key in [
         "income_screens_v1",
         "miniapp_alt_subtypes_20260429",

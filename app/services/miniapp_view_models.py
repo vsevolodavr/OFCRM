@@ -300,11 +300,27 @@ def _analytics_finance_totals(scope, date_from: str, date_to: str, *, operator_p
     ) or {}
     expense_total = float(expense_row.get("total_amount") or 0)
     ad_expense = float(expense_row.get("ad_amount") or 0)
-    return {
+    out = {
         "payroll_total": payroll_total,
         "expense_total": expense_total,
         "ad_expense_total": ad_expense,
     }
+    if bool(getattr(scope, "is_admin", False)):
+        # Spec item 4: commission kept from payouts paid in the period (frozen in each payout).
+        try:
+            row = pg_one(
+                """SELECT COALESCE(SUM((payload_json->>'commission_amount')::numeric), 0) AS total
+                   FROM miniapp_operator_payouts
+                   WHERE payload_json->>'status' = 'paid'
+                     AND COALESCE(payload_json->>'commission_amount', '') <> ''
+                     AND (payload_json->>'paid_at')::timestamptz >= %s
+                     AND (payload_json->>'paid_at')::timestamptz < %s""",
+                (start_ts, end_ts),
+            ) or {}
+            out["commission_total"] = float(row.get("total") or 0)
+        except Exception:
+            out["commission_total"] = 0.0
+    return out
 
 
 def _analytics_period_payload(scope, period: str, *, operator_payload=None, model_payload=None,
@@ -481,6 +497,7 @@ def salary_screen_payload(scope, *, operator_payload=None, model_payload=None, u
                 "monthly_income": float((month_payload.get("totals") or {}).get("approved_amount") or 0),
                 "payroll_total": float(month_finance.get("payroll_total") or 0),
                 "expense_total": float(month_finance.get("expense_total") or 0),
+                "commission_total": float(month_finance.get("commission_total") or 0),
                 "period": month_payload.get("period") or {},
             }
         meta = dict(payload.get("meta") or {})
@@ -599,6 +616,16 @@ def income_screen_payload(scope, *, use_cache: bool = True):
         )
         payload["operator"] = _operator_card_payload(operator_id)
         payload["team"] = _operator_income_team_context(scope, operator_id)
+        try:
+            from app.services.payout_extras_service import split_any_team_enabled
+
+            if split_any_team_enabled():
+                # Spec item 11: split a payment with anyone in the agency (grouped by team, own team first).
+                from app.services.income_split_service import list_agency_split_candidates
+
+                payload["split_candidates"] = list_agency_split_candidates(operator_id)
+        except Exception:
+            pass
         payload["shift"] = {
             "session": (shift_payload or {}).get("session") if shift_status == 200 else None,
             "pending_close": (shift_payload or {}).get("pending_close") if shift_status == 200 else None,

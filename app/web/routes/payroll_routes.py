@@ -378,6 +378,71 @@ def register_payroll_routes(bp):
             _clear_payroll_cache()
         return jsonify_safe(payload, status)
 
+    # Spec items 4, 11, 24: commission setting, "Без комиссии"/requisites per operator,
+    # manual bonuses and deductions of a pending payout.
+    @bp.route("/payroll/settings", methods=["GET"])
+    @require_admin_permission("can_manage_payroll")
+    def payroll_settings_route():
+        from app.services.payout_extras_service import settings_payload
+
+        payload, status = settings_payload()
+        payload["can_edit"] = bool(getattr(getattr(g, "scope", None), "is_owner", False))
+        return jsonify_safe(payload, status)
+
+    @bp.route("/payroll/settings", methods=["POST"])
+    @require_admin_permission("can_manage_payroll")
+    def payroll_settings_update_route():
+        from app.services.payout_extras_service import update_settings_payload
+
+        if not bool(getattr(getattr(g, "scope", None), "is_owner", False)):
+            return jsonify_safe({"ok": False, "error": "owner_only"}, 403)
+        payload, status = update_settings_payload(request.get_json(silent=True) or {}, g.user_id)
+        if status == 200:
+            _clear_payroll_cache()
+        return jsonify_safe(payload, status)
+
+    @bp.route("/payroll/operators/<operator_id>/flags", methods=["GET", "POST"])
+    @require_admin_permission("can_manage_payroll")
+    def operator_payroll_flags_route(operator_id):
+        from app.services.payout_extras_service import operator_flag, update_operator_flags_payload
+
+        if request.method == "GET":
+            flag = operator_flag(operator_id)
+            return jsonify_safe({"ok": True, "no_commission": bool(flag.get("no_commission")),
+                                 "payout_requisites": flag.get("payout_requisites") or ""}, 200)
+        payload, status = update_operator_flags_payload(operator_id, request.get_json(silent=True) or {}, g.user_id)
+        if status == 200:
+            _clear_payroll_cache()
+        return jsonify_safe(payload, status)
+
+    @bp.route("/payroll/operators/<operator_id>/payouts/<payout_id>/message", methods=["GET"])
+    @require_admin_permission("can_manage_payroll")
+    def operator_payout_message_route(operator_id, payout_id):
+        from app.services.payout_extras_service import payout_message_payload
+
+        payload, status = payout_message_payload(operator_id, payout_id)
+        return jsonify_safe(payload, status)
+
+    @bp.route("/payroll/operators/<operator_id>/payouts/<payout_id>/extras", methods=["POST"])
+    @require_admin_permission("can_manage_payroll")
+    def add_operator_payout_extra_route(operator_id, payout_id):
+        from app.services.payout_extras_service import add_extra_payload
+
+        payload, status = add_extra_payload(operator_id, payout_id, request.get_json(silent=True) or {}, g.user_id)
+        if status == 200:
+            _clear_payroll_cache()
+        return jsonify_safe(payload, status)
+
+    @bp.route("/payroll/operators/<operator_id>/payouts/<payout_id>/extras/<extra_id>", methods=["DELETE"])
+    @require_admin_permission("can_manage_payroll")
+    def remove_operator_payout_extra_route(operator_id, payout_id, extra_id):
+        from app.services.payout_extras_service import remove_extra_payload
+
+        payload, status = remove_extra_payload(operator_id, payout_id, extra_id, g.user_id)
+        if status == 200:
+            _clear_payroll_cache()
+        return jsonify_safe(payload, status)
+
     @bp.route("/payroll/operators/<operator_id>/pay", methods=["POST"])
     @require_admin_permission("can_manage_payroll")
     def create_operator_payout_route(operator_id):

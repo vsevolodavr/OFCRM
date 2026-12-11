@@ -1541,3 +1541,25 @@ input.amount-expr-invalid,input.amount-expr-invalid:focus{border-color:var(--red
 .role-pay-amount.paid{color:var(--green)}
 .role-pay-status{font-size:11px;font-weight:700;color:var(--green);margin-top:6px}
 .role-pay-btn{background:rgba(34,197,94,.12);border-color:rgba(34,197,94,.35);color:var(--green)}
+/* Spec item 11: split partner list grouped by team. */
+.split-team-head{font-size:10px;font-weight:900;letter-spacing:.5px;text-transform:uppercase;color:var(--hint);margin:6px 2px -2px}
+/* Spec items 4 + 24: payout calculation, bonuses/deductions, settings. */
+.payout-calc{margin-top:8px;border-top:1px dashed var(--wa-80);padding-top:6px}
+.payout-calc-row{display:flex;justify-content:space-between;gap:8px;font-size:11px;padding:2px 0;color:var(--text)}
+.payout-calc-row span{min-width:0;color:var(--hint)}
+.payout-calc-row b{white-space:nowrap;font-weight:800}
+.payout-calc-row.is-sum span,.payout-calc-row.is-total span{color:var(--text);font-weight:800}
+.payout-calc-row.is-minus b{color:var(--red)}
+.payout-calc-row.is-total{border-top:1px solid var(--wa-80);margin-top:3px;padding-top:5px;font-size:12px}
+.payout-calc-row.is-total b{color:var(--green);font-weight:900}
+.payout-calc-del{background:none;border:none;color:var(--hint);font-size:11px;padding:0 4px;cursor:pointer}
+.payout-mini-btn{background:var(--wa-50);border:1px solid var(--wa-80);color:var(--text);font-size:11px;font-weight:800;padding:7px 9px;border-radius:10px;cursor:pointer;white-space:nowrap}
+.payout-person-settings{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.payout-person-toggle{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;cursor:pointer}
+.payout-person-toggle input{width:17px;height:17px;accent-color:var(--green);flex:0 0 auto}
+.payout-person-toggle em{font-style:normal;color:var(--hint);font-weight:600}
+.payout-person-req{background:var(--wa-40);border:1px solid var(--wa-80);color:var(--text);font-size:12px;font-weight:700;padding:8px 10px;border-radius:10px;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.payout-msg-preview{white-space:pre-wrap;font-family:inherit;font-size:12px;line-height:1.45;background:var(--wa-40);border-radius:12px;padding:10px 12px;margin:0 0 10px;max-height:50vh;overflow:auto}
+.salary-header-extra{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;font-size:11px;color:var(--hint)}
+.salary-header-extra b{color:var(--text)}
+.salary-settings-btn{background:var(--wa-50);border:1px solid var(--wa-80);color:var(--text);font-size:11px;font-weight:800;padding:6px 10px;border-radius:10px;cursor:pointer;white-space:nowrap}

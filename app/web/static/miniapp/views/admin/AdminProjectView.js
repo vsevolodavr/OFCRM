@@ -1464,6 +1464,12 @@ function _settingsLogText(e){
     case "role_assign": return e.after_value ? `${s}: роль ${q(e.after_value)}${e.before_value ? ` (была ${q(e.before_value)})` : ""}` : `${s}: роль ${q(e.before_value)} снята`;
     case "role_payroll": return `ЗП по ролям: ${b} → ${a}`;
     case "role_person": return e.after_value ? `Добавлен ${s} (${a})` : `Убран ${s}`;
+    case "commission_pct": return `Комиссия с выплаты: ${b} → ${a}`;
+    case "commission_operator": return e.after_value === "да" ? `${s}: без комиссии` : `${s}: с комиссией`;
+    case "split_any_team": return `Разделение платежа с другими командами: ${b} → ${a}`;
+    case "payout_bonus": return e.after_value ? `${s}: бонус ${a}` : `${s}: бонус убран (${b})`;
+    case "payout_deduction": return e.after_value ? `${s}: вычет ${a}` : `${s}: вычет убран (${b})`;
+    case "payout_requisites": return `${s}: реквизиты для выплаты изменены`;
     case "platform_create": return `Новая площадка ${q(e.after_value)}`;
     case "platform_rename": return `Площадка ${q(e.before_value)} → ${q(e.after_value)}`;
     case "platform_delete": return `Площадка ${q(e.subject)} удалена`;

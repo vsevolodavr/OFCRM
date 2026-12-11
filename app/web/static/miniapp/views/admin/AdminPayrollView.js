@@ -97,6 +97,7 @@ function renderSalary(){
       <div class="salary-header-metric-pill finance-summary-total"><span>Общая сумма расходов и выплат</span><b>${fmtA(monthlyOutflow)}</b></div>
       <div class="salary-header-metric-pill finance-summary-payroll"><span>Зарплаты</span><b>${fmtA(monthlyPayroll)}</b></div>
     </div>
+    ${t!=="expenses" ? `<div class="salary-header-extra">${Number(financeSummary.commission_total||0) > 0 ? `<span>Комиссия с выплат за месяц: <b>${fmtPay(Number(financeSummary.commission_total||0))}</b></span>` : "<span></span>"}<button class="salary-settings-btn" onclick="showPayrollSettingsSheet()">⚙️ Настройки выплат</button></div>` : ""}
   </div>`;
 
   if(typeof ensureRolesPayrollLoaded === "function") ensureRolesPayrollLoaded();
@@ -1233,11 +1234,15 @@ async function showPayHistory(tg){
   const op=OPS.find(o=>o.tg===tg);
   if(!op?._uuid) return;
   let payouts=[];
-  try{
-    const r=await PayrollApi.operatorHistory(op._uuid);
-    const d=await r.json().catch(()=>({}));
-    if(r.ok && d.ok) payouts=d.payouts||[];
-  }catch(e){}
+  const [_hist, _flags, _settings] = await Promise.all([
+    PayrollApi.operatorHistory(op._uuid).then(r=>r.json().then(d=>({ok:r.ok, d})).catch(()=>({ok:false,d:{}}))).catch(()=>({ok:false,d:{}})),
+    PayrollApi.operatorFlags ? PayrollApi.operatorFlags(op._uuid).then(r=>r.json()).catch(()=>({})) : Promise.resolve({}),
+    PayrollApi.settings ? PayrollApi.settings().then(r=>r.json()).catch(()=>({})) : Promise.resolve({}),
+  ]);
+  if(_hist.ok && _hist.d && _hist.d.ok) payouts=_hist.d.payouts||[];
+  S.payoutFlags = S.payoutFlags || {};
+  S.payoutFlags[op._uuid] = { no_commission: !!_flags.no_commission, payout_requisites: _flags.payout_requisites || "" };
+  if(_settings && _settings.ok) S.payrollSettings = _settings;
   const filter=S.payoutFilter||"pending";
   const visible=payouts.filter(p=>filter==="all" || (p.status||"pending")===filter);
   const rows = payouts.length
@@ -1257,12 +1262,13 @@ async function showPayHistory(tg){
             <div style="color:var(--hint);font-size:10px;margin-top:3px">Внесено ${fmtA(p.revenue_amount||0)} · база ${fmtA(baseAmt)}${bonusHint}</div>
             ${typeLines}
           </div>
-          <div style="font-weight:900;color:${paid?"var(--green)":"var(--red)"}">${fmtA(totalAmt)}</div>
+          <div style="font-weight:900;color:${paid?"var(--green)":"var(--red)"}">${fmtPay(totalAmt)}</div>
         </div>
+        ${_payoutCalcBlockHtml(p, tg, paid)}
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap">
           <span style="font-size:10px;font-weight:800;color:${paid?"var(--green)":"var(--orange)"};background:${paid?"rgba(74,222,128,.12)":"rgba(245,158,11,.12)"};border:1px solid ${paid?"rgba(74,222,128,.24)":"rgba(245,158,11,.24)"};padding:4px 8px;border-radius:999px">${paid?"Выплачено":"Ожидает"}${p.is_early?" · Досрочно":""}</span>
           <div style="display:flex;gap:6px;margin-left:auto">
-            ${paid?"":`<button onclick="showAssignBonusSheet(${tg},'${String(p.id||"").replace(/'/g,"\\'")}',${baseAmt},${bonusAmt},${Number(p.revenue_amount||0)})" style="background:rgba(37,99,235,.16);border:1px solid rgba(37,99,235,.3);color:var(--blue);font-size:11px;font-weight:900;padding:7px 10px;border-radius:10px;cursor:pointer">Назначить бонус</button>`}
+            ${paid?"":`<button class="payout-mini-btn" onclick="showPayoutExtraSheet(${tg},'${String(p.id||"").replace(/'/g,"\\'")}','bonus')">+ Бонус</button><button class="payout-mini-btn" onclick="showPayoutExtraSheet(${tg},'${String(p.id||"").replace(/'/g,"\\'")}','deduction')">− Вычет</button>`}<button class="payout-mini-btn" onclick="sendPayoutMessage(${tg},'${String(p.id||"").replace(/'/g,"\\'")}')">✉️ Расчёт</button>
             <button onclick="markPaid(${tg},'${String(p.id||"").replace(/'/g,"\\'")}',${totalAmt})" ${paid?"disabled":""} style="background:${paid?"rgba(74,222,128,.14)":"rgba(245,158,11,.18)"};border:1px solid ${paid?"rgba(74,222,128,.26)":"rgba(245,158,11,.34)"};color:${paid?"var(--green)":"var(--orange)"};font-size:11px;font-weight:900;padding:7px 10px;border-radius:10px;cursor:${paid?"default":"pointer"}">${paid?"Выплачено":"Выплатить"}</button>
           </div>
         </div>
@@ -1281,6 +1287,7 @@ async function showPayHistory(tg){
         <span style="color:var(--hint);font-size:13px">Ожидает:</span>
         <span style="font-weight:700;color:var(--red)">${fmtA(pendingTotal)}</span>
       </div>
+      ${_payoutPersonSettingsHtml(op)}
     </div>
     <div class="journal-list">${visible.length?rows:`<div class="empty"><div class="empty-icon">📭</div><div>По фильтру записей нет</div></div>`}</div>
   </div>`);
@@ -1594,3 +1601,195 @@ async function saveModelPct(modelId, pct){
 
 // ═══════════════════════════════════════════════════════════════
 
+
+// ---------------------------------------------------------------------------------------------
+// Spec items 4 + 24: commission, manual bonuses/deductions and "Отправить расчёт" on the operator
+// payouts page. Order: salary + bonuses = accrued; − commission %; − deductions = to pay.
+function _payoutCalcBlockHtml(p, tg, paid){
+  const extras = Array.isArray(p.extras) ? p.extras : [];
+  const commission = Number(p.commission_amount || 0);
+  const bonusOld = Number(p.bonus_amount || 0);
+  if(!extras.length && commission <= 0 && bonusOld <= 0) return "";
+  const pid = String(p.id || "").replace(/'/g, "\\'");
+  const row = (label, value, cls="", del="")=>`<div class="payout-calc-row ${cls}"><span>${label}${del}</span><b>${value}</b></div>`;
+  const delBtn = (e)=>paid ? "" : ` <button class="payout-calc-del" onclick="removePayoutExtra(${tg},'${pid}','${String(e.id).replace(/'/g,"\\'")}')" title="Убрать">✕</button>`;
+  const lines = [row("ЗП", fmtPay(Number(p.base_amount || 0)))];
+  if(bonusOld > 0) lines.push(row("Бонус", "+" + fmtPay(bonusOld)));
+  extras.filter(e=>e.kind === "bonus").forEach(e=>lines.push(row(`Бонус (${escapeHtml(e.note)})`, "+" + fmtPay(e.amount), "", delBtn(e))));
+  lines.push(row("Итого начислено", fmtPay(Number(p.accrued_amount || 0)), "is-sum"));
+  if(commission > 0) lines.push(row(`Комиссия ${String(p.commission_pct).replace(".", ",")}%`, "−" + fmtPay(commission), "is-minus"));
+  extras.filter(e=>e.kind === "deduction").forEach(e=>lines.push(row(`Вычет (${escapeHtml(e.note)})`, "−" + fmtPay(e.amount), "is-minus", delBtn(e))));
+  lines.push(row("К выплате", fmtPay(Number(p.payable_amount ?? p.total_amount ?? 0)), "is-total"));
+  return `<div class="payout-calc">${lines.join("")}</div>`;
+}
+
+function _payoutPersonSettingsHtml(op){
+  const f = (S.payoutFlags || {})[op._uuid] || {};
+  const pct = Number((S.payrollSettings || {}).commission_pct || 0);
+  const req = String(f.payout_requisites || "").trim();
+  const pctTxt = pct > 0 ? `${String(pct).replace(".", ",")}%` : "0%";
+  return `<div class="payout-person-settings">
+    <label class="payout-person-toggle">
+      <input type="checkbox" ${f.no_commission ? "checked" : ""} onchange="savePayoutPersonFlag(${op.tg}, {no_commission: this.checked})">
+      <span>Без комиссии <em>(комиссия агентства ${pctTxt})</em></span>
+    </label>
+    <button class="payout-person-req" onclick="showPayoutRequisitesSheet(${op.tg})">💳 ${req ? escapeHtml(req.split("\n")[0].slice(0, 40)) : "Реквизиты для выплаты"}</button>
+  </div>`;
+}
+
+async function savePayoutPersonFlag(tg, data){
+  const op = OPS.find(o=>o.tg===tg);
+  if(!op?._uuid) return;
+  try{
+    const r = await PayrollApi.saveOperatorFlags(op._uuid, data);
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok){ toast("Не удалось сохранить"); }
+  }catch(_e){ toast("Не удалось сохранить"); }
+  await showPayHistory(tg);
+}
+
+function showPayoutRequisitesSheet(tg){
+  const op = OPS.find(o=>o.tg===tg);
+  if(!op?._uuid) return;
+  const f = (S.payoutFlags || {})[op._uuid] || {};
+  showSheet(`<h3>Реквизиты для выплаты — ${escapeHtml(operatorNameOnly(op))}</h3>
+    <div style="font-size:12px;color:var(--hint);margin-bottom:8px">Попадут в конец сообщения «Отправить расчёт». Например: USDT TRC20: TAcd…</div>
+    <textarea id="payout-req-input" rows="3" style="width:100%;box-sizing:border-box;border-radius:10px;padding:10px;background:var(--wa-40);color:var(--text);border:1px solid var(--wa-80);font-size:13px">${escapeHtml(f.payout_requisites || "")}</textarea>
+    <button class="okbtn" style="margin-top:10px" onclick="savePayoutRequisites(${tg})">Сохранить</button>
+    <button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
+}
+
+async function savePayoutRequisites(tg){
+  const val = document.getElementById("payout-req-input")?.value || "";
+  closeSheet();
+  await savePayoutPersonFlag(tg, { payout_requisites: val });
+}
+
+function showPayoutExtraSheet(tg, payoutId, kind){
+  const op = OPS.find(o=>o.tg===tg);
+  if(!op?._uuid) return;
+  const isBonus = kind === "bonus";
+  showSheet(`<h3>${isBonus ? "Добавить бонус" : "Добавить вычет"} — ${escapeHtml(operatorNameOnly(op))}</h3>
+    <div style="font-size:12px;color:var(--hint);margin-bottom:8px">${isBonus ? "Бонус входит в сумму, с которой считается комиссия." : "Вычет списывается после комиссии и на неё не влияет."}</div>
+    <div class="field"><label>Сумма, $</label><input id="payout-extra-amount" data-amount-expr inputmode="decimal" placeholder="50" style="width:100%"></div>
+    <div class="field"><label>За что</label><input id="payout-extra-note" maxlength="120" placeholder="${isBonus ? "например, лучший день" : "например, долг Артуру"}" style="width:100%"></div>
+    <button class="okbtn" onclick="savePayoutExtra(${tg},'${String(payoutId).replace(/'/g,"\\'")}','${kind}')">${isBonus ? "Добавить бонус" : "Добавить вычет"}</button>
+    <button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
+  setTimeout(()=>document.getElementById("payout-extra-amount")?.focus(), 50);
+}
+
+async function savePayoutExtra(tg, payoutId, kind){
+  const op = OPS.find(o=>o.tg===tg);
+  if(!op?._uuid) return;
+  const el = document.getElementById("payout-extra-amount");
+  const amount = window.OfAmountExpr ? OfAmountExpr.read(el) : parseFloat(String(el?.value || "").replace(",", "."));
+  const note = String(document.getElementById("payout-extra-note")?.value || "").trim();
+  if(!(Number(amount) > 0)){ toast("Введите сумму"); return; }
+  if(!note){ toast("Напишите, за что"); return; }
+  try{
+    const r = await PayrollApi.addPayoutExtra(op._uuid, payoutId, { kind, amount: Number(amount), note });
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok){ toast(d.error === "already_paid" ? "Уже выплачено" : "Не удалось сохранить"); return; }
+  }catch(_e){ toast("Не удалось сохранить"); return; }
+  closeSheet();
+  toast(kind === "bonus" ? "Бонус добавлен" : "Вычет добавлен");
+  if(typeof loadScreenData === "function") loadScreenData("salary", { force: true, keepStale: true }).catch(()=>{});
+  await showPayHistory(tg);
+}
+
+async function removePayoutExtra(tg, payoutId, extraId){
+  const op = OPS.find(o=>o.tg===tg);
+  if(!op?._uuid) return;
+  try{
+    const r = await PayrollApi.removePayoutExtra(op._uuid, payoutId, extraId);
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok){ toast("Не удалось убрать"); return; }
+  }catch(_e){ toast("Не удалось убрать"); return; }
+  if(typeof loadScreenData === "function") loadScreenData("salary", { force: true, keepStale: true }).catch(()=>{});
+  await showPayHistory(tg);
+}
+
+// "Отправить расчёт": opens the private chat with the text already in the input field (t.me/<username>?text=),
+// the text is also copied to the clipboard (for people without a username).
+async function sendPayoutMessage(tg, payoutId){
+  const op = OPS.find(o=>o.tg===tg);
+  if(!op?._uuid) return;
+  let d = {};
+  try{
+    const r = await PayrollApi.payoutMessage(op._uuid, payoutId);
+    d = await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok){ toast("Не удалось собрать расчёт"); return; }
+  }catch(_e){ toast("Не удалось собрать расчёт"); return; }
+  S.payoutMessage = d;
+  const user = String(d.username || "").replace(/^@/, "");
+  showSheet(`<h3>Расчёт — ${escapeHtml(operatorNameOnly(op))}</h3>
+    <pre class="payout-msg-preview">${escapeHtml(d.text || "")}</pre>
+    ${user ? `<button class="okbtn" onclick="openPayoutMessageChat()">Открыть чат @${escapeHtml(user)}</button>` : `<div style="font-size:12px;color:var(--hint);margin:6px 0">У сотрудника нет username в Telegram: скопируйте и отправьте вручную.</div>`}
+    <button class="sheetbtn" onclick="copyPayoutMessage()">Скопировать</button>
+    <button class="sheetbtn cancel" onclick="closeSheet()">Закрыть</button>`);
+}
+
+function _copyText(text){
+  try{
+    if(navigator.clipboard && navigator.clipboard.writeText){ navigator.clipboard.writeText(text); return true; }
+  }catch(_e){}
+  try{
+    const ta = document.createElement("textarea");
+    ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select(); document.execCommand("copy"); ta.remove();
+    return true;
+  }catch(_e){ return false; }
+}
+
+function copyPayoutMessage(){
+  const text = (S.payoutMessage || {}).text || "";
+  toast(_copyText(text) ? "Скопировано" : "Не удалось скопировать");
+}
+
+function openPayoutMessageChat(){
+  const d = S.payoutMessage || {};
+  const user = String(d.username || "").replace(/^@/, "");
+  if(!user) return copyPayoutMessage();
+  _copyText(d.text || "");
+  const url = `https://t.me/${encodeURIComponent(user)}?text=${encodeURIComponent(d.text || "")}`;
+  const tgApp = window.Telegram && window.Telegram.WebApp;
+  if(tgApp && typeof tgApp.openTelegramLink === "function" && tgApp.initData) tgApp.openTelegramLink(url);
+  else window.open(url, "_blank");
+}
+
+// Owner: agency payroll settings (commission %, split a payment with other teams).
+async function showPayrollSettingsSheet(){
+  let s = S.payrollSettings || {};
+  try{
+    const r = await PayrollApi.settings();
+    const d = await r.json().catch(()=>({}));
+    if(r.ok && d.ok){ s = d; S.payrollSettings = d; }
+  }catch(_e){}
+  const can = !!s.can_edit;
+  showSheet(`<h3>Настройки выплат</h3>
+    <div class="field"><label>Комиссия с выплаты, %</label>
+      <input id="payroll-commission-pct" inputmode="decimal" value="${String(s.commission_pct ?? 0).replace(".", ",")}" ${can ? "" : "disabled"} style="width:100%"></div>
+    <div style="font-size:11px;color:var(--hint);margin:-4px 0 10px">Считается от ЗП плюс бонусы и удерживается из выплаты. 0 — без комиссии. Уже выплаченные периоды не меняются. Отдельному сотруднику — «Без комиссии» в его выплатах.</div>
+    <label class="payout-person-toggle" style="margin-bottom:6px">
+      <input type="checkbox" id="payroll-split-any" ${s.split_any_team ? "checked" : ""} ${can ? "" : "disabled"}>
+      <span>Разделять платёж с чатерами других команд</span>
+    </label>
+    <div style="font-size:11px;color:var(--hint);margin-bottom:10px">Каждая команда получает свою половину: в доход, в ЗП и в цель. Подтверждает админ.</div>
+    ${can ? `<button class="okbtn" onclick="savePayrollSettings()">Сохранить</button>` : `<div style="font-size:12px;color:var(--hint)">Менять может только владелец.</div>`}
+    <button class="sheetbtn cancel" onclick="closeSheet()">Закрыть</button>`);
+}
+
+async function savePayrollSettings(){
+  const pct = parseFloat(String(document.getElementById("payroll-commission-pct")?.value || "0").replace(",", "."));
+  if(!(pct >= 0 && pct <= 50)){ toast("Комиссия от 0 до 50%"); return; }
+  const split = !!document.getElementById("payroll-split-any")?.checked;
+  try{
+    const r = await PayrollApi.saveSettings({ commission_pct: pct, split_any_team: split });
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok){ toast("Не удалось сохранить"); return; }
+    S.payrollSettings = Object.assign({}, S.payrollSettings || {}, d);
+  }catch(_e){ toast("Не удалось сохранить"); return; }
+  closeSheet();
+  toast("Сохранено");
+  if(typeof loadScreenData === "function") loadScreenData("salary", { force: true, keepStale: true }).then(()=>renderSalary()).catch(()=>{});
+}

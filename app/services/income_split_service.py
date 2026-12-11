@@ -31,6 +31,42 @@ def _same_primary_team(operator_id: str, partner_id: str) -> bool:
     return bool(team_a and team_b and str(team_a) == str(team_b))
 
 
+def list_agency_split_candidates(operator_id: str) -> list[dict]:
+    """Spec item 11: every active operator of the agency, grouped by team, own team first."""
+    from app.db.pg import pg_fetch
+
+    own_team = str(primary_team_id(operator_id) or "")
+    rows = pg_fetch(
+        """SELECT o.id::text AS operator_id,
+                  COALESCE(o.display_name, u.display_name, o.telegram_username, 'Оператор') AS name,
+                  u.telegram_id,
+                  t.id::text AS team_id, COALESCE(t.name, '') AS team_name
+           FROM operators o
+           LEFT JOIN app_users u ON u.id = o.user_id
+           LEFT JOIN LATERAL (
+               SELECT tm.team_id FROM miniapp_team_members tm
+               WHERE tm.operator_id = o.id AND tm.is_active AND tm.left_at IS NULL
+               ORDER BY tm.is_primary DESC, tm.created_at LIMIT 1
+           ) m ON true
+           LEFT JOIN miniapp_teams t ON t.id = m.team_id
+           WHERE o.is_active = true AND o.id::text <> %s""",
+        (str(operator_id),),
+    ) or []
+    out = []
+    for r in rows:
+        team_id = r.get("team_id") or ""
+        out.append({
+            "operator_id": r["operator_id"],
+            "name": r.get("name") or "Оператор",
+            "telegram_id": r.get("telegram_id"),
+            "team_id": team_id,
+            "team_name": r.get("team_name") or "Без команды",
+            "own_team": bool(own_team and team_id == own_team),
+        })
+    out.sort(key=lambda x: (not x["own_team"], not x["team_id"], x["team_name"].lower(), x["name"].lower()))
+    return out
+
+
 def list_split_candidates(operator_id: str) -> list[dict]:
     team_id = primary_team_id(operator_id)
     if not team_id:
@@ -74,7 +110,13 @@ def create_split_income_entries(
         return {"ok": False, "error": "amount_must_be_positive"}, 400
     if str(primary_operator_id) == str(partner_operator_id):
         return {"ok": False, "error": "split_same_operator"}, 400
-    if not _same_primary_team(primary_operator_id, partner_operator_id):
+    from app.services.payout_extras_service import split_any_team_enabled
+
+    if split_any_team_enabled():
+        # Spec item 11: any operator of the agency; each one's half counts for their own team.
+        if not any(c["operator_id"] == str(partner_operator_id) for c in list_agency_split_candidates(primary_operator_id)):
+            return {"ok": False, "error": "split_partner_not_found"}, 404
+    elif not _same_primary_team(primary_operator_id, partner_operator_id):
         return {"ok": False, "error": "split_partner_not_in_team"}, 403
 
     half = round(float(total_amount) / 2.0, 2)
