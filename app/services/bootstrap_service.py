@@ -48,6 +48,8 @@ def bootstrap_payload(scope, *, include_notifications: bool = True):
     people = {
         "operators": operators_payload.get("operators", []) if operators_status == 200 else [],
         "models": models_payload.get("models", []) if models_status == 200 else [],
+        "platforms": models_payload.get("platforms", []) if models_status == 200 else [],
+        "model_groups": models_payload.get("model_groups", []) if models_status == 200 else [],
     }
 
     notifications = _notification_counters(scope, is_admin) if include_notifications else {

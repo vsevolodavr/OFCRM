@@ -1546,11 +1546,76 @@ function renderAnalyticsOperatorsDetail(){
     `;
 }
 
+// Spec item 17: pages grouped under their model (person). A group row = sum of its pages and opens into
+// the pages; each page shows its platform, OnlyFans/Crypto and Crypto by requisite. Pages without a model are
+// listed on their own as before. Sum of a model = sum of its pages.
+function buildAnalyticsModelUnits(entries, totalRev){
+  const pages = buildModelBreakdown(entries, totalRev);
+  const pageInfo = (p)=>(typeof findModelRef === "function" ? findModelRef(p.modelId || p.name) : null);
+  const groups = new Map();
+  const units = [];
+  pages.forEach((p)=>{
+    const ref = pageInfo(p);
+    const page = { ...p, platform: (ref && ref.platformName) || "OnlyFans" };
+    if(ref && ref.groupId){
+      if(!groups.has(ref.groupId)){
+        const g = { type: "group", id: ref.groupId, name: ref.groupName || "Модель", color: modelColorByName(ref.groupName || ""), amount: 0, pages: [] };
+        groups.set(ref.groupId, g);
+        units.push(g);
+      }
+      const g = groups.get(ref.groupId);
+      g.pages.push(page);
+      g.amount += Number(p.amount || 0);
+    } else {
+      units.push({ type: "page", id: p.modelId || p.name, name: p.name, color: p.color, amount: Number(p.amount || 0), pages: [page], deleted: p.deleted });
+    }
+  });
+  // Pages of a model without income in the period are listed with $0 (they are still that model's pages).
+  (MODELS || []).forEach((m)=>{
+    if(!m.groupId || !m.active) return;
+    let g = groups.get(m.groupId);
+    if(!g){
+      g = { type: "group", id: m.groupId, name: m.groupName || "Модель", color: modelColorByName(m.groupName || ""), amount: 0, pages: [] };
+      groups.set(m.groupId, g);
+      units.push(g);
+    }
+    if(!g.pages.some(p=>String(p.modelId) === String(m._uuid) || p.name === m.name)){
+      g.pages.push({ name: m.name, modelId: m._uuid, amount: 0, kinds: [], platform: m.platformName || "OnlyFans", color: modelColorByName(m.name) });
+    }
+  });
+  const total = units.reduce((s,u)=>s + u.amount, 0) || Number(totalRev || 0);
+  units.forEach((u)=>{
+    u.pct = total > 0 ? u.amount / total : 0;
+    u.pages.sort((a,b)=>Number(b.amount||0) - Number(a.amount||0) || String(a.name).localeCompare(String(b.name), "ru"));
+  });
+  units.sort((a,b)=>b.amount - a.amount);
+  return units;
+}
+
+function _analyticsPageMoneyLines(kinds){
+  const list = (kinds || []).filter(k=>Number(k.amount||0) > 0);
+  const platformParts = list.filter(k=>k.base === "standard").map(k=>`${escapeHtml(k.label)} ${fmtA(Math.round(k.amount))}`);
+  const alt = list.filter(k=>k.base === "alt");
+  const altTotal = alt.reduce((s,k)=>s + Number(k.amount||0), 0);
+  const top = platformParts.concat(altTotal > 0 ? [`<span style="color:var(--gold)">Crypto ${fmtA(Math.round(altTotal))}</span>`] : []).join(" · ");
+  const altLine = alt.map(k=>`${escapeHtml(String(k.label).replace(/^Crypto · /, ""))} ${fmtA(Math.round(k.amount))}`).join(" · ");
+  return `${top ? `<div style="font-size:10px;color:var(--hint);margin-top:2px">${top}</div>` : ""}${altLine ? `<div style="font-size:10px;color:var(--hint);margin-top:1px">↳ ${altLine}</div>` : ""}`;
+}
+
+function toggleAnalyticsModelGroup(id){
+  if(!(S.analyticsOpenModelGroups instanceof Set)) S.analyticsOpenModelGroups = new Set();
+  const key = String(id);
+  if(S.analyticsOpenModelGroups.has(key)) S.analyticsOpenModelGroups.delete(key);
+  else S.analyticsOpenModelGroups.add(key);
+  renderAnalytics();
+}
+window.toggleAnalyticsModelGroup = toggleAnalyticsModelGroup;
+
 function renderAnalyticsModels(){
   if(analyticsOperatorsModelsDataPending()) return renderAnalyticsTabLoadingCard();
   const approvedEntries=getAnalyticsApprovedEntries();
   const totalRev=sumEntriesAmount(approvedEntries);
-  const modelStats=buildModelBreakdown(approvedEntries, totalRev);
+  const units=buildAnalyticsModelUnits(approvedEntries, totalRev);
   const kpiByModel=new Map();
   approvedEntries.filter(e=>(e.typeId||"")==="kpi").forEach(e=>{
     const model=e.model||"—";
@@ -1559,12 +1624,77 @@ function renderAnalyticsModels(){
     const m=kpiByModel.get(model);
     m.set(subtype,(m.get(subtype)||0)+1);
   });
+  if(!(S.analyticsOpenModelGroups instanceof Set)) S.analyticsOpenModelGroups = new Set();
+  const personCount = units.length ? new Set(units.map(u=>u.type+":"+u.id)).size : 0;
+  const groupedPages = (MODELS || []).filter(m=>m.groupId).length;
+
+  const kpiChips = (pages)=>{
+    const merged = new Map();
+    pages.forEach(p=>(kpiByModel.get(p.name)||new Map()).forEach((c,n)=>merged.set(n,(merged.get(n)||0)+c)));
+    const kpis = Array.from(merged.entries()).sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0]));
+    return `<div style="margin-top:9px;padding-top:8px;border-top:1px solid var(--wa-60)">
+          <div style="font-size:10px;color:var(--hint);font-weight:800;text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px">KPI по модели</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            ${kpis.length?kpis.map(([name,count])=>`<span style="font-size:10px;background:rgba(139,92,246,.12);color:var(--c-c4b5fd,#c4b5fd);border:1px solid rgba(139,92,246,.28);padding:4px 8px;border-radius:8px;font-weight:800">${escapeHtml(name)}: ${count}</span>`).join(""):`<span style="font-size:11px;color:var(--hint)">Нет KPI за период</span>`}
+          </div>
+        </div>`;
+  };
+
+  const pageCard = (u)=>{
+    const m = u.pages[0];
+    const amt=Math.round(m.amount||0);
+    const pct=Math.round((u.pct||0)*100);
+    return `<div class="card" style="margin-bottom:10px">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
+          <div style="width:12px;height:12px;border-radius:50%;background:${m.color};flex-shrink:0"></div>
+          <div style="flex:1">
+            <div style="font-size:15px;font-weight:700">${escapeHtml(m.name)}${m.deleted ? " (удалена)" : ""} <span style="font-size:11px;color:var(--blue);font-weight:700">· ${escapeHtml(m.platform)}</span></div>
+            <div style="font-size:11px;color:var(--hint)">${pct}% выручки агентства</div>
+          </div>
+          <div style="font-size:17px;font-weight:800;color:var(--green)">${fmtA(amt)}</div>
+        </div>
+        <div style="height:4px;background:var(--wa-70);border-radius:2px;overflow:hidden;margin-bottom:10px">
+          <div style="height:100%;width:${Math.max(4,pct)}%;background:${m.color};border-radius:2px"></div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          ${(m.kinds||[]).map(k=>`<span style="font-size:10px;background:${m.color}14;color:${m.color};border:1px solid ${m.color}33;padding:4px 9px;border-radius:8px;font-weight:600">${escapeHtml(k.label)} · ${fmtA(Math.round(k.amount))} · ${k.pct}%</span>`).join("")}
+        </div>
+        ${incomeKindRowsHtml(m.kinds)}
+        ${kpiChips(u.pages)}
+      </div>`;
+  };
+
+  const groupCard = (u)=>{
+    const open = S.analyticsOpenModelGroups.has(String(u.id));
+    const pct = Math.round((u.pct||0)*100);
+    const allKinds = new Map();
+    u.pages.forEach(p=>(p.kinds||[]).forEach(k=>{ const x = allKinds.get(k.key) || { ...k, amount: 0 }; x.amount += Number(k.amount||0); allKinds.set(k.key, x); }));
+    const pagesHtml = u.pages.map(p=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--wa-50)">
+        <div style="min-width:0">
+          <div style="font-size:12px;font-weight:800">${escapeHtml(p.name)} <span style="color:var(--blue)">· ${escapeHtml(p.platform)}</span></div>
+          ${_analyticsPageMoneyLines(p.kinds)}
+        </div>
+        <div style="font-size:13px;font-weight:800;white-space:nowrap">${fmtA(Math.round(p.amount||0))}</div>
+      </div>`).join("");
+    return `<div class="card" style="margin-bottom:10px;${open ? "border-color:var(--blue)" : ""}">
+        <div onclick="toggleAnalyticsModelGroup('${String(u.id).replace(/'/g,"&#39;")}')" style="display:flex;align-items:center;gap:10px;cursor:pointer">
+          <div style="font-size:12px;color:var(--hint);width:10px">${open ? "▾" : "▸"}</div>
+          <div style="flex:1;min-width:0">
+            <div style="font-size:15px;font-weight:800">${escapeHtml(u.name)} <span style="font-size:11px;color:var(--hint);font-weight:600">· ${u.pages.length} стр.</span></div>
+            <div style="font-size:11px;color:var(--hint)">${pct}% выручки агентства</div>
+          </div>
+          <div style="font-size:19px;font-weight:900;color:var(--green)">${fmtA(Math.round(u.amount))}</div>
+        </div>
+        ${open ? `<div style="margin-top:8px">${pagesHtml}</div>${kpiChips(u.pages)}` : _analyticsPageMoneyLines([...allKinds.values()])}
+      </div>`;
+  };
 
   return `
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
       <div class="card" style="margin-bottom:0">
         <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px">📋 МОДЕЛЕЙ</div>
-        <div style="font-size:22px;font-weight:700;color:var(--num-neutral)">${MODELS.length}</div>
+        <div style="font-size:22px;font-weight:700;color:var(--num-neutral)">${groupedPages ? personCount : MODELS.length}</div>
+        ${groupedPages ? `<div style="font-size:10px;color:var(--hint)">страниц: ${MODELS.length}</div>` : ""}
       </div>
       <div class="card" style="margin-bottom:0">
         <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.3px;margin-bottom:4px">💰 ВЫРУЧКА</div>
@@ -1574,33 +1704,7 @@ function renderAnalyticsModels(){
 
     <div class="card"><div class="ct">Доли моделей</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:center"><div style="position:relative;height:150px;width:100%;overflow:hidden"><canvas id="a-mod-chart"></canvas></div><div id="a-mod-legend" style="max-height:150px;overflow:auto;padding-right:4px"></div></div></div>
 
-    ${modelStats.map(m=>{
-      const amt=Math.round(m.amount||0);
-      const pct=Math.round((m.pct||0)*100);
-      const kpis=Array.from((kpiByModel.get(m.name)||new Map()).entries()).sort((a,b)=>b[1]-a[1] || a[0].localeCompare(b[0]));
-      return `<div class="card" style="margin-bottom:10px">
-        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
-          <div style="width:12px;height:12px;border-radius:50%;background:${m.color};flex-shrink:0"></div>
-          <div style="flex:1">
-            <div style="font-size:15px;font-weight:700">${escapeHtml(m.name)}${m.deleted ? " (удалена)" : ""}</div>
-            <div style="font-size:11px;color:var(--hint)">${pct}% выручки агентства</div>
-          </div>
-          <div style="font-size:17px;font-weight:800;color:var(--green)">${fmtA(amt)}</div>
-        </div>
-        <div style="height:4px;background:var(--wa-70);border-radius:2px;overflow:hidden;margin-bottom:10px">
-          <div style="height:100%;width:${Math.max(4,pct)}%;background:${m.color};border-radius:2px"></div>
-        </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap">
-          ${(m.kinds||[]).map(k=>`<span style="font-size:10px;background:${m.color}14;color:${m.color};border:1px solid ${m.color}33;padding:4px 9px;border-radius:8px;font-weight:600">${escapeHtml(k.label)} · ${fmtA(Math.round(k.amount))} · ${k.pct}%</span>`).join("") || `<span style="font-size:10px;color:var(--hint)">Нет детализации по типам</span>`}
-        </div>
-        <div style="margin-top:9px;padding-top:8px;border-top:1px solid var(--wa-60)">
-          <div style="font-size:10px;color:var(--hint);font-weight:800;text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px">KPI по модели</div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap">
-            ${kpis.length?kpis.map(([name,count])=>`<span style="font-size:10px;background:rgba(139,92,246,.12);color:var(--c-c4b5fd,#c4b5fd);border:1px solid rgba(139,92,246,.28);padding:4px 8px;border-radius:8px;font-weight:800">${name}: ${count}</span>`).join(""):`<span style="font-size:10px;color:var(--hint)">KPI нет</span>`}
-          </div>
-        </div>
-      </div>`;
-    }).join("")}
+    ${units.map(u=>u.type === "group" ? groupCard(u) : pageCard(u)).join("")}
     `;
 }
 
@@ -1681,7 +1785,9 @@ function drawAnalyticsModelsChart(){
   if(_aModChartInst){ _aModChartInst.destroy(); _aModChartInst=null; }
   const approvedEntries=getAnalyticsApprovedEntries();
   const totalRev=sumEntriesAmount(approvedEntries);
-  const mData=buildModelBreakdown(approvedEntries, totalRev);
+  // Spec item 17: shares by model (person); pages without a model count on their own.
+  const mData=buildAnalyticsModelUnits(approvedEntries, totalRev).filter(u=>u.amount>0)
+    .map(u=>({ name: u.name, amount: u.amount, color: u.color, deleted: !!u.deleted }));
   const ctx=document.getElementById("a-mod-chart"); if(!ctx) return;
   if(!mData.length) return;
   const labels=mData.map(m=>`${m.name}${m.deleted ? " (удалена)" : ""}`);

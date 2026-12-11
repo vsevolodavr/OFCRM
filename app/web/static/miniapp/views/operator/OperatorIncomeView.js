@@ -187,7 +187,7 @@ function _repaintIncomeScreenAttachButton(){
   const host = document.getElementById("income-screen-btn-wrap");
   if(!host) return false;
   let opts = { pickLabel: "Прикрепить скрин" };
-  if(S.incType?.id === "standard") opts = { required: true, pickLabel: "Прикрепить скрин OF" };
+  if(S.incType?.id === "standard") opts = { required: true, pickLabel: `Прикрепить скрин ${_incomePlatformLabel() === "OnlyFans" ? "OF" : _incomePlatformLabel()}` };
   else if(S.incType?.id === "alt") opts = { wrapStyle: "padding:10px 14px 0" };
   const next = document.createElement("div");
   next.innerHTML = renderIncomeScreenAttachButton(opts).trim();
@@ -198,10 +198,30 @@ function _repaintIncomeScreenAttachButton(){
   return true;
 }
 
+// Spec item 2: platform buttons (OnlyFans, Fansly, ...) above the page list; a platform shows only its pages.
+function _incomePlatformChipsHtml(allModels){
+  const names = [...new Set((allModels || []).map(m=>m.platformName || "OnlyFans"))];
+  if(names.length < 2) return "";
+  const order = (typeof platformsList === "function" ? platformsList().map(p=>p.name) : []);
+  names.sort((a,b)=>{ const ia=order.indexOf(a), ib=order.indexOf(b); return (ia<0?99:ia)-(ib<0?99:ib) || a.localeCompare(b); });
+  const cur = S.incPlatformFilter || "";
+  const chip = (value, label)=>`<button type="button" class="sbtn${cur===value?" active":""}" style="min-height:0;padding:8px 6px;font-size:12px" onclick="setIncomePlatformFilter('${String(value).replace(/'/g,"\\'")}')">${escapeHtml(label)}</button>`;
+  return `<div style="display:grid;grid-template-columns:repeat(${Math.min(4, names.length+1)},1fr);gap:6px;padding:0 14px 10px">${chip("", "Все")}${names.map(n=>chip(n, n)).join("")}</div>`;
+}
+function setIncomePlatformFilter(name){
+  S.incPlatformFilter = String(name || "");
+  renderIncome();
+}
+window.setIncomePlatformFilter = setIncomePlatformFilter;
+
 function renderIncomeStepBody(){
-  const incomeModels = getIncomeModelsForSelect();
+  const allIncomeModels = getIncomeModelsForSelect();
+  const platformFilter = S.incPlatformFilter || "";
+  const incomeModels = platformFilter
+    ? allIncomeModels.filter(m=>(m.platformName || "OnlyFans") === platformFilter)
+    : allIncomeModels;
   if(!S.incMod){
-    return `<div class="scard"><div class="shead">Модель</div>${
+    return `<div class="scard"><div class="shead">${platformFilter ? `Страница · ${escapeHtml(platformFilter)}` : "Модель"}</div>${_incomePlatformChipsHtml(allIncomeModels)}${
       incomeModels.length
         ? `<div class="mgrid">${incomeModels.map(m=>{
             const selectable = !!m.active || !!S.isAdmin;
@@ -212,7 +232,7 @@ function renderIncomeStepBody(){
   }
   if(!S.incType){
     return `<div class="scard"><div class="shead">Тип дохода</div><div class="tgrid">
-      <button class="sbtn" onclick="iSetType('standard','OnlyFans')">💵<br>OnlyFans</button>
+      <button class="sbtn" onclick="iSetType('standard',${escapeHtml(JSON.stringify(_incomePlatformLabel()))})">💵<br>${escapeHtml(_incomePlatformLabel())}</button>
       <button class="sbtn" onclick="iSetType('kpi','KPI')">🎯<br>KPI</button>
       <button class="sbtn" onclick="iSetType('alt','Crypto')">💵<br>Crypto</button>
     </div></div>`;
@@ -226,7 +246,7 @@ function renderIncomeStepBody(){
         Разделить чек с коллегой из команды
       </label>
       ${S.incSplit?`<div style="padding:0 14px 10px"><button class="sbtn" style="width:100%" onclick="showIncomeSplitPartnerSheet()">${S.incSplitWithName?`Партнёр: ${S.incSplitWithName}`:"Выбрать оператора"}</button></div>`:""}
-      ${renderIncomeScreenAttachButton({ required: true, pickLabel: "Прикрепить скрин OF" })}
+      ${renderIncomeScreenAttachButton({ required: true, pickLabel: `Прикрепить скрин ${_incomePlatformLabel() === "OnlyFans" ? "OF" : _incomePlatformLabel()}` })}
       <button class="okbtn" onclick="iSave()" ${S.incSaving || S.incScreenUploading?"disabled":""}>${S.incSaving?"Сверяю OCR...":(S.incSplit?"Отправить разделённый чек":"Сверить и сохранить")}</button></div>`;
   }
   if(!S.incSub){
@@ -1029,6 +1049,10 @@ function renderIncomeEntryToggle(){
     <span class="income-entry-toggle-chevron">${open?"▴":"▾"}</span>
   </button>`;
 }
+function _incomePlatformLabel(){
+  const ref = S.incMod?._uuid || S.incMod?.name || "";
+  return (ref && typeof platformNameForModel === "function") ? platformNameForModel(ref) : "OnlyFans";
+}
 function iSetMod(id,name,uuid){
   const model = (getIncomeModelsForSelect() || []).find(m=>m.id===id || String(m._uuid)===String(uuid) || m.name===name)
     || MODELS.find(m=>m.id===id || String(m._uuid)===String(uuid) || m.name===name);
@@ -1174,7 +1198,7 @@ async function iSave(submitForReview=false){
     lateIncomeOccurredAt = lateValidation.lateIncomeOccurredAt;
   }
   if(S.incType.id==="standard" && amt<=0){ toast("Введите сумму"); return; }
-  if(S.incType.id==="standard" && (!S.incScreenAttached || !S.incScreenToken)){ toast("Для стандартной оплаты нужно прикрепить скрин OF"); return; }
+  if(S.incType.id==="standard" && (!S.incScreenAttached || !S.incScreenToken)){ toast(`Нужно прикрепить скрин ${_incomePlatformLabel()}`); return; }
   if(S.incType.id==="kpi"){
     if(!S.incSub){ toast("Выберите подтип KPI"); return; }
     const link=document.getElementById("link-input")?.value?.trim()||"";

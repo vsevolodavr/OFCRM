@@ -1224,6 +1224,7 @@ function showModelProfileSheet(modelUuid){
       <div>
         <div style="font-size:20px;font-weight:800">${m.name}</div>
         <div style="font-size:12px;margin-top:3px;color:${m.active?"var(--green)":"var(--hint)"}">● ${m.active?"Активна":"Неактивна"}</div>
+        <div style="font-size:12px;margin-top:3px;color:var(--hint)">${escapeHtml(m.platformName||"OnlyFans")}${m.groupName?` · модель <b style="color:var(--text)">${escapeHtml(m.groupName)}</b>`:""}</div>
       </div>
     </div>
 
@@ -1271,6 +1272,51 @@ function showModelProfileSheet(modelUuid){
     <button class="sheetbtn cancel" onclick="closeSheet()">Закрыть</button>`);
 }
 
+// Spec items 2 + 17: page settings — platform (OnlyFans, Fansly, new) and the model (person) it belongs to.
+function pageSettingsFieldsHtml(m){
+  const platforms = typeof platformsList === "function" ? platformsList() : [{ name: "OnlyFans" }];
+  const curPlatform = (m && m.platformName) || (platforms[0] || {}).name || "OnlyFans";
+  const groups = typeof modelGroupsList === "function" ? modelGroupsList() : [];
+  const curGroup = (m && m.groupId) || "";
+  const radio = (name)=>`<label style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-bottom:1px solid var(--wa-50);cursor:pointer">
+      <span style="font-size:13px;font-weight:700">${escapeHtml(name)}</span>
+      <input type="radio" name="page-platform" value="${escapeHtml(name)}" ${name===curPlatform?"checked":""} style="width:18px;height:18px;accent-color:var(--blue)">
+    </label>`;
+  return `<div class="field"><label>Площадка</label>
+      <div style="background:var(--wa-40);border:1px solid var(--wa-80);border-radius:12px;overflow:hidden">
+        ${platforms.map(p=>radio(p.name)).join("")}
+        <div id="page-new-platform-wrap" style="padding:8px 12px">
+          <button type="button" onclick="document.getElementById('page-new-platform-wrap').innerHTML='<input id=&quot;page-new-platform&quot; maxlength=&quot;60&quot; placeholder=&quot;Название площадки&quot; autocomplete=&quot;off&quot;>';document.getElementById('page-new-platform').focus()" style="background:none;border:none;color:var(--blue);font-size:12px;font-weight:800;cursor:pointer;padding:2px 0">＋ Создать площадку</button>
+        </div>
+      </div>
+    </div>
+    <div class="field"><label>Модель (человек)</label>
+      <select id="page-group" onchange="document.getElementById('page-new-group-wrap').style.display=this.value==='__new__'?'block':'none'">
+        <option value="" ${curGroup?"":"selected"}>— без модели —</option>
+        ${groups.map(g=>`<option value="${escapeHtml(g.id)}" ${g.id===curGroup?"selected":""}>${escapeHtml(g.name)}</option>`).join("")}
+        <option value="__new__">＋ Новая модель…</option>
+      </select>
+      <div id="page-new-group-wrap" style="display:none;margin-top:8px"><input id="page-new-group" maxlength="60" placeholder="Имя модели, например Саша" autocomplete="off"></div>
+      <div style="font-size:10px;color:var(--hint);margin-top:4px">Страницы одной модели суммируются в аналитике. Старые записи остаются на странице.</div>
+    </div>`;
+}
+function collectPageSettings(){
+  const out = {};
+  const newPlatform = (document.getElementById("page-new-platform")?.value || "").trim();
+  const picked = document.querySelector('input[name="page-platform"]:checked')?.value || "";
+  if(newPlatform) out.platform_name = newPlatform;
+  else if(picked) out.platform_name = picked;
+  const g = document.getElementById("page-group")?.value ?? null;
+  if(g === "__new__"){
+    const name = (document.getElementById("page-new-group")?.value || "").trim();
+    if(!name) return { error: "Введите имя новой модели" };
+    out.group_name = name;
+  } else if(g !== null){
+    out.group_id = g;
+  }
+  return out;
+}
+
 function showEditModelSheet(modelUuid){
   const m=MODELS.find(x=>String(x._uuid)===String(modelUuid));
   if(!m) return;
@@ -1283,6 +1329,7 @@ function showEditModelSheet(modelUuid){
       <input type="text" id="edit-mod-contact" value="${(m.contact_other||"").replace(/"/g,"&quot;")}"></div>
     <div class="field"><label>Комментарий</label>
       <input type="text" id="edit-mod-note" value="${(m.profile_note||"").replace(/"/g,"&quot;")}"></div>
+    ${pageSettingsFieldsHtml(m)}
     <div class="field"><label>Статус</label>
       <select id="edit-mod-active">
         <option value="1" ${m.active?"selected":""}>Активна</option>
@@ -1300,6 +1347,8 @@ async function confirmEditModel(modelUuid){
   const note = document.getElementById("edit-mod-note")?.value?.trim() || "";
   const active = (document.getElementById("edit-mod-active")?.value || "1") === "1";
   if(!name){ toast("Введите имя модели"); return; }
+  const pageSettings = collectPageSettings();
+  if(pageSettings.error){ toast(pageSettings.error); return; }
   try{
     const r = await TeamApi.updateModel(modelUuid, {
       name,
@@ -1307,10 +1356,12 @@ async function confirmEditModel(modelUuid){
       other_contact: contact,
       note,
       is_active: active,
+      ...pageSettings,
     });
     const d = await r.json();
     if(!r.ok || !d.ok){ toast("Ошибка: "+humanizeApiError(d.error, d.message)); return; }
     upsertModelFromApi(d.model);
+    if(typeof loadModelsOnly === "function") await loadModelsOnly();
     toast("Модель обновлена ✓");
     showModelProfileSheet(modelUuid);
     renderProject();
@@ -1330,6 +1381,7 @@ function showAddModelSheet(){
       <input type="text" id="new-mod-contact" placeholder="Телефон или другое" style="width:100%;background:var(--wa-70);border:1px solid var(--wa-100);color:#fff;border-radius:10px;padding:11px 12px;font-size:14px;outline:none"></div>
     <div class="field"><label>Заметка</label>
       <input type="text" id="new-mod-note" placeholder="Описание, специализация..." style="width:100%;background:var(--wa-70);border:1px solid var(--wa-100);color:#fff;border-radius:10px;padding:11px 12px;font-size:14px;outline:none"></div>
+    ${pageSettingsFieldsHtml(null)}
     <button class="sheetbtn" onclick="confirmAddModel()">Добавить модель</button>
     <button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
 }
@@ -1340,11 +1392,14 @@ async function confirmAddModel(){
   const tg      = document.getElementById("new-mod-tg")?.value?.trim()||"";
   const contact = document.getElementById("new-mod-contact")?.value?.trim()||"";
   const note    = document.getElementById("new-mod-note")?.value?.trim()||"";
+  const pageSettings = collectPageSettings();
+  if(pageSettings.error){ toast(pageSettings.error); return; }
   try{
-    const r = await TeamApi.createModel({name,telegram_contact:tg,other_contact:contact,note});
+    const r = await TeamApi.createModel({name,telegram_contact:tg,other_contact:contact,note,...pageSettings});
     const d = await r.json();
     if(!r.ok || !d.ok){ toast("Ошибка: "+humanizeApiError(d.error, d.message)); return; }
     upsertModelFromApi(d.model);
+    if(typeof loadModelsOnly === "function") await loadModelsOnly();
     toast(`${name} добавлена ✓`);
     closeSheet();
     renderProject();

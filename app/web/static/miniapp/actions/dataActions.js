@@ -1356,6 +1356,7 @@ function applyScreenPayload(route, payload){
   if(page === "income"){
     if(payload.people && Array.isArray(payload.people.models)){
       replaceModelsFromApi(payload.people.models);
+      if(typeof applyPlatformsFromApi === "function"){ applyPlatformsFromApi(payload.people.platforms); applyModelGroupsFromApi(payload.people.model_groups); }
       const currentPeople = window.MiniAppStore?.getState?.()?.domains?.people || {};
       const nextPeople = { ...currentPeople, ...payload.people };
       window.MiniAppStore?.bindDomains?.({ people: nextPeople });
@@ -2004,6 +2005,7 @@ function _applyPeoplePayload(people){
   if(Array.isArray(people.models)){
     replaceModelsFromApi(people.models);
   }
+  if(typeof applyPlatformsFromApi === "function"){ applyPlatformsFromApi(people.platforms); applyModelGroupsFromApi(people.model_groups); }
   const nextPeople = {
     operators: DB_OPS.slice(),
     models: MODELS.slice(),
@@ -2200,8 +2202,10 @@ async function loadStateFromBackend(){
   hydrateNonCriticalDomains();
 }
 
-function toIncomeTypeLabel(t){
+function toIncomeTypeLabel(t, modelRef){
   if(t==="split") return "Разделение";
+  // Spec item 2: platform income is labelled by the page's platform (OnlyFans, Fansly, ...).
+  if(t==="standard" && modelRef != null && modelRef !== "" && typeof platformNameForModel === "function") return platformNameForModel(modelRef);
   if(typeof incomeEntryTypeLabel === "function" && ["standard","alt","kpi"].includes(String(t||""))) return incomeEntryTypeLabel(t);
   if(t==="standard") return "OnlyFans";
   if(t==="kpi") return "KPI";
@@ -2226,7 +2230,7 @@ function mapIncomeEntryFromApi(e){
     modelId: e.model_id || "",
     operatorName: op?.name || e.operator_name || "",
     model: e.model_name || "—",
-    type: toIncomeTypeLabel(entryTypeId),
+    type: toIncomeTypeLabel(entryTypeId, e.model_id || e.model_name || ""),
     typeId: entryTypeId,
     rawTypeId: e.entry_type || "",
     splitWithName: splitMeta?.with_operator_name || "",
@@ -2351,7 +2355,7 @@ function applyProfileSummaryPayload(payload){
           requireAction: !!p.require_action,
           model: p.model || "",
           amount: parseFloat(p.amount || 0),
-          type: toIncomeTypeLabel(p.type || ""),
+          type: toIncomeTypeLabel(p.type || "", p.model_id || p.model || ""),
           subtype: p.subtype || "",
           comment: p.comment || "",
           note: p.note || "",
@@ -2602,6 +2606,16 @@ function incomeKindOf(e){
     const altLabel = (INCOME_TYPE_META.alt && INCOME_TYPE_META.alt.label) || "Crypto";
     return { key: kind ? `alt:${kind.toLocaleLowerCase("ru")}` : "alt", base, label: kind ? `${altLabel} · ${kind}` : altLabel };
   }
+  if(base === "standard" && typeof platformNameForModel === "function"){
+    // Spec item 2: OnlyFans and Fansly are separate kinds. The default platform keeps key "standard".
+    const ref = e?.modelId || e?.model || "";
+    const platform = ref ? platformNameForModel(ref) : "";
+    const first = (typeof platformsList === "function" ? (platformsList()[0] || {}).name : "") || "OnlyFans";
+    if(platform && platform !== first){
+      return { key: `standard:${platform.toLocaleLowerCase("ru")}`, base, label: platform, platform };
+    }
+    return { key: base, base, label: platform || first, platform: platform || first };
+  }
   const meta = INCOME_TYPE_META[base];
   return { key: base, base, label: meta ? meta.label : (e?.type || base) };
 }
@@ -2624,7 +2638,9 @@ function buildTypeBreakdown(entries, totalFallback=0){
     const kind = incomeKindOf(e);
     const id = kind.base;
     const meta = INCOME_TYPE_META[id] || { label: (e.type || id), color:(window.OfUiDesign?OfUiDesign.accent("#60a5fa"):"#60a5fa"), icon:"•" };
-    const prev = map.get(kind.key) || { id, key: kind.key, name: kind.label, color: meta.color, icon: meta.icon, amount:0, count:0 };
+    // Other platforms (Fansly, ...) get their own colour next to OnlyFans.
+    const color = (id === "standard" && kind.key !== "standard") ? (window.OfUiDesign?OfUiDesign.accent("#38bdf8"):"#38bdf8") : meta.color;
+    const prev = map.get(kind.key) || { id, key: kind.key, name: kind.label, color, icon: meta.icon, amount:0, count:0 };
     prev.amount += Math.max(0, Number(e.amt || 0));
     prev.count += 1;
     map.set(kind.key, prev);
@@ -3226,7 +3242,7 @@ function mapAdminNotificationRow(n){
     color: "#2563eb",
     model: p.model || "—",
     modelId: p.model_id || "",
-    type: toIncomeTypeLabel(p.type || "standard"),
+    type: toIncomeTypeLabel(p.type || "standard", p.model_id || p.model || ""),
     typeId: p.type || "",
     subtype: p.subtype || "",
     amt: splitAmt,
@@ -3329,7 +3345,7 @@ async function loadOperatorNotifications(){
         requireAction: !!p.require_action,
         model: p.model || "",
         amount: parseFloat(p.amount || 0),
-        type: toIncomeTypeLabel(p.type || ""),
+        type: toIncomeTypeLabel(p.type || "", p.model_id || p.model || ""),
         subtype: p.subtype || "",
         comment: p.comment || "",
         note: p.note || "",

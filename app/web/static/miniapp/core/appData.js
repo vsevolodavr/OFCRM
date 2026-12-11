@@ -171,8 +171,47 @@ function apiModelToUi(m, i, prevByUuid){
     contact_other: m.other_contact || "",
     profile_note: m.note || "",
     active: !!m.is_active,
+    // Spec items 2 + 17: platform of the page and the model (person) it belongs to.
+    platformId: m.platform_id || prev.platformId || "",
+    platformName: m.platform_name || prev.platformName || "OnlyFans",
+    groupId: m.group_id || "",
+    groupName: m.group_name || "",
   };
 }
+
+// Spec items 2 + 17: platforms and models (persons) from /models and bootstrap.
+let PLATFORMS = [];
+let MODEL_GROUPS = [];
+function applyPlatformsFromApi(list){
+  if(Array.isArray(list)) PLATFORMS = list.map(p=>({ id: String(p.id || ""), name: String(p.name || "") })).filter(p=>p.name);
+}
+function applyModelGroupsFromApi(list){
+  if(Array.isArray(list)) MODEL_GROUPS = list.map(g=>({ id: String(g.id || ""), name: String(g.name || "") })).filter(g=>g.name);
+}
+function platformsList(){
+  if(PLATFORMS.length) return PLATFORMS.slice();
+  const seen = new Map();
+  (MODELS || []).forEach(m=>{ const n = m.platformName || "OnlyFans"; if(!seen.has(n)) seen.set(n, { id: m.platformId || "", name: n }); });
+  if(!seen.size) seen.set("OnlyFans", { id: "", name: "OnlyFans" });
+  return [...seen.values()];
+}
+function modelGroupsList(){ return MODEL_GROUPS.slice(); }
+function findModelRef(ref){
+  if(ref == null || ref === "") return null;
+  const s = String(ref);
+  const all = (MODELS || []).concat(typeof DELETED_MODELS !== "undefined" ? (DELETED_MODELS || []) : []);
+  return all.find(m=>String(m._uuid) === s) || all.find(m=>String(m.name) === s) || null;
+}
+/** Platform name of a page (model row); "OnlyFans" when unknown. */
+function platformNameForModel(ref){
+  const m = findModelRef(ref);
+  return (m && m.platformName) || (platformsList()[0] || {}).name || "OnlyFans";
+}
+window.applyPlatformsFromApi = applyPlatformsFromApi;
+window.applyModelGroupsFromApi = applyModelGroupsFromApi;
+window.platformsList = platformsList;
+window.modelGroupsList = modelGroupsList;
+window.platformNameForModel = platformNameForModel;
 
 function replaceModelsFromApi(rawModels){
   const prevByUuid = new Map((MODELS || []).map(m=>[String(m._uuid), m]));
@@ -425,6 +464,7 @@ async function loadRealData() {
     if (modRes.ok) {
       const d = await modRes.json();
       replaceModelsFromApi(d.models||[]);
+    applyPlatformsFromApi(d.platforms); applyModelGroupsFromApi(d.model_groups);
     }
     if (S.isAdmin && canManageAdmins() && usersRes && usersRes.ok) {
       const d = await usersRes.json();
@@ -455,6 +495,7 @@ async function loadModelsOnly(){
     const d = await r.json();
     if(!d.ok) return;
     replaceModelsFromApi(d.models||[]);
+    applyPlatformsFromApi(d.platforms); applyModelGroupsFromApi(d.model_groups);
     if(!S.isAdmin && S.incMod){
       const selected = MODELS.find(m=>String(m._uuid)===String(S.incMod._uuid));
       if(!selected || !selected.active){

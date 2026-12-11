@@ -1068,6 +1068,54 @@ def _run_migrations_tail():
                VALUES ('miniapp_expense_categories_v1', '1')
                ON CONFLICT (key) DO UPDATE SET value='1', updated_at=now()"""
         )
+    # Spec items 2 + 17: a model (person) groups pages; each page (row in `models`) has a platform.
+    # Separate tables so `models` and the old code stay untouched (rollback = code only).
+    _try_exec(
+        """CREATE TABLE IF NOT EXISTS miniapp_platforms (
+               id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+               name text NOT NULL,
+               sort_order integer NOT NULL DEFAULT 0,
+               created_by_user_id uuid REFERENCES app_users(id) ON DELETE SET NULL,
+               created_at timestamptz NOT NULL DEFAULT now()
+           )"""
+    )
+    _try_exec("CREATE UNIQUE INDEX IF NOT EXISTS ux_miniapp_platforms_name ON miniapp_platforms(name)")
+    _try_exec(
+        """CREATE TABLE IF NOT EXISTS miniapp_model_groups (
+               id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+               name text NOT NULL,
+               created_by_user_id uuid REFERENCES app_users(id) ON DELETE SET NULL,
+               created_at timestamptz NOT NULL DEFAULT now(),
+               updated_at timestamptz NOT NULL DEFAULT now()
+           )"""
+    )
+    _try_exec("CREATE UNIQUE INDEX IF NOT EXISTS ux_miniapp_model_groups_name ON miniapp_model_groups(name)")
+    _try_exec(
+        """CREATE TABLE IF NOT EXISTS miniapp_model_page_settings (
+               model_id uuid PRIMARY KEY REFERENCES models(id) ON DELETE CASCADE,
+               platform_id uuid REFERENCES miniapp_platforms(id) ON DELETE SET NULL,
+               group_id uuid REFERENCES miniapp_model_groups(id) ON DELETE SET NULL,
+               updated_at timestamptz NOT NULL DEFAULT now()
+           )"""
+    )
+    if not pg_one("SELECT 1 AS ok FROM miniapp_schema_meta WHERE key='miniapp_platforms_v1'"):
+        # One-time seed: default platforms; pages already named "ФАНСЛИ ..." / "Fansly ..." get Fansly.
+        _try_exec(
+            """INSERT INTO miniapp_platforms (name, sort_order) VALUES ('OnlyFans', 1), ('Fansly', 2)
+               ON CONFLICT (name) DO NOTHING"""
+        )
+        _try_exec(
+            """INSERT INTO miniapp_model_page_settings (model_id, platform_id)
+               SELECT m.id, (SELECT id FROM miniapp_platforms WHERE name='Fansly')
+               FROM models m
+               WHERE m.name ILIKE 'ФАНСЛИ%%' OR m.name ILIKE 'FANSLY%%'
+               ON CONFLICT (model_id) DO NOTHING"""
+        )
+        _exec(
+            """INSERT INTO miniapp_schema_meta(key, value)
+               VALUES ('miniapp_platforms_v1', '1')
+               ON CONFLICT (key) DO UPDATE SET value='1', updated_at=now()"""
+        )
     for key in [
         "income_screens_v1",
         "miniapp_alt_subtypes_20260429",

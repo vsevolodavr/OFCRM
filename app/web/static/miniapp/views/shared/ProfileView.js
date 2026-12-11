@@ -862,7 +862,18 @@ function _mirrorAdminJournalFilterState(state){
 }
 
 function _adminJournalTypeLabelMap(){
-  return Object.fromEntries(ADMIN_JOURNAL_KIND_OPTIONS.filter(x=>x[0]!=="all"));
+  // Spec item 2: one option per platform that has pages (OnlyFans, Fansly, ...).
+  const platforms = typeof platformsList === "function" ? platformsList() : [];
+  const used = new Set((MODELS || []).map(m=>m.platformName || "OnlyFans"));
+  const shown = platforms.filter((p, i)=>i===0 || used.has(p.name));
+  const out = [];
+  ADMIN_JOURNAL_KIND_OPTIONS.filter(x=>x[0]!=="all").forEach(([id,label])=>{
+    if(id === "standard" && shown.length){
+      out.push(["standard", shown[0].name]);
+      shown.slice(1).forEach(p=>out.push([`platform:${p.name}`, p.name]));
+    } else out.push([id,label]);
+  });
+  return Object.fromEntries(out);
 }
 
 function _resetAdminJournalFilters(){
