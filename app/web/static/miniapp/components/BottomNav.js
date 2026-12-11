@@ -13,10 +13,34 @@ const NAV=[
   {id:"lead",      opModeOnly:true, icon:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>', label:"Тимлид"},
   {id:"profile",   icon:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>', label:"Профиль"},
 ];
+// Item 27: a teamlead who is also an operator gets ONE menu in both modes: his teamlead pages + "Доход" and
+// "Профиль". A tap on a page of the other mode switches the mode; the menu itself never changes.
+const LEAD_OP_NAV_KEY="ofbot.leadNavIds";
+function leadOperatorNav(){
+  const byId=Object.fromEntries(NAV.map(n=>[n.id,n]));
+  let leadIds=[];
+  if(S.isAdmin){
+    leadIds=NAV.filter(n=>{
+      if(!n.adminOnly && n.id!=="stats") return false;
+      if(n.id==="dashboard" && !canAccessDashboard()) return false;
+      if(n.id==="salary" && !canManagePayroll()) return false;
+      if(n.id==="analytics" && !canViewAnalytics()) return false;
+      return true;
+    }).map(n=>n.id);
+    try{ localStorage.setItem(LEAD_OP_NAV_KEY, JSON.stringify(leadIds)); }catch(_e){}
+  }else{
+    try{ leadIds=JSON.parse(localStorage.getItem(LEAD_OP_NAV_KEY)||"[]"); }catch(_e){ leadIds=[]; }
+    if(!Array.isArray(leadIds) || !leadIds.length) leadIds=["stats","project"];
+  }
+  const items=leadIds.filter(id=>byId[id]).map(id=>({...byId[id], leadItem:true,
+    go: S.isAdmin ? id : "lead:"+id, active: S.isAdmin && S.page===id}));
+  items.push({...byId.income, leadItem:true, label:"Доход", go: S.isAdmin ? "op_income" : "income", active: !S.isAdmin && S.page==="income"});
+  items.push({...byId.profile, leadItem:true, label:"Профиль", go: S.isAdmin ? "op_profile" : "profile", active: !S.isAdmin && S.page==="profile"});
+  return items;
+}
 function buildNav(){
-  const visible=NAV.filter(n=>{
-    if(n.opModeOnly && !(S.operatorMode && !S.isAdmin)) return false;
-    if(n.leadOpOnly && !(S.isAdmin && S.canOperatorMode)) return false;
+  const visible=S.canOperatorMode ? leadOperatorNav() : NAV.filter(n=>{
+    if(n.opModeOnly || n.leadOpOnly) return false;
     if(n.id==="profile" && S.isAdmin) return false;
     if(n.adminOnly && !S.isAdmin) return false;
     if(n.opOnly && S.isAdmin) return false;
@@ -35,10 +59,12 @@ function buildNav(){
     ? (S.operatorNotifications||[]).filter(n=>n.status==="new" && !n.seen && n.requireAction).length
     : bootstrapNotifCount);
   document.getElementById("bnav").innerHTML=visible.map(n=>{
-    const label=(!S.isAdmin && n.opLabel) ? n.opLabel : n.label;
-    const icon=(!S.isAdmin && n.opIcon) ? n.opIcon : n.icon;
+    const label=(!S.isAdmin && n.opLabel && !n.leadItem) ? n.opLabel : n.label;
+    const icon=(!S.isAdmin && n.opIcon && !n.leadItem) ? n.opIcon : n.icon;
+    const leadOpAdmin = S.isAdmin && S.canOperatorMode;  // admin notifications live in "Управление"
     const notifCount = S.isAdmin
-      ? (n.id==="profile" ? adminProfileNotifCount : (n.id==="project" ? adminShiftNotifCount : 0))
+      ? (n.id==="profile" ? (leadOpAdmin ? 0 : adminProfileNotifCount)
+        : (n.id==="project" ? adminShiftNotifCount + (leadOpAdmin ? adminProfileNotifCount : 0) : 0))
       : (n.id==="profile" ? opNotifCount : 0);
     const iconWrap=notifCount>0
       ?`<span class="ni-icon-wrap">
@@ -46,11 +72,13 @@ function buildNav(){
           <span class="ni-badge">${notifCount>9?"9+":notifCount}</span>
         </span>`
       :icon;
-    return `<button class="ni${S.page===n.id?" active":""}" id="ni-${n.id}" onclick="goPage('${n.id}')">${iconWrap}<span>${label}</span></button>`;
+    const isActive=n.active!==undefined ? n.active : S.page===n.id;
+    return `<button class="ni${isActive?" active":""}" id="ni-${n.id}" onclick="goPage('${n.go||n.id}')">${iconWrap}<span>${label}</span></button>`;
   }).join("");
 }
 async function goPage(p){
   if(p==="lead"){ switchOperatorMode(false, "stats"); return; }
+  if(String(p).startsWith("lead:")){ switchOperatorMode(false, String(p).slice(5)); return; }
   if(p==="op_income"){ switchOperatorMode(true, "income"); return; }
   if(p==="op_profile"){ switchOperatorMode(true, "profile"); return; }
   if(p==="salary"){
