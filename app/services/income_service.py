@@ -83,6 +83,16 @@ def create_expense_payload(data: dict, expense_id: str, user_id: str):
     if occurred_at and not re.match(r"^\d{4}-\d{2}-\d{2}$", occurred_at):
         return {"ok": False, "error": "invalid_occurred_at"}, 400
 
+    # Item 17: an expense on a model (person) = a group; model_name keeps its name for old screens.
+    model_group_id = (data.get("model_group_id") or "").strip() or None
+    group = None
+    if model_group_id:
+        from app.repositories import models_repo
+        group = models_repo.get_model_group(model_group_id)
+        if not group:
+            return {"ok": False, "error": "model_group_not_found"}, 400
+        model_name = group["name"]
+
     row = income_repo.create_expense(
         expense_id=expense_id,
         amount=amount,
@@ -92,7 +102,12 @@ def create_expense_payload(data: dict, expense_id: str, user_id: str):
         comment=comment or None,
         occurred_at=occurred_at or None,
         created_by_user_id=user_id,
+        model_group_id=model_group_id,
     )
+    if row and group:
+        row = dict(row)
+        row["model_group_id"] = group["id"]
+        row["model_group_name"] = group["name"]
     # Spec item 6: a category typed in the expense form joins the managed list.
     try:
         from app.services.expense_category_service import ensure_category

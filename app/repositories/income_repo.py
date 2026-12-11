@@ -301,18 +301,28 @@ def expense_totals(where_sql: str, params: tuple):
 
 
 def list_expenses(where_sql: str, params: tuple):
+    # Item 17: model_group_id/model_group_name = the model (person) the expense belongs to: set on the
+    # expense, or the group of the page named in model_name (expenses made before groups existed).
     return pg_fetch(
-        f"""SELECT id,
-                   amount,
-                   expense_type,
-                   social_source,
-                   model_name,
-                   comment,
-                   occurred_at,
-                   created_at
-            FROM miniapp_expenses
-            {where_sql}
-            ORDER BY occurred_at DESC, created_at DESC
+        f"""SELECT e.id,
+                   e.amount,
+                   e.expense_type,
+                   e.social_source,
+                   e.model_name,
+                   e.comment,
+                   e.occurred_at,
+                   e.created_at,
+                   grp.id::text AS model_group_id,
+                   grp.name AS model_group_name
+            FROM (SELECT * FROM miniapp_expenses {where_sql}) e
+            LEFT JOIN LATERAL (
+                SELECT ps.group_id FROM models m
+                JOIN miniapp_model_page_settings ps ON ps.model_id = m.id
+                WHERE e.model_group_id IS NULL AND m.name = e.model_name AND ps.group_id IS NOT NULL
+                ORDER BY m.is_active DESC LIMIT 1
+            ) page ON true
+            LEFT JOIN miniapp_model_groups grp ON grp.id = COALESCE(e.model_group_id, page.group_id)
+            ORDER BY e.occurred_at DESC, e.created_at DESC
             LIMIT 1000""",
         params,
     )
@@ -339,11 +349,13 @@ def create_expense(
     comment: str | None,
     occurred_at: str | None,
     created_by_user_id: str,
+    model_group_id: str | None = None,
 ):
     return pg_exec(
         """INSERT INTO miniapp_expenses
-           (id, amount, expense_type, social_source, model_name, comment, occurred_at, created_by_user_id)
-           VALUES (%s, %s, %s, %s, %s, %s, COALESCE(%s::date::timestamptz, now()), %s)
+           (id, amount, expense_type, social_source, model_name, comment, occurred_at, created_by_user_id,
+            model_group_id)
+           VALUES (%s, %s, %s, %s, %s, %s, COALESCE(%s::date::timestamptz, now()), %s, %s::uuid)
            RETURNING id,
                      amount,
                      expense_type,
@@ -352,7 +364,8 @@ def create_expense(
                      comment,
                      occurred_at,
                      created_at""",
-        (expense_id, amount, expense_type, social, model_name, comment, occurred_at, created_by_user_id),
+        (expense_id, amount, expense_type, social, model_name, comment, occurred_at, created_by_user_id,
+         model_group_id),
     )
 
 

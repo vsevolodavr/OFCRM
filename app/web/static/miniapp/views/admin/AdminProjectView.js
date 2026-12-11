@@ -387,28 +387,25 @@ function renderProject(){
   }
 
   else if(t==="mods"){
-    const cards=sortModelsByActiveThenName(MODELS).map(m=>{
-      const linkText = (m.tg_contact || "").trim();
-      const linkCopy = linkText.replace(/'/g, "\\'");
-      return `<div style="background:var(--sec);border-radius:12px;padding:10px 11px;margin-bottom:8px;border:1px solid var(--wa-60)">
-        <div style="display:flex;align-items:center;gap:9px">
-          <div style="width:30px;height:30px;border-radius:50%;background:var(--wa-80);border:1.5px solid var(--wa-150);display:flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0">⭐</div>
-          <div style="flex:1;min-width:0">
-            <div style="font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${m.name}</div>
-            ${linkText ? `<div onclick="copyToClipboard('${linkCopy}')" style="font-size:10px;color:var(--blue);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer" title="Скопировать линк">🔗 ${linkText}</div>` : ""}
-            <div style="font-size:10px;margin-top:1px;color:${m.active?"var(--green)":"var(--red)"}">● ${m.active?"Активна":"Неактивна"}</div>
-            ${m.groupName?`<div style="font-size:10px;margin-top:1px;color:var(--hint)">Группа: <b style="color:var(--text)">${escapeHtml(m.groupName)}</b></div>`:""}
-          </div>
-          <button class="pbtn ${m.active?"red":"green"}" onclick="toggleModelActive('${String(m._uuid).replace(/'/g,'&#39;')}', ${m.active?0:1})">${m.active?"Откл.":"Вкл."}</button>
-          <button class="pbtn red" onclick="showDeleteModelSheet('${String(m._uuid).replace(/'/g,'&#39;')}')" title="Удалить модель">🗑</button>
-        </div>
-        <button onclick="showModelProfileSheet('${String(m._uuid).replace(/'/g,'&#39;')}')" style="width:100%;margin-top:8px;height:30px;background:rgba(96,165,250,.1);border:1.5px solid rgba(96,165,250,.3);color:var(--blue);border-radius:9px;padding:6px;font-size:11px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px">
-          Профиль
-        </button>
-      </div>`;
-    }).join("");
-    el.innerHTML=tabs+modelGroupsBlockHtml()+cards+`<button class="addbtn" onclick="showAddModelSheet()">+ Добавить модель</button>`;
+    // Item 17: a group is the model (person) with its pages; pages without a group are listed on their own.
+    const groups = (typeof modelGroupsList === "function" ? modelGroupsList() : []);
+    const groupIds = new Set(groups.map(g=>String(g.id)));
+    const loose = sortModelsByActiveThenName(MODELS).filter(m=>!m.groupId || !groupIds.has(String(m.groupId)));
+    const groupCards = groups.map(g=>modelGroupCardHtml(g)).join("");
+    const looseCards = loose.map(m=>modelPageCardHtml(m)).join("");
+    const intro = S.isAdmin ? `<div class="mg-actions">
+        <button class="addbtn" onclick="showModelGroupSheet('')">+ Объединить страницы в модель</button>
+        <button class="addbtn" onclick="showAddModelSheet()">+ Добавить страницу</button>
+      </div>` : "";
+    el.innerHTML=tabs+intro
+      +(groupCards ? `<div class="mg-section-title">Модели · ${groups.length}</div>${groupCards}` : "")
+      +(looseCards ? `<div class="mg-section-title">${groupCards ? "Страницы без модели" : "Модели"} · ${loose.length}</div>${looseCards}` : "")
+      +(S.isAdmin ? "" : `<button class="addbtn" onclick="showAddModelSheet()">+ Добавить модель</button>`);
     schedulePersist();
+    if(S.isAdmin && typeof loadModelGroupsFull === "function" && !modelPagePercentsKnown() && !S.__mgPctLoading){
+      S.__mgPctLoading = true;
+      loadModelGroupsFull().then(()=>{ S.__mgPctLoading = false; if(S.page==="project" && S.managementTab==="models") renderProject(); });
+    }
   }
 }
 const OPERATOR_COLOR_POOL=["#6366f1","#ec4899","#f59e0b","#10b981","#8b5cf6","#06b6d4","#f97316","#84cc16","#a855f7","#0ea5e9"];
@@ -1225,7 +1222,7 @@ function showModelProfileSheet(modelUuid){
       <div>
         <div style="font-size:20px;font-weight:800">${m.name}</div>
         <div style="font-size:12px;margin-top:3px;color:${m.active?"var(--green)":"var(--hint)"}">● ${m.active?"Активна":"Неактивна"}</div>
-        ${m.groupName?`<div style="font-size:12px;margin-top:3px;color:var(--hint)">Группа: <b style="color:var(--text)">${escapeHtml(m.groupName)}</b></div>`:""}
+        ${m.groupName?`<div style="font-size:12px;margin-top:3px;color:var(--hint)">Модель: <b style="color:var(--text)">${escapeHtml(m.groupName)}</b></div>`:""}
       </div>
     </div>
 
@@ -1423,11 +1420,13 @@ function _settingsLogText(e){
     case "expense_category_unarchive": return `Категория ${q(e.subject)} возвращена из архива`;
     case "expense_category_delete": return `Категория ${q(e.subject)} удалена`;
     case "page_group":
-      if(!e.before_value) return `${s} добавлена в группу ${q(e.after_value)}`;
-      if(!e.after_value) return `${s} убрана из группы ${q(e.before_value)}`;
-      return `${s} перенесена: ${q(e.before_value)} → ${q(e.after_value)}`;
-    case "page_model_rename": return `Группа ${q(e.before_value)} → ${q(e.after_value)}`;
-    case "page_model_delete": return `Группа ${q(e.subject)} удалена`;
+      if(!e.before_value) return `Страница ${s} добавлена к модели ${q(e.after_value)}`;
+      if(!e.after_value) return `Страница ${s} убрана из модели ${q(e.before_value)}`;
+      return `Страница ${s} перенесена: ${q(e.before_value)} → ${q(e.after_value)}`;
+    case "page_model_rename": return `Модель ${q(e.before_value)} → ${q(e.after_value)}`;
+    case "page_model_delete": return `Страницы модели ${q(e.subject)} разъединены`;
+    case "page_model_percent": return e.before_value ? `% модели ${s}: ${escapeHtml(e.before_value)} → ${escapeHtml(e.after_value)}` : `% модели ${s}: ${escapeHtml(e.after_value)}`;
+    case "page_percent": return `% страницы ${s}: ${escapeHtml(e.before_value || "—")} → ${escapeHtml(e.after_value)}`;
     case "platform_create": return `Новая площадка ${q(e.after_value)}`;
     case "platform_rename": return `Площадка ${q(e.before_value)} → ${q(e.after_value)}`;
     case "platform_delete": return `Площадка ${q(e.subject)} удалена`;
@@ -1493,30 +1492,110 @@ window.openSettingsLogPage = openSettingsLogPage;
 window.setSettingsLogFilter = setSettingsLogFilter;
 
 
-// ---- Spec item 17: groups — several models (pages) of one person, summed in Аналитика → Модели ----
+// ---- Spec item 17: a group = the model (person) with several pages. Pages only matter for entering
+// income; % of payout, payroll, expenses and analytics work on the group as a whole. ----
 function _modelGroupMembers(groupId){
   return sortModelsByActiveThenName((MODELS || []).filter(m=>String(m.groupId || "") === String(groupId)));
 }
-function modelGroupsBlockHtml(){
-  if(!S.isAdmin) return "";
-  const groups = (typeof modelGroupsList === "function" ? modelGroupsList() : []);
-  const rows = groups.map(g=>{
-    const members = _modelGroupMembers(g.id);
-    return `<div style="display:flex;align-items:center;gap:8px;padding:9px 0;border-top:1px solid var(--wa-50)">
-      <div style="flex:1;min-width:0">
-        <div style="font-size:13px;font-weight:900">${escapeHtml(g.name)} <span style="font-size:10px;color:var(--hint);font-weight:700">· ${members.length}</span></div>
-        <div style="font-size:11px;color:var(--hint);margin-top:2px;line-height:1.35">${members.map(m=>escapeHtml(m.name)).join(", ") || "—"}</div>
-      </div>
-      <button class="pbtn" onclick='showModelGroupSheet(${escapeHtml(jsArg(g.id))})'>Изменить</button>
+function modelPageCardHtml(m){
+      const linkText = (m.tg_contact || "").trim();
+      const linkCopy = linkText.replace(/'/g, "\\'");
+      return `<div style="background:var(--sec);border-radius:12px;padding:10px 11px;margin-bottom:8px;border:1px solid var(--wa-60)">
+        <div style="display:flex;align-items:center;gap:9px">
+          <div style="width:30px;height:30px;border-radius:50%;background:var(--wa-80);border:1.5px solid var(--wa-150);display:flex;align-items:center;justify-content:center;font-size:14px;flex-shrink:0">⭐</div>
+          <div style="flex:1;min-width:0">
+            <div style="font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${m.name}</div>
+            ${linkText ? `<div onclick="copyToClipboard('${linkCopy}')" style="font-size:10px;color:var(--blue);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer" title="Скопировать линк">🔗 ${linkText}</div>` : ""}
+            <div style="font-size:10px;margin-top:1px;color:${m.active?"var(--green)":"var(--red)"}">● ${m.active?"Активна":"Неактивна"}</div>
+            ${m.groupName?`<div style="font-size:10px;margin-top:1px;color:var(--hint)">Модель: <b style="color:var(--text)">${escapeHtml(m.groupName)}</b></div>`:""}
+          </div>
+          <button class="pbtn ${m.active?"red":"green"}" onclick="toggleModelActive('${String(m._uuid).replace(/'/g,'&#39;')}', ${m.active?0:1})">${m.active?"Откл.":"Вкл."}</button>
+          <button class="pbtn red" onclick="showDeleteModelSheet('${String(m._uuid).replace(/'/g,'&#39;')}')" title="Удалить модель">🗑</button>
+        </div>
+        <button onclick="showModelProfileSheet('${String(m._uuid).replace(/'/g,'&#39;')}')" style="width:100%;margin-top:8px;height:30px;background:rgba(96,165,250,.1);border:1.5px solid rgba(96,165,250,.3);color:var(--blue);border-radius:9px;padding:6px;font-size:11px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px">
+          Профиль
+        </button>
+      </div>`;
+    }
+function _pctText(p){ return p == null ? "" : `${Math.round(Number(p) * 1000) / 10}%`; }
+function modelGroupCardHtml(g){
+  const members = _modelGroupMembers(g.id);
+  const active = members.filter(m=>m.active);
+  const color = modelColorByName(g.name);
+  const pct = typeof modelGroupPercent === "function" ? modelGroupPercent(g.id) : null;
+  const gid = escapeHtml(jsArg(g.id));
+  const pages = members.map(m=>{
+    const mid = String(m._uuid).replace(/'/g,'&#39;');
+    return `<div class="mg-page">
+      <span class="mg-dot" style="background:${m.active?"var(--green)":"var(--red)"}"></span>
+      <button type="button" class="mg-page-name" onclick="showModelProfileSheet('${mid}')">${escapeHtml(m.name)}</button>
+      ${m.active?"":`<span class="mg-page-off">откл.</span>`}
+      <button class="pbtn ${m.active?"red":"green"}" onclick="toggleModelActive('${mid}', ${m.active?0:1})">${m.active?"Откл.":"Вкл."}</button>
     </div>`;
   }).join("");
-  return `<div style="background:var(--sec);border-radius:12px;padding:10px 11px;margin-bottom:10px;border:1px solid var(--wa-60)">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-      <div style="font-size:13px;font-weight:900">Группы</div>
+  return `<div class="mg-card" style="--mg-color:${color}">
+    <div class="mg-head">
+      <div class="mg-avatar">${escapeHtml(String(g.name || "?").replace(/[^\p{L}\p{N}]/gu,"").slice(0,1).toUpperCase() || "⭐")}</div>
+      <div class="mg-title">
+        <b>${escapeHtml(g.name)}</b>
+        <span>${active.length} ${active.length===1?"страница":(active.length>=2&&active.length<=4?"страницы":"страниц")}${members.length>active.length?` · откл. ${members.length-active.length}`:""}</span>
+      </div>
+      ${pct != null ? `<button type="button" class="mg-pct" title="Процент выплаты модели" onclick='showModelGroupPctSheet(${gid})'>${_pctText(pct)}</button>` : ""}
     </div>
-    ${rows}
-    <button class="addbtn" style="margin:10px 0 0" onclick="showModelGroupSheet('')">+ Объединить в группу</button>
+    <div class="mg-pages">${pages || `<div class="mg-empty">Нет страниц</div>`}</div>
+    <div class="mg-foot">
+      <button type="button" onclick='openModelGroupAnalytics(${gid})'>Аналитика</button>
+      ${typeof canManagePayroll === "function" && canManagePayroll() ? `<button type="button" onclick='openModelGroupPayroll(${gid})'>Зарплата</button>` : ""}
+      <button type="button" onclick='showModelGroupSheet(${gid})'>Изменить</button>
+    </div>
   </div>`;
+}
+function openModelGroupAnalytics(groupId){
+  if(!(S.analyticsOpenModelGroups instanceof Set)) S.analyticsOpenModelGroups = new Set();
+  S.analyticsOpenModelGroups.add(String(groupId));
+  S.analyticsTab = "models";
+  goPage("analytics");
+}
+function openModelGroupPayroll(groupId){
+  S.salaryTabRequested = "mods";
+  S.salaryOpenModelGroup = String(groupId);
+  S.__salaryScrolledGroup = false;
+  goPage("salary");
+}
+function _groupPctPickerHtml(cur){
+  const curPct = cur == null ? "" : Math.round(Number(cur) * 1000) / 10;
+  return `<div class="field"><label>Процент выплаты модели</label>
+      <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-bottom:8px">
+        ${[10,15,20,25,30].map(p=>`<button type="button" class="sbtn ${Number(curPct)===p?"active":""}" onclick="document.getElementById('model-group-pct').value=${p};this.parentNode.querySelectorAll('.sbtn').forEach(b=>b.classList.toggle('active',b===this))">${p}%</button>`).join("")}
+      </div>
+      <input id="model-group-pct" type="number" inputmode="decimal" min="0" max="100" step="0.5" placeholder="${cur == null ? "не задан" : ""}" value="${curPct}">
+      <div style="font-size:10px;color:var(--hint);margin-top:4px">Один процент на все страницы модели. Расходы на ЗП не влияют. Закрытые периоды не пересчитываются.</div>
+    </div>`;
+}
+function _readGroupPct(){
+  const raw = String(document.getElementById("model-group-pct")?.value ?? "").trim().replace(",", ".");
+  if(raw === "") return { empty: true };
+  const v = Number(raw);
+  if(!isFinite(v) || v < 0 || v > 100) return { error: true };
+  return { value: Math.round(v * 100) / 10000 };
+}
+function showModelGroupPctSheet(groupId){
+  const g = modelGroupsList().find(x=>String(x.id)===String(groupId));
+  if(!g) return;
+  showSheet(`<h3>Процент — ${escapeHtml(g.name)}</h3>
+    ${_groupPctPickerHtml(typeof modelGroupPercent === "function" ? modelGroupPercent(g.id) : null)}
+    <button class="sheetbtn" onclick='saveModelGroupPct(${escapeHtml(jsArg(g.id))})'>Сохранить</button>
+    <button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
+}
+async function saveModelGroupPct(groupId){
+  const p = _readGroupPct();
+  if(p.empty || p.error){ toast("Введите процент от 0 до 100"); return; }
+  try{
+    const r = await TeamApi.updateModelGroup(groupId, { payout_percent: p.value });
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok){ toast(_modelGroupErrorText(d)); return; }
+    await _afterModelGroupChange("Процент сохранён ✓");
+  }catch(_e){ toast("Ошибка соединения"); }
 }
 function showModelGroupSheet(groupId=""){
   const g = groupId ? (modelGroupsList().find(x=>String(x.id)===String(groupId)) || null) : null;
@@ -1524,7 +1603,7 @@ function showModelGroupSheet(groupId=""){
   const models = sortModelsByActiveThenName((MODELS || []).slice());
   const rows = models.map(m=>{
     const checked = g ? String(m.groupId || "") === String(g.id) : false;
-    const other = m.groupName && (!g || String(m.groupId) !== String(g.id)) ? `<span style="font-size:10px;color:var(--gold)">сейчас в «${escapeHtml(m.groupName)}»</span>` : "";
+    const other = m.groupName && (!g || String(m.groupId) !== String(g.id)) ? `<span style="font-size:10px;color:var(--gold)">сейчас у модели «${escapeHtml(m.groupName)}»</span>` : "";
     return `<label style="display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:1px solid var(--wa-50);cursor:pointer">
       <input type="checkbox" class="model-group-pick" value="${escapeHtml(m._uuid)}" ${checked?"checked":""} style="width:18px;height:18px;flex-shrink:0">
       <span style="flex:1;min-width:0">
@@ -1533,54 +1612,76 @@ function showModelGroupSheet(groupId=""){
       </span>
     </label>`;
   }).join("");
-  showSheet(`<h3>${g ? "Группа" : "Объединить в группу"}</h3>
-    <div class="field"><label>Название группы</label>
+  const showPct = typeof canManagePayroll === "function" && canManagePayroll() && typeof modelPagePercentsKnown === "function" && modelPagePercentsKnown();
+  showSheet(`<h3>${g ? `Модель «${escapeHtml(g.name)}»` : "Объединить страницы в модель"}</h3>
+    <div class="field"><label>Имя модели</label>
       <input id="model-group-name" maxlength="60" autocomplete="off" placeholder="Например, Саша" value="${escapeHtml(g ? g.name : "")}"></div>
-    <div class="field"><label>Модели в группе</label>
+    ${showPct ? _groupPctPickerHtml(g ? modelGroupPercent(g.id) : null) : ""}
+    <div class="field"><label>Страницы модели</label>
       <div style="max-height:46vh;overflow:auto;background:var(--wa-30);border:1px solid var(--wa-80);border-radius:12px;padding:2px 10px">${rows || `<div style="padding:10px;color:var(--hint);font-size:12px">Нет моделей</div>`}</div>
     </div>
-    <div style="font-size:10px;color:var(--hint);margin:-4px 0 10px">Модель может быть только в одной группе. Записи и суммы моделей не меняются.</div>
+    <div style="font-size:10px;color:var(--hint);margin:-4px 0 10px">Страница может быть только у одной модели. Чатеры вносят доход на страницу, как раньше.</div>
     <button class="sheetbtn" onclick='saveModelGroup(${escapeHtml(jsArg(groupId||""))})'>Сохранить</button>
-    ${g ? `<button class="sheetbtn sheetbtn-danger" onclick='deleteModelGroupConfirm(${escapeHtml(jsArg(g.id))})'>Удалить группу</button>` : ""}
+    ${g ? `<button class="sheetbtn sheetbtn-danger" onclick='deleteModelGroupConfirm(${escapeHtml(jsArg(g.id))})'>Разъединить страницы</button>` : ""}
     <button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
 }
 function _modelGroupErrorText(d){
   const e = String((d && d.error) || "");
-  if(e === "name_taken") return "Группа с таким названием уже есть";
-  if(e === "name_required") return "Введите название группы";
-  if(e === "models_required") return "Отметьте хотя бы одну модель";
+  if(e === "name_taken") return "Модель с таким именем уже есть";
+  if(e === "name_required") return "Введите имя модели";
+  if(e === "models_required") return "Отметьте хотя бы одну страницу";
+  if(e === "invalid_percent") return "Процент от 0 до 100";
+  if(e === "can_manage_payroll_disabled") return "Нет доступа к зарплатам: процент не изменить";
   return humanizeApiError(e, d && d.message);
 }
 async function _afterModelGroupChange(message){
   if(typeof loadModelsOnly === "function") await loadModelsOnly();
+  if(typeof loadModelGroupsFull === "function") await loadModelGroupsFull(true);
+  if(typeof S !== "undefined") S.modelPayrollStale = true;
   closeSheet();
   toast(message);
-  renderProject();
+  if(S.page === "salary" && typeof refreshSalaryScreen === "function"){
+    await refreshSalaryScreen({ force: true, serverRefresh: true });
+    renderSalary();
+  } else {
+    renderProject();
+  }
 }
 async function saveModelGroup(groupId=""){
   const name = (document.getElementById("model-group-name")?.value || "").trim();
   const modelIds = [...document.querySelectorAll(".model-group-pick:checked")].map(x=>x.value);
-  if(!name){ toast("Введите название группы"); return; }
-  if(!groupId && !modelIds.length){ toast("Отметьте хотя бы одну модель"); return; }
-  if(groupId && !modelIds.length && !confirm("Ни одна модель не отмечена — группа будет удалена. Продолжить?")) return;
+  if(!name){ toast("Введите имя модели"); return; }
+  if(!groupId && !modelIds.length){ toast("Отметьте хотя бы одну страницу"); return; }
+  if(groupId && !modelIds.length && !confirm("Ни одна страница не отмечена — модель будет разъединена. Продолжить?")) return;
+  const payload = { name, model_ids: modelIds };
+  if(document.getElementById("model-group-pct")){
+    const p = _readGroupPct();
+    if(p.error){ toast("Процент от 0 до 100"); return; }
+    const cur = groupId && typeof modelGroupPercent === "function" ? modelGroupPercent(groupId) : null;
+    if(!p.empty && (cur == null || Math.abs(cur - p.value) > 1e-9)) payload.payout_percent = p.value;
+  }
   try{
     const r = groupId
-      ? await TeamApi.updateModelGroup(groupId, { name, model_ids: modelIds })
-      : await TeamApi.createModelGroup({ name, model_ids: modelIds });
+      ? await TeamApi.updateModelGroup(groupId, payload)
+      : await TeamApi.createModelGroup(payload);
     const d = await r.json().catch(()=>({}));
     if(!r.ok || !d.ok){ toast(_modelGroupErrorText(d)); return; }
-    await _afterModelGroupChange(groupId ? "Группа сохранена ✓" : `Группа «${name}» создана ✓`);
+    await _afterModelGroupChange(groupId ? "Модель сохранена ✓" : `Модель «${name}» создана ✓`);
   }catch(_e){ toast("Ошибка соединения"); }
 }
 async function deleteModelGroupConfirm(groupId){
-  if(!confirm("Удалить группу? Модели останутся, просто перестанут объединяться в аналитике.")) return;
+  if(!confirm("Разъединить страницы? Страницы и их записи останутся, просто перестанут считаться одной моделью.")) return;
   try{
     const r = await TeamApi.deleteModelGroup(groupId);
     const d = await r.json().catch(()=>({}));
     if(!r.ok || !d.ok){ toast(_modelGroupErrorText(d)); return; }
-    await _afterModelGroupChange("Группа удалена ✓");
+    await _afterModelGroupChange("Страницы разъединены ✓");
   }catch(_e){ toast("Ошибка соединения"); }
 }
 window.showModelGroupSheet = showModelGroupSheet;
+window.showModelGroupPctSheet = showModelGroupPctSheet;
+window.saveModelGroupPct = saveModelGroupPct;
+window.openModelGroupAnalytics = openModelGroupAnalytics;
+window.openModelGroupPayroll = openModelGroupPayroll;
 window.saveModelGroup = saveModelGroup;
 window.deleteModelGroupConfirm = deleteModelGroupConfirm;

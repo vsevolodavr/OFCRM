@@ -1102,6 +1102,30 @@ def _run_migrations_tail():
                updated_at timestamptz NOT NULL DEFAULT now()
            )"""
     )
+    # Item 17, owner's rework: a group is the model (person). One payout % per group (copied to its pages,
+    # which stay the payroll units), expenses can be put on the group as a whole.
+    _try_exec("ALTER TABLE miniapp_model_groups ADD COLUMN IF NOT EXISTS payout_percent numeric(6,4)")
+    _try_exec(
+        "ALTER TABLE miniapp_expenses ADD COLUMN IF NOT EXISTS model_group_id uuid "
+        "REFERENCES miniapp_model_groups(id) ON DELETE SET NULL"
+    )
+    if not pg_one("SELECT 1 AS ok FROM miniapp_schema_meta WHERE key='miniapp_model_group_percent_v1'"):
+        # One-time: groups made before this get the % their pages already share (nothing changes).
+        _try_exec(
+            """UPDATE miniapp_model_groups g SET payout_percent = x.pct, updated_at = now()
+               FROM (SELECT s.group_id, min(ps.payout_percent) AS pct
+                     FROM miniapp_model_page_settings s
+                     LEFT JOIN miniapp_model_payout_settings ps ON ps.model_id = s.model_id
+                     WHERE s.group_id IS NOT NULL
+                     GROUP BY s.group_id
+                     HAVING count(*) = count(ps.payout_percent) AND count(DISTINCT ps.payout_percent) = 1) x
+               WHERE g.id = x.group_id AND g.payout_percent IS NULL"""
+        )
+        _exec(
+            """INSERT INTO miniapp_schema_meta(key, value)
+               VALUES ('miniapp_model_group_percent_v1', '1')
+               ON CONFLICT (key) DO UPDATE SET value='1', updated_at=now()"""
+        )
     if not pg_one("SELECT 1 AS ok FROM miniapp_schema_meta WHERE key='miniapp_platforms_v1'"):
         # One-time seed: default platforms (Управление → Реквизиты → Площадки).
         _try_exec(

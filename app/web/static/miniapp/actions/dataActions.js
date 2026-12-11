@@ -3167,6 +3167,8 @@ function _mapApiExpense(e){
     type: e.expense_type || "Прочее",
     social: e.social_source || "",
     model: e.model_name || "",
+    modelGroupId: e.model_group_id || "",
+    modelGroupName: e.model_group_name || "",
     comment: e.comment || "",
     date,
     occurredAt: e.occurred_at || "",

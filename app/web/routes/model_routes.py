@@ -11,6 +11,23 @@ from app.services.model_service import (
 from app.web.common.responses import jsonify_safe
 from app.services.settings_log_service import record_changes
 from app.services import model_group_service, platform_service
+from app.services.admin_permissions import has_admin_permission
+
+
+def _can_manage_payroll() -> bool:
+    return has_admin_permission(
+        getattr(g, "admin_permissions", None),
+        "can_manage_payroll",
+        is_owner=bool(getattr(getattr(g, "scope", None), "is_owner", False)),
+    )
+
+
+def _after_group_change(payload):
+    record_changes(payload.get("changes"), g.user_id)
+    if any(c.get("setting") == "page_percent" for c in payload.get("changes") or []):
+        # Page % changed: payroll lists are cached (file + memory), show the new % at once.
+        from app.web.routes.payroll_routes import invalidate_payroll_cache
+        invalidate_payroll_cache()
 
 
 def register_model_routes(bp):
@@ -79,23 +96,25 @@ def register_model_routes(bp):
     @bp.route("/model-groups", methods=["GET"])
     @require_admin
     def list_model_groups_route():
-        payload, status = model_group_service.list_groups_payload()
+        payload, status = model_group_service.list_groups_payload(with_percents=_can_manage_payroll())
         return jsonify_safe(payload, status)
 
     @bp.route("/model-groups", methods=["POST"])
     @require_admin
     def create_model_group_route():
-        payload, status = model_group_service.create_group_payload(request.get_json(silent=True) or {}, g.user_id)
+        payload, status = model_group_service.create_group_payload(
+            request.get_json(silent=True) or {}, g.user_id, can_set_percent=_can_manage_payroll())
         if status == 200:
-            record_changes(payload.get("changes"), g.user_id)
+            _after_group_change(payload)
         return jsonify_safe(payload, status)
 
     @bp.route("/model-groups/<group_id>", methods=["POST"])
     @require_admin
     def update_model_group_route(group_id):
-        payload, status = model_group_service.update_group_payload(group_id, request.get_json(silent=True) or {})
+        payload, status = model_group_service.update_group_payload(
+            group_id, request.get_json(silent=True) or {}, g.user_id, can_set_percent=_can_manage_payroll())
         if status == 200:
-            record_changes(payload.get("changes"), g.user_id)
+            _after_group_change(payload)
         return jsonify_safe(payload, status)
 
     @bp.route("/model-groups/<group_id>/delete", methods=["POST"])

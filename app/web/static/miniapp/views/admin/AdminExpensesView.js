@@ -302,7 +302,7 @@ function showExpensesBucket(index){
   if(__expensesChart.domPrefix === "analytics") S.analyticsFinanceChartSelected = index;
   el.hidden = false;
   const list = item.rows || [];
-  el.innerHTML = `<b>${escapeHtml(String(item.label))}</b> · ${list.length ? list.map((row)=>`${escapeHtml(row.type || row.typeId || "Доход")}${row.model ? ` · ${escapeHtml(row.model)}` : ""} · <strong>${fmtA(Number(row.amount ?? row.amt ?? 0))}</strong>`).join("<br>") : "расходов нет"}`;
+  el.innerHTML = `<b>${escapeHtml(String(item.label))}</b> · ${list.length ? list.map((row)=>`${escapeHtml(row.type || row.typeId || "Доход")}${row.model ? ` · ${escapeHtml(expenseModelLabel(row))}` : ""} · <strong>${fmtA(Number(row.amount ?? row.amt ?? 0))}</strong>`).join("<br>") : "расходов нет"}`;
   scheduleExpensesChartDraw();
 }
 
@@ -430,12 +430,41 @@ function showExpensesAddChooser(){
     <button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
 }
 
+// Item 17: the model (person) of an expense = its group (set on the expense, or the group of the page it
+// names); pages without a group are their own model. Page name is kept as detail.
+function expenseModelLabel(row){
+  if(!row || !row.model) return "";
+  const group = String(row.modelGroupName || "").trim();
+  if(group && group !== row.model) return `${group} · ${row.model}`;
+  return group || row.model;
+}
+function expenseModelKey(row){
+  if(!row || !row.model) return "";
+  return String(row.modelGroupName || row.model).trim();
+}
+
+function _expenseModelOptionsHtml(){
+  const groups = typeof modelGroupsList === "function" ? modelGroupsList() : [];
+  const inGroup = new Set();
+  const groupOpts = groups.map(g=>{
+    const pages = (MODELS || []).filter(m=>String(m.groupId || "") === String(g.id));
+    pages.forEach(m=>inGroup.add(String(m._uuid)));
+    const active = pages.filter(m=>m.active !== false).length;
+    return `<option value="g:${escapeHtml(g.id)}">${escapeHtml(g.name)} · ${active} стр.</option>`;
+  }).join("");
+  const pageOpts = (MODELS || []).filter(m=>m.active !== false && !inGroup.has(String(m._uuid)))
+    .map(m=>`<option value="${escapeHtml(m.name)}">${escapeHtml(m.name)}</option>`).join("");
+  return groupOpts && pageOpts
+    ? `<optgroup label="Модели">${groupOpts}</optgroup><optgroup label="Страницы без модели">${pageOpts}</optgroup>`
+    : groupOpts + pageOpts;
+}
+
 function showExpenseForm(kind){
   if(!Array.isArray(__expenseCategoriesManaged)){
     loadExpenseCategories().then((list)=>{ if(Array.isArray(list)) showExpenseForm(kind); });
   }
   const isModel = kind === "model";
-  const modelOptions = (MODELS || []).filter((model)=>model.active !== false).map((model)=>`<option value="${escapeHtml(model.name)}">${escapeHtml(model.name)}</option>`).join("");
+  const modelOptions = _expenseModelOptionsHtml();
   const categories = _expensesViewCategories();
   showSheet(`<h3>${isModel ? "Расход на модель" : "Прочие расходы"}</h3>
     ${isModel ? `<div class="field"><label>Модель</label><select id="expense-model">${modelOptions}</select></div>` : ""}
@@ -461,7 +490,9 @@ async function saveExpensesViewExpense(kind){
   if(amount <= 0){ toast("Введите сумму расхода"); return; }
   if(kind === "model" && !model){ toast("Выберите модель"); return; }
   try{
-    const response = await ExpenseApi.create({ amount, type, model, comment:title, occurred_at:occurredAt });
+    const body = { amount, type, model, comment:title, occurred_at:occurredAt };
+    if(model.startsWith("g:")){ body.model_group_id = model.slice(2); body.model = ""; }
+    const response = await ExpenseApi.create(body);
     const payload = await response.json().catch(()=>({}));
     if(!response.ok || !payload.ok){ toast("Ошибка: " + (payload.error || "не удалось сохранить")); return; }
     EXPENSES = await fetchExpensesViewAll();
@@ -478,7 +509,7 @@ function _expensesViewList(rows){
     const date = _expenseBusinessDateKey(row) || row.date || "—";
     const canDelete=typeof canDeleteIncomeNow === "function" && canDeleteIncomeNow();
     const deleteButton=canDelete && row.id ? `<button type="button" class="expenses-row-delete" onclick="event.stopPropagation();confirmDeleteExpensesViewRow('${escapeHtml(String(row.id))}')">×</button>` : "";
-    return `<div class="expenses-row"><div class="expenses-row-icon">${row.model ? "★" : "＋"}</div><div class="expenses-row-main"><b>${escapeHtml(row.type || "Прочее")}</b><span>${row.model ? escapeHtml(row.model) : "Общие расходы"}${row.comment ? ` · ${escapeHtml(row.comment)}` : ""}</span><small>${escapeHtml(date)}</small></div><strong>${fmtA(row.amount)}</strong>${deleteButton}</div>`;
+    return `<div class="expenses-row"><div class="expenses-row-icon">${row.model ? "★" : "＋"}</div><div class="expenses-row-main"><b>${escapeHtml(row.type || "Прочее")}</b><span>${row.model ? escapeHtml(expenseModelLabel(row)) : "Общие расходы"}${row.comment ? ` · ${escapeHtml(row.comment)}` : ""}</span><small>${escapeHtml(date)}</small></div><strong>${fmtA(row.amount)}</strong>${deleteButton}</div>`;
   }).join("");
 }
 
@@ -504,7 +535,7 @@ function _expensesViewPie(rows){
   rows.forEach((row)=>{
     const main=row.model ? "На моделей" : "Прочие расходы";
     const child=main === "На моделей"
-      ? String(row.model || "Модель не указана").trim()
+      ? (expenseModelKey(row) || "Модель не указана")
       : (String(row.type || "Прочее").trim() || "Прочее");
     if(!totals.has(main)) totals.set(main,{total:0,children:new Map(),modelGroup:main === "На моделей"});
     const group=totals.get(main);
@@ -613,7 +644,7 @@ function showExpensesJournal(){
   const canNext=date < toIsoDate(new Date());
   const journalRows = Array.isArray(EXPENSES) && EXPENSES.length ? EXPENSES : __expensesViewRows;
   const categories=[...new Set(journalRows.map((row)=>String(row.type || "").trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"ru"));
-  const models=[...new Set(journalRows.map((row)=>row.model).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"ru"));
+  const models=[...new Set(journalRows.map((row)=>expenseModelKey(row)).filter(Boolean))].sort((a,b)=>a.localeCompare(b,"ru"));
   const anchor=new Date(`${date}T12:00:00`);
   const start=new Date(anchor);
   if(range==="week"){const day=(start.getDay()+6)%7;start.setDate(start.getDate()-day);}
@@ -631,7 +662,7 @@ function showExpensesJournal(){
     const rowKey=_expenseBusinessDateKey(row);
     const startKey=toIsoDate(start);
     const endKey=toIsoDate(end);
-    return rowKey && rowKey>=startKey && rowKey<endKey && (!category || row.type===category) && (!model || row.model===model);
+    return rowKey && rowKey>=startKey && rowKey<endKey && (!category || row.type===category) && (!model || expenseModelKey(row)===model);
   });
   openJournalSubpage("expenses-journal",()=>`<div class="journal-shell expenses-journal-shell"><div class="journal-header"><div class="journal-title">Журнал расходов</div>
     <div style="display:flex;align-items:center;gap:8px;margin:8px 0"><button class="sheetbtn" style="max-width:48px;padding:8px 0;margin:0;box-shadow:none" onclick="_expensesJournalStep(-1)">‹</button><div style="flex:1;text-align:center;font-size:12px;font-weight:800;color:var(--text)">${escapeHtml(journalDateLabel)}</div><button class="sheetbtn" style="max-width:48px;padding:8px 0;margin:0;box-shadow:none;opacity:${canNext?1:.45}" ${canNext?`onclick="_expensesJournalStep(1)"`:"disabled"}>›</button></div>
@@ -689,6 +720,8 @@ async function renderExpensesPage(){
 }
 
 window.renderExpensesPage = renderExpensesPage;
+window.expenseModelKey = expenseModelKey;
+window.expenseModelLabel = expenseModelLabel;
 window.showExpensesAddChooser = showExpensesAddChooser;
 window.showExpenseForm = showExpenseForm;
 window.saveExpensesViewExpense = saveExpensesViewExpense;

@@ -1456,3 +1456,34 @@ input.amount-expr-invalid,input.amount-expr-invalid:focus{border-color:var(--red
 /* Bottom nav: red counter on an icon (was inline in BottomNav.js; same look in the old design). */
 .ni-icon-wrap{position:relative;display:inline-flex;align-items:center;justify-content:center}
 .ni-badge{position:absolute;top:-9px;right:-16px;min-width:24px;height:24px;padding:0 6px;border-radius:999px;background:linear-gradient(180deg,#ff6b7a,#ef4444);color:#fff;font-size:11px;font-weight:900;display:flex;align-items:center;justify-content:center;border:2px solid rgba(10,16,30,.96);box-shadow:0 8px 18px rgba(239,68,68,.42),0 0 0 4px rgba(239,68,68,.16)}
+
+/* Item 17: Управление → Модели — a model (group) with its pages. */
+.mg-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.mg-actions .addbtn{margin:0;font-size:12px;padding:10px 8px}
+.mg-section-title{font-size:10px;font-weight:900;letter-spacing:.6px;text-transform:uppercase;color:var(--hint);margin:14px 2px 7px}
+.mg-card{background:var(--sec);border:1px solid var(--wa-60);border-left:4px solid var(--mg-color,var(--blue));border-radius:14px;padding:12px;margin-bottom:10px}
+.mg-head{display:flex;align-items:center;gap:10px}
+.mg-avatar{width:38px;height:38px;border-radius:12px;flex-shrink:0;display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:900;color:#fff;background:var(--mg-color,var(--blue))}
+.mg-title{flex:1;min-width:0;display:flex;flex-direction:column}
+.mg-title b{font-size:16px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mg-title span{font-size:11px;color:var(--hint);margin-top:1px}
+.mg-pct{flex-shrink:0;min-width:52px;height:34px;border-radius:10px;border:1px solid var(--wa-120);background:var(--wa-50);color:var(--text);font-size:14px;font-weight:900;cursor:pointer}
+.mg-pages{margin-top:10px;border-top:1px solid var(--wa-50)}
+.mg-page{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--wa-50)}
+.mg-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
+.mg-page-name{flex:1;min-width:0;text-align:left;background:none;border:0;padding:4px 0;color:var(--text);font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.mg-page-off{font-size:10px;color:var(--red)}
+.mg-page .pbtn{padding:4px 9px;font-size:11px}
+.mg-empty{font-size:12px;color:var(--hint);padding:8px 0}
+.mg-foot{display:flex;gap:6px;margin-top:10px}
+.mg-foot button{flex:1;min-width:0;height:34px;border-radius:10px;border:1px solid var(--wa-100);background:var(--wa-40);color:var(--blue);font-size:12px;font-weight:800;cursor:pointer}
+.salary-group-pages{margin:8px 0;border-top:1px solid var(--wa-50)}
+.salary-group-page{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:baseline;padding:6px 0;border-bottom:1px solid var(--wa-50);font-size:12px}
+.salary-group-page span{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.salary-group-page small{color:var(--hint);font-size:10px;white-space:nowrap}
+.salary-group-page b{white-space:nowrap}
+/* Item 17: Аналитика → Модели — spent / payout / left per model. */
+.am-money{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:6px;margin-top:10px}
+.am-cell{background:var(--wa-40);border:1px solid var(--wa-80);border-radius:10px;padding:7px 9px;min-width:0}
+.am-cell small{display:block;font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;color:var(--hint)}
+.am-cell b{display:block;font-size:14px;font-weight:900;margin-top:2px;white-space:nowrap}

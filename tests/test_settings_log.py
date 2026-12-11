@@ -60,6 +60,8 @@ class SettingsLogTests(unittest.TestCase):
         payload, _ = groups.create_group_payload({"name": PREFIX + "Sasha", "model_ids": [mid]}, None)
         svc.record_changes(payload["changes"], None)
         self.assertEqual(_rows(), [
+            # a new page gets the default 25%: it becomes the model's %, the page % does not change
+            ("page_model_percent", PREFIX + "Sasha", "", "25%"),
             ("page_group", PREFIX + "page", "", PREFIX + "Sasha"),
             ("platform_rename", PREFIX + "Plat", PREFIX + "Plat", PREFIX + "Plat2"),
             ("platform_create", PREFIX + "Plat", "", PREFIX + "Plat"),

@@ -46,7 +46,9 @@ function buildNav(){
 }
 async function goPage(p){
   if(p==="salary"){
-    S.salaryTab="ops";
+    // A link may ask for a tab (e.g. Управление → Модели → "Зарплата" opens the models tab).
+    S.salaryTab=S.salaryTabRequested||"ops";
+    S.salaryTabRequested="";
   }
   if(p==="profile" && S.isAdmin){
     S.managementTab="journal";

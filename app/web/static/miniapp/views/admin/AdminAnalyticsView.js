@@ -1602,6 +1602,69 @@ function _analyticsPageMoneyLines(kinds){
   return `${top ? `<div style="font-size:10px;color:var(--hint);margin-top:2px">${top}</div>` : ""}${altLine ? `<div style="font-size:10px;color:var(--hint);margin-top:1px">↳ ${altLine}</div>` : ""}`;
 }
 
+// Item 17 (owner): per model — how much it earned, how much we spent on it, its payout and what is left.
+// Expenses are only shown, they never change the payout. Payout = page income (OnlyFans/Fansly + Crypto)
+// x page % (the % of the group, copied to its pages); hidden without payroll access.
+let __analyticsModelExtras = { expenses: null, loadedAt: 0, loading: false };
+function ensureAnalyticsModelExtras(force=false){
+  const fresh = __analyticsModelExtras.expenses && (Date.now() - __analyticsModelExtras.loadedAt) < 60000;
+  if((fresh && !force) || __analyticsModelExtras.loading) return;
+  __analyticsModelExtras.loading = true;
+  const jobs = [];
+  if(typeof ExpenseApi !== "undefined" && ExpenseApi.list){
+    jobs.push(ExpenseApi.list("").then(r=>r.json().catch(()=>({}))).then(d=>{
+      if(d && d.ok) __analyticsModelExtras.expenses = (d.expenses || []).map(row=>typeof _mapApiExpense === "function" ? _mapApiExpense(row) : row);
+    }).catch(()=>{}));
+  }
+  if(typeof loadModelGroupsFull === "function") jobs.push(loadModelGroupsFull());
+  Promise.all(jobs).finally(()=>{
+    __analyticsModelExtras.loading = false;
+    __analyticsModelExtras.loadedAt = Date.now();
+    if(S.page === "analytics" && S.analyticsTab === "models") renderAnalytics();
+  });
+}
+function _analyticsExpensesInRange(){
+  const rows = __analyticsModelExtras.expenses;
+  if(!Array.isArray(rows)) return null;
+  const { from, to } = getAnalyticsRange();
+  const fromKey = from ? toIsoDate(from) : "";
+  const toKey = to ? toIsoDate(to) : "9999-12-31";
+  return rows.filter(row=>{
+    if(!row.model) return false;
+    const key = typeof _expenseBusinessDateKey === "function" ? _expenseBusinessDateKey(row) : String(row.occurredAt || "").slice(0,10);
+    return key && key >= fromKey && key <= toKey;
+  });
+}
+function _analyticsUnitMoney(u, expenses){
+  const spent = Array.isArray(expenses)
+    ? expenses.filter(row=>u.type === "group"
+        ? String(row.modelGroupId || "") === String(u.id)
+        : (!row.modelGroupId && u.pages.some(p=>p.name === row.model))).reduce((s,row)=>s + Math.max(0, Number(row.amount || 0)), 0)
+    : null;
+  let payout = null;
+  if(typeof modelPagePercentsKnown === "function" && modelPagePercentsKnown()){
+    payout = 0;
+    u.pages.forEach(p=>{
+      const pct = modelPagePercent(p.modelId) || 0;
+      const base = (p.kinds || []).filter(k=>k.base === "standard" || k.base === "alt").reduce((s,k)=>s + Number(k.amount || 0), 0);
+      payout += base * pct;
+    });
+    payout = Math.round(payout * 100) / 100;
+  }
+  const profit = spent != null && payout != null ? Number(u.amount || 0) - payout - spent : null;
+  return { spent, payout, profit };
+}
+function _analyticsUnitMoneyHtml(u, expenses){
+  const m = _analyticsUnitMoney(u, expenses);
+  if(m.spent == null && m.payout == null) return "";
+  const cell = (label, value, color)=>`<div class="am-cell"><small>${label}</small><b style="color:${color}">${value == null ? "—" : fmtA(Math.round(value))}</b></div>`;
+  return `<div class="am-money">
+      ${cell("Расходы", m.spent, "var(--orange)")}
+      ${m.payout != null ? cell("ЗП модели", m.payout, "var(--red)") : ""}
+      ${m.profit != null ? cell("Остаётся", m.profit, m.profit >= 0 ? "var(--green)" : "var(--red)") : ""}
+    </div>`;
+}
+
 function toggleAnalyticsModelGroup(id){
   if(!(S.analyticsOpenModelGroups instanceof Set)) S.analyticsOpenModelGroups = new Set();
   const key = String(id);
@@ -1616,6 +1679,8 @@ function renderAnalyticsModels(){
   const approvedEntries=getAnalyticsApprovedEntries();
   const totalRev=sumEntriesAmount(approvedEntries);
   const units=buildAnalyticsModelUnits(approvedEntries, totalRev);
+  ensureAnalyticsModelExtras();
+  const unitExpenses = _analyticsExpensesInRange();
   const kpiByModel=new Map();
   approvedEntries.filter(e=>(e.typeId||"")==="kpi").forEach(e=>{
     const model=e.model||"—";
@@ -1660,6 +1725,7 @@ function renderAnalyticsModels(){
           ${(m.kinds||[]).map(k=>`<span style="font-size:10px;background:${m.color}14;color:${m.color};border:1px solid ${m.color}33;padding:4px 9px;border-radius:8px;font-weight:600">${escapeHtml(k.label)} · ${fmtA(Math.round(k.amount))} · ${k.pct}%</span>`).join("")}
         </div>
         ${incomeKindRowsHtml(m.kinds)}
+        ${_analyticsUnitMoneyHtml(u, unitExpenses)}
         ${kpiChips(u.pages)}
       </div>`;
   };
@@ -1685,7 +1751,9 @@ function renderAnalyticsModels(){
           </div>
           <div style="font-size:19px;font-weight:900;color:var(--green)">${fmtA(Math.round(u.amount))}</div>
         </div>
-        ${open ? `<div style="margin-top:8px">${pagesHtml}</div>${kpiChips(u.pages)}` : _analyticsPageMoneyLines([...allKinds.values()])}
+        ${open ? `<div style="margin-top:8px">${pagesHtml}</div>` : _analyticsPageMoneyLines([...allKinds.values()])}
+        ${_analyticsUnitMoneyHtml(u, unitExpenses)}
+        ${open ? kpiChips(u.pages) : ""}
       </div>`;
   };
 

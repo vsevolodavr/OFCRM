@@ -195,6 +195,44 @@ function platformOfEntry(typeId, subtype){
   return String(subtype || "").trim() || "OnlyFans";
 }
 function modelGroupsList(){ return MODEL_GROUPS.slice(); }
+// Item 17 (owner's rework): a group is the model (person); pages are only the detail. Admin-only data from
+// /model-groups: group % and, with payroll access, the % of every page (for the model payout estimate).
+let MODEL_GROUP_PERCENTS = { groups: {}, pages: {}, known: false };
+let __modelGroupsFullPromise = null;
+function loadModelGroupsFull(force=false){
+  if(!S.isAdmin || typeof TeamApi === "undefined" || !TeamApi.listModelGroups) return Promise.resolve(MODEL_GROUP_PERCENTS);
+  if(__modelGroupsFullPromise && !force) return __modelGroupsFullPromise;
+  __modelGroupsFullPromise = (async()=>{
+    try{
+      const r = await TeamApi.listModelGroups();
+      const d = await r.json().catch(()=>({}));
+      if(!r.ok || !d.ok) return MODEL_GROUP_PERCENTS;
+      const groups = {};
+      (d.groups || []).forEach(g=>{ groups[String(g.id)] = g.payout_percent == null ? null : Number(g.payout_percent); });
+      const pages = {};
+      Object.entries(d.page_percents || {}).forEach(([k,v])=>{ pages[String(k)] = v == null ? null : Number(v); });
+      MODEL_GROUP_PERCENTS = { groups, pages, known: !!d.page_percents };
+    }catch(_e){ __modelGroupsFullPromise = null; }
+    return MODEL_GROUP_PERCENTS;
+  })();
+  return __modelGroupsFullPromise;
+}
+/** Group payout % (fraction) or null when unknown / not allowed. */
+function modelGroupPercent(groupId){
+  const v = MODEL_GROUP_PERCENTS.groups[String(groupId || "")];
+  return v == null ? null : v;
+}
+/** Page payout % (fraction) or null (no payroll access or not set). */
+function modelPagePercent(modelId){
+  const v = MODEL_GROUP_PERCENTS.pages[String(modelId || "")];
+  return v == null ? null : v;
+}
+function modelPagePercentsKnown(){ return !!MODEL_GROUP_PERCENTS.known; }
+/** Active pages of a group, sorted. */
+function modelGroupPages(groupId, includeInactive=false){
+  return (MODELS || []).filter(m=>String(m.groupId || "") === String(groupId) && (includeInactive || m.active))
+    .sort((a,b)=>String(a.name).localeCompare(String(b.name), "ru"));
+}
 function findModelRef(ref){
   if(ref == null || ref === "") return null;
   const s = String(ref);
@@ -205,6 +243,11 @@ window.applyPlatformsFromApi = applyPlatformsFromApi;
 window.applyModelGroupsFromApi = applyModelGroupsFromApi;
 window.platformsList = platformsList;
 window.modelGroupsList = modelGroupsList;
+window.loadModelGroupsFull = loadModelGroupsFull;
+window.modelGroupPercent = modelGroupPercent;
+window.modelPagePercent = modelPagePercent;
+window.modelPagePercentsKnown = modelPagePercentsKnown;
+window.modelGroupPages = modelGroupPages;
 window.platformOfEntry = platformOfEntry;
 window.findModelRef = findModelRef;
 

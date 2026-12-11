@@ -61,7 +61,8 @@ def list_model_groups():
 
 
 def get_model_group(group_id: str, conn=None):
-    return pg_one("SELECT id::text AS id, name FROM miniapp_model_groups WHERE id::text=%s", (group_id,), conn=conn)
+    return pg_one("SELECT id::text AS id, name, payout_percent::float AS payout_percent "
+                  "FROM miniapp_model_groups WHERE id::text=%s", (group_id,), conn=conn)
 
 
 def get_model_group_by_name(name: str, conn=None):
@@ -92,13 +93,15 @@ def delete_empty_model_groups(conn=None):
 
 def list_model_groups_with_members():
     return pg_fetch(
-        """SELECT g.id::text AS id, g.name,
-                  COALESCE(json_agg(json_build_object('id', m.id::text, 'name', m.name, 'is_active', m.is_active)
+        """SELECT g.id::text AS id, g.name, g.payout_percent::float AS payout_percent,
+                  COALESCE(json_agg(json_build_object('id', m.id::text, 'name', m.name, 'is_active', m.is_active,
+                                                      'payout_percent', ps.payout_percent::float)
                                     ORDER BY m.name) FILTER (WHERE m.id IS NOT NULL), '[]') AS models
            FROM miniapp_model_groups g
            LEFT JOIN miniapp_model_page_settings s ON s.group_id = g.id
            LEFT JOIN models m ON m.id = s.model_id
-           GROUP BY g.id, g.name
+           LEFT JOIN miniapp_model_payout_settings ps ON ps.model_id = m.id
+           GROUP BY g.id, g.name, g.payout_percent
            ORDER BY g.name"""
     )
 
@@ -135,3 +138,39 @@ def set_model_group(model_id: str, group_id: str | None, conn=None):
 def delete_model_group(group_id: str, conn=None):
     pg_exec("UPDATE miniapp_model_page_settings SET group_id=NULL, updated_at=now() WHERE group_id::text=%s", (group_id,), conn=conn)
     pg_exec("DELETE FROM miniapp_model_groups WHERE id::text=%s", (group_id,), conn=conn)
+
+
+def set_model_group_percent(group_id: str, pct: float | None, conn=None):
+    pg_exec("UPDATE miniapp_model_groups SET payout_percent=%s, updated_at=now() WHERE id::text=%s",
+            (pct, group_id), conn=conn)
+
+
+def get_models_payout_percent(model_ids, conn=None) -> dict:
+    rows = pg_fetch(
+        """SELECT model_id::text AS model_id, payout_percent::float AS pct
+           FROM miniapp_model_payout_settings WHERE model_id::text = ANY(%s)""",
+        (list(model_ids),), conn=conn)
+    return {r["model_id"]: r["pct"] for r in rows}
+
+
+def set_model_payout_percent(model_id: str, pct: float, user_id: str | None, conn=None):
+    """Same row the per-page % sheet writes (payroll_repo.upsert_model_payout_percent), inside conn."""
+    pg_exec(
+        """INSERT INTO miniapp_model_payout_settings
+           (model_id, payout_percent, updated_by_user_id, updated_at, created_at)
+           VALUES (%s,%s,%s,now(),now())
+           ON CONFLICT (model_id) DO UPDATE SET
+             payout_percent=EXCLUDED.payout_percent,
+             updated_by_user_id=EXCLUDED.updated_by_user_id,
+             updated_at=now()""",
+        (model_id, pct, user_id), conn=conn)
+
+
+def rename_group_expenses(group_id: str, new_name: str, conn=None):
+    pg_exec("UPDATE miniapp_expenses SET model_name=%s, updated_at=now() WHERE model_group_id::text=%s",
+            (new_name, group_id), conn=conn)
+
+
+def all_models_payout_percent() -> dict:
+    rows = pg_fetch("SELECT model_id::text AS model_id, payout_percent::float AS pct FROM miniapp_model_payout_settings")
+    return {r["model_id"]: r["pct"] for r in rows}
