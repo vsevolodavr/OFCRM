@@ -211,18 +211,26 @@ function _renderOnlyfansAdmin(){
     const id = escapeHtml(jsArg(p.id));
     const meta = p.is_system ? "Основная · записей: " + Number(p.entries_count||0)
       : `Записей: ${Number(p.entries_count||0)}${p.archived ? " · удалена, в форме не показывается" : ""}`;
-    const actions = p.is_system ? "" : (p.archived
+    const pagesBtn = p.archived ? "" : btn("Страницы", `showReqPlatformPagesSheet(${id})`);
+    const actions = p.is_system ? pagesBtn : (p.archived
       ? btn("Вернуть", `restoreReqPlatform(${id})`, "green")
-      : btn("Изменить", `showReqPlatformSheet(${id})`) + btn("Удалить", `deleteReqPlatform(${id})`, "red"));
+      : pagesBtn + btn("Изменить", `showReqPlatformSheet(${id})`) + btn("Удалить", `deleteReqPlatform(${id})`, "red"));
+    // Owner, 2026-12-11: pages belong to a platform; the income form shows only its pages.
+    const pages = _reqPlatformPages(p);
+    const pagesLine = p.archived ? "" : `<div class="req-platform-pages">${pages.length
+      ? pages.map(m=>`<span class="req-platform-page">${escapeHtml(m.name)}</span>`).join("")
+      : `<span style="color:var(--hint)">Страниц нет</span>`}</div>`;
     return `<div style="background:var(--wa-30);border:1px solid var(--wa-80);border-radius:12px;padding:10px;margin-bottom:8px;display:flex;justify-content:space-between;gap:8px;align-items:center;${p.archived?"opacity:.6":""}">
       <div style="min-width:0">
-        <div style="font-size:14px;font-weight:900">💵 ${escapeHtml(p.name)}</div>
+        <div style="font-size:14px;font-weight:900;display:flex;align-items:center;gap:7px">${typeof incomeSourceIconHtml === "function" ? incomeSourceIconHtml(p.name).replace('class="src-ico', 'class="src-ico req-platform-ico') : "💵"} ${escapeHtml(p.name)}</div>
         <div style="font-size:10px;color:var(--hint);margin-top:2px">${meta}</div>
+        ${pagesLine}
       </div>
-      <div style="display:flex;gap:4px;flex-shrink:0">${actions}</div>
+      <div style="display:flex;gap:4px;flex-shrink:0;flex-wrap:wrap;justify-content:flex-end;max-width:45%">${actions}</div>
     </div>`;
   }).join("");
   return `<div>
+    <div style="font-size:11px;color:var(--hint);line-height:1.45;margin-bottom:10px">В форме дохода оператор сначала выбирает площадку, потом страницу: показываются только страницы этой площадки (у KPI и Crypto — все). Новая страница попадает на OnlyFans, перенести её можно кнопкой «Страницы».</div>
     <div style="font-size:11px;color:var(--hint);line-height:1.45;margin-bottom:10px">Площадка — кнопка в форме дохода рядом с KPI и Crypto. Оператор вносит сумму и скрин, как для OnlyFans; долеты засчитываются сразу. В журнале и аналитике каждая площадка отдельно.</div>
     ${list}
     <button class="addbtn" onclick="showReqPlatformSheet('')">+ Добавить площадку</button>
@@ -440,3 +448,53 @@ async function restorePaymentRequisite(id){
     else renderRequisitesAdmin();
   }catch(e){ toast("Ошибка соединения"); }
 }
+
+// Owner, 2026-12-11: pages belong to a platform (Реквизиты → Площадки → «Страницы»).
+function _reqActivePages(){
+  return (typeof MODELS !== "undefined" ? MODELS : []).filter(m=>m.active)
+    .slice().sort((a,b)=>String(a.name).localeCompare(String(b.name), "ru"));
+}
+function _reqPlatformPages(p){
+  const ids = new Set((p.page_ids || []).map(String));
+  return _reqActivePages().filter(m=>ids.has(String(m._uuid)));
+}
+function showReqPlatformPagesSheet(id){
+  const p = (REQ_PLATFORMS||[]).find(x=>String(x.id)===String(id));
+  if(!p) return;
+  const ids = new Set((p.page_ids || []).map(String));
+  const owner = {};
+  (REQ_PLATFORMS||[]).forEach(x=>(x.page_ids||[]).forEach(mid=>{ owner[String(mid)] = x.name; }));
+  const rows = _reqActivePages().map(m=>{
+    const on = ids.has(String(m._uuid));
+    const lock = on && p.is_system;
+    const other = !on && owner[String(m._uuid)] ? ` <span style="color:var(--hint);font-weight:600">· сейчас ${escapeHtml(owner[String(m._uuid)])}</span>` : "";
+    return `<label class="req-platform-pick${lock?" locked":""}">
+      <input type="checkbox" data-page="${escapeHtml(String(m._uuid))}" ${on?"checked":""} ${lock?"disabled":""}>
+      <span>${escapeHtml(m.name)}${other}</span>
+    </label>`;
+  }).join("");
+  showSheet(`<h3>Страницы · ${escapeHtml(p.name)}</h3>
+    <div style="font-size:11px;color:var(--hint);line-height:1.45;margin:-4px 0 10px">${p.is_system
+      ? "Отмеченная страница переедет на OnlyFans. Чтобы убрать страницу с OnlyFans, отметьте её у другой площадки."
+      : "Отмеченные страницы переедут на эту площадку. Снятые вернутся на OnlyFans."}</div>
+    <div class="req-platform-pick-list">${rows || `<div style="font-size:12px;color:var(--hint)">Нет активных страниц</div>`}</div>
+    <button class="sheetbtn" onclick='saveReqPlatformPages(${escapeHtml(jsArg(id))})'>Сохранить</button>
+    <button class="sheetbtn cancel" onclick="closeSheet();renderRequisitesAdmin()">Назад</button>`);
+}
+async function saveReqPlatformPages(id){
+  const ids = [...document.querySelectorAll(".req-platform-pick input[data-page]")].filter(x=>x.checked).map(x=>x.dataset.page);
+  try{
+    const r = await MiniAppApi.request(`/api/miniapp/platforms/${encodeURIComponent(id)}/pages`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model_ids: ids }),
+    });
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok){ toast(_platformErrorText(d)); return; }
+    await loadReqPlatforms();
+    if(typeof loadPeopleDomain === "function") await loadPeopleDomain(true).catch(()=>null);
+    closeSheet();
+    toast((d.changes||[]).length ? `Страницы сохранены ✓ (${d.changes.length})` : "Без изменений");
+    renderRequisitesAdmin();
+  }catch(_e){ toast("Ошибка соединения"); }
+}
+window.showReqPlatformPagesSheet = showReqPlatformPagesSheet;
+window.saveReqPlatformPages = saveReqPlatformPages;

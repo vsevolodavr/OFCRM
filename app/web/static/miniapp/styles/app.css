@@ -1487,3 +1487,15 @@ input.amount-expr-invalid,input.amount-expr-invalid:focus{border-color:var(--red
 .am-cell{background:var(--wa-40);border:1px solid var(--wa-80);border-radius:10px;padding:7px 9px;min-width:0}
 .am-cell small{display:block;font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:.4px;color:var(--hint)}
 .am-cell b{display:block;font-size:14px;font-weight:900;margin-top:2px;white-space:nowrap}
+
+/* Income form, owner 2026-12-11: source buttons with their own icons (OnlyFans, Fansly, KPI, Crypto). */
+.src-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:74px}
+.src-btn .src-ico{width:30px;height:30px;object-fit:contain;display:block}
+.src-btn .src-ico--text{font-size:24px;line-height:30px;width:auto;height:30px}
+.req-platform-ico{width:20px;height:20px}
+.req-platform-pages{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;font-size:10px}
+.req-platform-page{background:var(--wa-60);border-radius:999px;padding:2px 7px;font-weight:700;color:var(--text)}
+.req-platform-pick-list{max-height:52vh;overflow:auto;margin-bottom:10px}
+.req-platform-pick{display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:1px solid var(--wa-50);font-size:13px;font-weight:700;cursor:pointer}
+.req-platform-pick input{width:18px;height:18px;accent-color:var(--green);flex:0 0 auto}
+.req-platform-pick.locked{opacity:.75}

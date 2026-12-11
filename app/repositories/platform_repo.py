@@ -88,3 +88,33 @@ def set_archived(platform_id: str, archived: bool, conn=None):
 
 def delete_platform(platform_id: str, conn=None):
     pg_exec("DELETE FROM miniapp_platforms WHERE id::text=%s", (platform_id,), conn=conn)
+
+
+# ---- Pages of a platform (owner, 2026-12-11): a page belongs to one platform; NULL = OnlyFans (system). ----
+def page_platforms():
+    """{model_id: platform_id or None} for active pages."""
+    rows = pg_fetch(
+        """SELECT m.id::text AS model_id, m.name, ps.platform_id::text AS platform_id
+           FROM models m LEFT JOIN miniapp_model_page_settings ps ON ps.model_id = m.id
+           WHERE m.is_active = true"""
+    )
+    return rows
+
+
+def set_page_platform(model_id: str, platform_id: str | None, conn=None):
+    pg_exec(
+        """INSERT INTO miniapp_model_page_settings (model_id, platform_id, updated_at)
+           VALUES (%s, %s, now())
+           ON CONFLICT (model_id) DO UPDATE SET platform_id = EXCLUDED.platform_id, updated_at = now()""",
+        (model_id, platform_id),
+        conn=conn,
+    )
+
+
+def release_platform_pages(platform_id: str, system_id: str | None, conn=None):
+    """A deleted/archived platform's pages go back to OnlyFans."""
+    pg_exec(
+        "UPDATE miniapp_model_page_settings SET platform_id=%s, updated_at=now() WHERE platform_id::text=%s",
+        (system_id, platform_id),
+        conn=conn,
+    )

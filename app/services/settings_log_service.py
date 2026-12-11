@@ -43,6 +43,7 @@ def record_category_changes(changes, user_id: str | None):
 _KNOWN_SETTINGS = {
     "platform_create", "platform_rename", "platform_delete", "platform_restore",
     "page_group", "page_model_rename", "page_model_delete", "page_model_percent", "page_percent",
+    "page_platform",
 }
 
 

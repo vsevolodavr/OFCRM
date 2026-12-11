@@ -174,6 +174,8 @@ function apiModelToUi(m, i, prevByUuid){
     // Spec item 17: the model (person) this page belongs to.
     groupId: m.group_id || "",
     groupName: m.group_name || "",
+    // Platform of the page (Управление → Реквизиты → Площадки); empty = OnlyFans.
+    platformId: m.platform_id || "",
   };
 }
 
@@ -188,6 +190,19 @@ function applyModelGroupsFromApi(list){
 }
 function platformsList(){
   return PLATFORMS.length ? PLATFORMS.slice() : [{ id: "", name: "OnlyFans", isSystem: true }];
+}
+/** Platform id of a page; a page without a platform is on OnlyFans (system platform). */
+function modelPlatformId(m){
+  if(m && m.platformId) return String(m.platformId);
+  const sys = platformsList().find(p=>p.isSystem);
+  return sys ? String(sys.id || "") : "";
+}
+/** Icon of an income source (OnlyFans / Fansly / KPI / Crypto); other platforms use a generic one. */
+function incomeSourceIconHtml(kind){
+  const k = String(kind || "").toLowerCase();
+  const file = k === "onlyfans" ? "onlyfans" : (k === "fansly" ? "fansly" : (k === "kpi" ? "kpi" : (k === "crypto" ? "crypto" : "")));
+  if(!file) return `<span class="src-ico src-ico--text">💵</span>`;
+  return `<img class="src-ico" src="/static/miniapp/assets/income/${file}.svg" alt="" draggable="false">`;
 }
 /** Platform of an income entry: 'standard' entries carry it in subtype, empty = OnlyFans. "" for KPI/Crypto. */
 function platformOfEntry(typeId, subtype){

@@ -1083,7 +1083,8 @@ def _run_migrations_tail():
     # Platform is chosen per income entry (entry_subtype of a 'standard' entry; empty = OnlyFans), like a
     # requisite. A deleted platform that has entries is only archived, so old entries keep their name.
     _try_exec("ALTER TABLE miniapp_platforms ADD COLUMN IF NOT EXISTS archived_at timestamptz")
-    # miniapp_model_page_settings.platform_id (first version of item 2) is no longer used.
+    # miniapp_model_page_settings.platform_id: the platform of a page (owner, 2026-12-11), set in
+    # Управление → Реквизиты → Площадки; NULL = OnlyFans. Income form: platform first, then its pages.
     _try_exec(
         """CREATE TABLE IF NOT EXISTS miniapp_model_groups (
                id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1124,6 +1125,27 @@ def _run_migrations_tail():
         _exec(
             """INSERT INTO miniapp_schema_meta(key, value)
                VALUES ('miniapp_model_group_percent_v1', '1')
+               ON CONFLICT (key) DO UPDATE SET value='1', updated_at=now()"""
+        )
+    if pg_one("SELECT 1 AS ok FROM miniapp_schema_meta WHERE key='miniapp_platforms_v1'") and not pg_one(
+        "SELECT 1 AS ok FROM miniapp_schema_meta WHERE key='miniapp_page_platform_v1'"
+    ):
+        # One-time (owner, 2026-12-11): pages named "ФАНСЛИ ..."/"Fansly ..." go to Fansly, all others to OnlyFans.
+        _try_exec(
+            """INSERT INTO miniapp_model_page_settings (model_id, platform_id, updated_at)
+               SELECT m.id,
+                      CASE WHEN m.name ~* '(фансли|fansly)' THEN f.id ELSE o.id END,
+                      now()
+               FROM models m
+               CROSS JOIN (SELECT id FROM miniapp_platforms WHERE lower(name)='onlyfans') o
+               LEFT JOIN (SELECT id FROM miniapp_platforms WHERE lower(name)='fansly') f ON true
+               WHERE m.is_active = true
+               ON CONFLICT (model_id) DO UPDATE SET platform_id = EXCLUDED.platform_id, updated_at = now()
+               WHERE miniapp_model_page_settings.platform_id IS NULL"""
+        )
+        _exec(
+            """INSERT INTO miniapp_schema_meta(key, value)
+               VALUES ('miniapp_page_platform_v1', '1')
                ON CONFLICT (key) DO UPDATE SET value='1', updated_at=now()"""
         )
     if not pg_one("SELECT 1 AS ok FROM miniapp_schema_meta WHERE key='miniapp_platforms_v1'"):

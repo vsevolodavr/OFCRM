@@ -9,6 +9,7 @@ def get_models_sorted(include_inactive: bool = False):
         f"""SELECT m.*,
                   ps.group_id::text AS group_id,
                   mg.name AS group_name,
+                  ps.platform_id::text AS platform_id,
                   COALESCE(inc.total_earned, 0) AS total_earned,
                   COALESCE(inc.standard_earned, 0) AS standard_earned,
                   COALESCE(inc.alt_earned, 0) AS alt_earned,

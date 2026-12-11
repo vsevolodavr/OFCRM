@@ -1427,6 +1427,7 @@ function _settingsLogText(e){
     case "page_model_delete": return `Страницы модели ${q(e.subject)} разъединены`;
     case "page_model_percent": return e.before_value ? `% модели ${s}: ${escapeHtml(e.before_value)} → ${escapeHtml(e.after_value)}` : `% модели ${s}: ${escapeHtml(e.after_value)}`;
     case "page_percent": return `% страницы ${s}: ${escapeHtml(e.before_value || "—")} → ${escapeHtml(e.after_value)}`;
+    case "page_platform": return `Страница ${s}: площадка ${q(e.before_value)} → ${q(e.after_value)}`;
     case "platform_create": return `Новая площадка ${q(e.after_value)}`;
     case "platform_rename": return `Площадка ${q(e.before_value)} → ${q(e.after_value)}`;
     case "platform_delete": return `Площадка ${q(e.subject)} удалена`;

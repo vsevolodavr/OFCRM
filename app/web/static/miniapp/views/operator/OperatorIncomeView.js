@@ -81,8 +81,9 @@ function _legacySubtypeIdFromGroup(kind){
 }
 function incomeWizardSegments(){
   const segs = [];
-  if(S.incMod) segs.push({ level: "mod", label: S.incMod.name });
+  // Owner, 2026-12-11: the source (platform / KPI / Crypto) is chosen first, then the page.
   if(S.incType) segs.push({ level: "type", label: S.incType.label });
+  if(S.incMod) segs.push({ level: "mod", label: S.incMod.name });
   if(S.incSub && S.incType?.id !== "standard"){
     const subLabel = `${S.incSub.icon ? S.incSub.icon + " " : ""}${S.incSub.label || ""}`.trim();
     segs.push({ level: "sub", label: subLabel });
@@ -98,16 +99,16 @@ function incomeWizardSegments(){
 }
 function incomeBreadcrumbHtml(){
   const segs = incomeWizardSegments();
-  if(!segs.length) return `<div class="income-crumbs" style="color:var(--hint);font-weight:600">Выберите модель</div>`;
+  if(!segs.length) return `<div class="income-crumbs" style="color:var(--hint);font-weight:600">Новый доход</div>`;
   return `<div class="income-crumbs">${segs.map((s, i)=>`${i ? '<span class="income-crumbs-sep"> · </span>' : ""}<button type="button" class="income-crumbs-seg" onclick="incomeCrumbNav('${s.level}')">${escapeHtml(s.label)}</button>`).join("")}</div>`;
 }
 function incomeCrumbNav(level){
-  if(level === "mod"){
-    S.incType = null;
+  if(level === "type"){
+    S.incMod = null;
     S.incSub = null;
     S.incMeta = {};
     _resetIncomeScreenDraft();
-  } else if(level === "type"){
+  } else if(level === "mod"){
     S.incSub = null;
     S.incMeta = {};
     _resetIncomeScreenDraft();
@@ -200,26 +201,26 @@ function _repaintIncomeScreenAttachButton(){
 
 
 function renderIncomeStepBody(){
-  const incomeModels = getIncomeModelsForSelect();
+  if(!S.incType){
+    // Owner, 2026-12-11: first where the money came in (platforms from Реквизиты → Площадки, KPI, Crypto).
+    const platformButtons = platformsList().map(p=>`<button class="sbtn src-btn" onclick="iSetType('standard',${escapeHtml(JSON.stringify(p.name))})">${incomeSourceIconHtml(p.name)}<span>${escapeHtml(p.name)}</span></button>`).join("");
+    const typeCount = platformsList().length + 2;
+    return `<div class="scard"><div class="shead">Куда зашёл доход</div><div class="tgrid" style="grid-template-columns:repeat(${typeCount === 4 ? 2 : 3},1fr)">
+      ${platformButtons}
+      <button class="sbtn src-btn" onclick="iSetType('kpi','KPI')">${incomeSourceIconHtml("kpi")}<span>KPI</span></button>
+      <button class="sbtn src-btn" onclick="iSetType('alt','Crypto')">${incomeSourceIconHtml("crypto")}<span>Crypto</span></button>
+    </div></div>`;
+  }
   if(!S.incMod){
-    return `<div class="scard"><div class="shead">Модель</div>${
+    const incomeModels = incomeModelsForSource();
+    return `<div class="scard"><div class="shead">Страница</div>${
       incomeModels.length
         ? `<div class="mgrid">${incomeModels.map(m=>{
             const selectable = !!m.active || !!S.isAdmin;
-            return `<button class="sbtn${S.incMod?.id===m.id?" active":""}${!selectable?" disabled":""}" ${selectable?`onclick="iSetMod(${m.id},'${m.name.replace(/'/g,"\\'")}','${String(m._uuid).replace(/'/g,"\\'")}')"`:"disabled"}>${m.name}${!m.active?" · off":""}</button>`;
+            return `<button class="sbtn${!selectable?" disabled":""}" ${selectable?`onclick="iSetMod(${m.id},'${m.name.replace(/'/g,"\\'")}','${String(m._uuid).replace(/'/g,"\\'")}')"`:"disabled"}>${escapeHtml(m.name)}${!m.active?" · off":""}</button>`;
           }).join("")}</div>`
-        : `<div style="padding:0 14px 14px;font-size:12px;color:var(--hint)">Нет активных моделей для внесения дохода</div>`
+        : `<div style="padding:0 14px 14px;font-size:12px;color:var(--hint)">${S.incType.id === "standard" ? `На площадке ${escapeHtml(S.incType.label)} нет страниц. Их добавляют в Управление → Реквизиты → Площадки.` : "Нет активных моделей для внесения дохода"}</div>`
     }</div>`;
-  }
-  if(!S.incType){
-    // Spec item 2: one button per platform (OnlyFans, Fansly, ... from Управление → Реквизиты → Площадки).
-    const platformButtons = platformsList().map(p=>`<button class="sbtn" onclick="iSetType('standard',${escapeHtml(JSON.stringify(p.name))})">💵<br>${escapeHtml(p.name)}</button>`).join("");
-    const typeCount = platformsList().length + 2;
-    return `<div class="scard"><div class="shead">Тип дохода</div><div class="tgrid" style="grid-template-columns:repeat(${typeCount === 4 ? 2 : 3},1fr)">
-      ${platformButtons}
-      <button class="sbtn" onclick="iSetType('kpi','KPI')">🎯<br>KPI</button>
-      <button class="sbtn" onclick="iSetType('alt','Crypto')">💵<br>Crypto</button>
-    </div></div>`;
   }
   if(S.incType.id === "standard"){
     return `<div class="scard"><div class="shead">Сумма</div>
@@ -843,7 +844,7 @@ function renderIncomeForm(el){
     <div style="font-size:11px;color:var(--hint);text-align:center;padding:6px 0 0">Подтверждено сегодня: <b style="color:var(--green)">${fmtA(Number(incomeVm.totals?.today?.approved_amount || 0))}</b></div>
   </div>`;
 
-  const wizardFoot = S.incMod
+  const wizardFoot = (S.incMod || S.incType)
     ? `<button onclick="resetIncomeFlow()" style="background:none;border:none;color:var(--hint);font-size:13px;padding:8px;width:100%;cursor:pointer">Начать заново</button>`
     : "";
   const wizardHtml = renderIncomeWizardShell(renderIncomeStepBody(), wizardFoot);
@@ -1016,7 +1017,7 @@ function toggleIncomeHistory(){ S.incomeHistoryOpen=!S.incomeHistoryOpen; render
 
 function isIncomeFormExpanded(){
   if(S.isAdmin) return true;
-  return !!(S.incomeFormOpen || S.incMod || S.lateIncomeMode);
+  return !!(S.incomeFormOpen || S.incMod || S.incType || S.lateIncomeMode);
 }
 
 function toggleIncomeFormOpen(){
@@ -1049,11 +1050,26 @@ function iSetMod(id,name,uuid){
   if(!model){ toast("Модель не найдена"); return; }
   if(!S.isAdmin && !model.active){ toast("Модель отключена администратором"); return; }
   S.incMod={id:model.id,name:model.name,_uuid:model._uuid};
-  S.incType=null; S.incSub=null; S.incMeta={};
+  S.incSub=null; S.incMeta={};
   _resetIncomeScreenDraft();
   renderIncome();
 }
-function iSetType(id,label){ S.incType={id,label}; S.incSub=null; S.incMeta={}; _resetIncomeScreenDraft(); renderIncome(); }
+function iSetType(id,label){
+  S.incType={id,label}; S.incSub=null; S.incMeta={};
+  // The page list depends on the source: a page picked before that is not on this platform is dropped.
+  if(S.incMod && !incomeModelsForSource().some(m=>String(m._uuid)===String(S.incMod._uuid))) S.incMod=null;
+  _resetIncomeScreenDraft();
+  renderIncome();
+}
+/** Pages for the chosen source: a platform shows only its pages; KPI and Crypto show all pages. */
+function incomeModelsForSource(){
+  const all = getIncomeModelsForSelect() || [];
+  if(S.incType?.id !== "standard") return all;
+  const name = String(S.incType.label || "OnlyFans");
+  const platform = platformsList().find(p=>p.name === name);
+  if(!platform || !platform.id) return all;
+  return all.filter(m=>modelPlatformId(m) === String(platform.id));
+}
 function iSetSub(id,label,icon){ S.incSub={id,label,icon}; S.incMeta={}; _resetIncomeScreenDraft(); renderIncome(); }
 function setIncomeMeta(key,val){
   S.incMeta[key]=val;

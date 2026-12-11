@@ -84,6 +84,15 @@ def register_model_routes(bp):
             record_changes(payload.get("changes"), g.user_id)
         return jsonify_safe(payload, status)
 
+    @bp.route("/platforms/<platform_id>/pages", methods=["POST"])
+    @require_admin
+    def set_platform_pages_route(platform_id):
+        data = request.get_json(silent=True) or {}
+        payload, status = platform_service.set_platform_pages_payload(platform_id, data.get("model_ids"))
+        if status == 200:
+            record_changes(payload.get("changes"), g.user_id)
+        return jsonify_safe(payload, status)
+
     @bp.route("/platforms/<platform_id>/delete", methods=["POST"])
     @require_admin
     def delete_platform_route(platform_id):
