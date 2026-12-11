@@ -1452,3 +1452,7 @@ input.amount-expr-invalid,input.amount-expr-invalid:focus{border-color:var(--red
 .amount-expr-ops button:last-child{color:var(--blue)}
 /* Spec item 25: red "Отклонить" in the reject-reason sheet, both designs */
 .sheetbtn.sheetbtn-danger,html.ui-clean .sheetbtn.sheetbtn-danger{background:linear-gradient(135deg,#f87171,#dc2626)!important;border-color:#dc2626!important;color:#fff!important;box-shadow:none!important}
+
+/* Bottom nav: red counter on an icon (was inline in BottomNav.js; same look in the old design). */
+.ni-icon-wrap{position:relative;display:inline-flex;align-items:center;justify-content:center}
+.ni-badge{position:absolute;top:-9px;right:-16px;min-width:24px;height:24px;padding:0 6px;border-radius:999px;background:linear-gradient(180deg,#ff6b7a,#ef4444);color:#fff;font-size:11px;font-weight:900;display:flex;align-items:center;justify-content:center;border:2px solid rgba(10,16,30,.96);box-shadow:0 8px 18px rgba(239,68,68,.42),0 0 0 4px rgba(239,68,68,.16)}

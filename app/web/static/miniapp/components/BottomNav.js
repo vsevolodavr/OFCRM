@@ -36,9 +36,9 @@ function buildNav(){
       ? (n.id==="profile" ? adminProfileNotifCount : (n.id==="project" ? adminShiftNotifCount : 0))
       : (n.id==="profile" ? opNotifCount : 0);
     const iconWrap=notifCount>0
-      ?`<span style="position:relative;display:inline-flex;align-items:center;justify-content:center">
+      ?`<span class="ni-icon-wrap">
           ${icon}
-          <span style="position:absolute;top:-9px;right:-16px;min-width:24px;height:24px;padding:0 6px;border-radius:999px;background:linear-gradient(180deg,#ff6b7a,#ef4444);color:#fff;font-size:11px;font-weight:900;display:flex;align-items:center;justify-content:center;border:2px solid rgba(10,16,30,.96);box-shadow:0 8px 18px rgba(239,68,68,.42),0 0 0 4px rgba(239,68,68,.16)">${notifCount>9?"9+":notifCount}</span>
+          <span class="ni-badge">${notifCount>9?"9+":notifCount}</span>
         </span>`
       :icon;
     return `<button class="ni${S.page===n.id?" active":""}" id="ni-${n.id}" onclick="goPage('${n.id}')">${iconWrap}<span>${label}</span></button>`;

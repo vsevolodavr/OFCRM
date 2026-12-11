@@ -997,3 +997,7 @@ html.ui-clean [style*="rgba(3,18,40"],
 html.ui-clean [style*="rgba(7,13,28"]
 { background:var(--sec-2) !important; background-image:none !important; box-shadow:none !important; border-color:var(--line) !important; }
 /* NAVY-END */
+
+/* Dock nav counter: compact, stays inside the dock and does not cover the active tab's label. */
+html.ui-clean .ni-badge { top:-7px; right:-9px; min-width:18px; height:18px; padding:0 5px; font-size:10px; line-height:1; border:2px solid var(--sec); box-shadow:0 2px 6px rgba(239,68,68,.35); }
+html.ui-clean .ni.active .ni-icon-wrap + span { margin-left:13px; }
