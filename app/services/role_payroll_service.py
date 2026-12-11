@@ -1,4 +1,4 @@
-"""Spec item 27, part 4: payroll for roles (ships switched off: setting `payroll_enabled` = 0).
+"""Spec item 27, part 4: payroll for roles (always on, no switch: owner 2026-12-11).
 
 Per payroll period (1–15, 16–end of month, same as operators):
     amount = rate (rate, rate_percent) + percent × base revenue (rate_percent, percent)
@@ -25,11 +25,15 @@ def _money(v) -> Decimal:
 
 
 def enabled() -> bool:
-    return roles_repo.get_setting("payroll_enabled", "0") == "1"
+    return True
 
 
 def enabled_from() -> datetime | None:
     raw = roles_repo.get_setting("payroll_enabled_from", "")
+    if not raw:
+        # The first period that counts is the one in which role payroll first ran (never the past).
+        mark_enabled_now()
+        raw = roles_repo.get_setting("payroll_enabled_from", "")
     try:
         return datetime.fromisoformat(raw) if raw else None
     except ValueError:
@@ -38,7 +42,7 @@ def enabled_from() -> datetime | None:
 
 def mark_enabled_now():
     """First switch-on fixes the first period that counts (the current one)."""
-    if not enabled_from():
+    if not roles_repo.get_setting("payroll_enabled_from", ""):
         roles_repo.set_setting("payroll_enabled_from", payroll_period_for()["from"].isoformat())
 
 

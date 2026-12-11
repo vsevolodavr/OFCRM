@@ -167,7 +167,7 @@ def list_payload(with_pay: bool):
         "roles": roles,
         "people": people,
         "can_edit_pay": with_pay,
-        "roles_payroll_enabled": roles_repo.get_setting("payroll_enabled", "0") == "1",
+        "roles_payroll_enabled": True,
     }, 200
 
 

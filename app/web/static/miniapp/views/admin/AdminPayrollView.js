@@ -1769,11 +1769,6 @@ async function showPayrollSettingsSheet(){
   showSheet(`<h3>Настройки выплат</h3>
     <div class="field"><label>Комиссия с выплаты, %</label>
       <input id="payroll-commission-pct" inputmode="decimal" value="${String(s.commission_pct ?? 0).replace(".", ",")}" ${can ? "" : "disabled"} style="width:100%"></div>
-    <label class="payout-person-toggle" style="margin-bottom:6px">
-      <input type="checkbox" id="payroll-split-any" ${s.split_any_team ? "checked" : ""} ${can ? "" : "disabled"}>
-      <span>Разделять платёж с чатерами других команд</span>
-    </label>
-    <div style="font-size:11px;color:var(--hint);margin-bottom:10px">Каждая команда получает свою половину: в доход, в ЗП и в цель. Подтверждает админ.</div>
     ${can ? `<button class="okbtn" onclick="savePayrollSettings()">Сохранить</button>` : `<div style="font-size:12px;color:var(--hint)">Менять может только владелец.</div>`}
     <button class="sheetbtn cancel" onclick="closeSheet()">Закрыть</button>`);
 }
@@ -1781,9 +1776,8 @@ async function showPayrollSettingsSheet(){
 async function savePayrollSettings(){
   const pct = parseFloat(String(document.getElementById("payroll-commission-pct")?.value || "0").replace(",", "."));
   if(!(pct >= 0 && pct <= 50)){ toast("Комиссия от 0 до 50%"); return; }
-  const split = !!document.getElementById("payroll-split-any")?.checked;
   try{
-    const r = await PayrollApi.saveSettings({ commission_pct: pct, split_any_team: split });
+    const r = await PayrollApi.saveSettings({ commission_pct: pct });
     const d = await r.json().catch(()=>({}));
     if(!r.ok || !d.ok){ toast("Не удалось сохранить"); return; }
     S.payrollSettings = Object.assign({}, S.payrollSettings || {}, d);

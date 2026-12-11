@@ -250,7 +250,6 @@ function _renderRolesListPage(){
   const d = st.data;
   const head = `<div class="journal-header">
       <div style="font-size:14px;font-weight:900">Список ролей</div>
-      <div style="font-size:11px;color:var(--hint);margin-top:4px;line-height:1.4">Роль — это должность и оплата. Доступы новой роли выключены, включайте только нужное.</div>
     </div>`;
   let list;
   if(!d) list = `<div class="role-empty">${st.error ? "Не удалось загрузить роли" : "Загрузка..."}</div>`;
@@ -267,32 +266,9 @@ function _renderRolesListPage(){
         <div class="role-card-line">Сотрудников: ${r.people_count || 0}${r.app_access ? ` · доступов включено: ${perms} из ${ROLE_PERMISSION_LABELS.length}` : ""}</div>
       </button>`;
     }).join("") : `<div class="role-empty">Ролей пока нет. Например: Контент-менеджер, Рекламщик.</div>`)
-      + `<button class="addbtn" onclick="showRoleSheet('')">+ Новая роль</button>`
-      + (d.can_edit_pay ? _rolesPayrollToggleHtml(d) : "");
+      + `<button class="addbtn" onclick="showRoleSheet('')">+ Новая роль</button>`;
   }
   return `<div class="journal-shell">${head}<div class="journal-list">${list}</div></div>`;
-}
-
-function _rolesPayrollToggleHtml(d){
-  const on = !!d.roles_payroll_enabled;
-  return `<label class="role-switch-row" style="margin-top:12px">
-    <span style="flex:1;min-width:0"><span class="role-switch-title">Начислять ЗП по ролям</span>
-      <span class="role-switch-sub">${on ? "Включено: в Финансах → Зарплата есть вкладка «Роли»." : "Выключено: ставки и % ролей нигде не начисляются."}</span></span>
-    <input type="checkbox" ${on?"checked":""} onchange="setRolesPayrollEnabled(this.checked, this)">
-  </label>`;
-}
-
-async function setRolesPayrollEnabled(on, input){
-  if(on && !confirm("Включить начисление зарплаты по ролям? Ставки и % ролей появятся в Финансах → Зарплата → Роли с текущего периода.")){
-    if(input) input.checked = false;
-    return;
-  }
-  try{
-    await _rolesRequest("/roles/payroll-enabled", "POST", { enabled: !!on });
-    toast(on ? "ЗП по ролям включена" : "ЗП по ролям выключена");
-    S.rolesPayroll = null;
-    await _afterRolesChange();
-  }catch(e){ toast(e.message || "Ошибка"); if(input) input.checked = !on; }
 }
 
 function _roleBaseOptionsHtml(base, baseId){
@@ -329,8 +305,7 @@ function showRoleSheet(roleId){
         <select id="role-base-id">${_roleBaseOptionsHtml(base, r && r.percent_base_id)}</select></div>
     </div>` : `<div class="role-hint">Оплату роли меняет тот, у кого есть доступ к зарплатам.</div>`}
     <label class="role-switch-row">
-      <span style="flex:1;min-width:0"><span class="role-switch-title">Доступ к приложению</span>
-        <span class="role-switch-sub">Выключен — только карточка: имя, @username, реквизиты, ставка. Не касается тимлидов и операторов, у них свой вход.</span></span>
+      <span style="flex:1;min-width:0"><span class="role-switch-title">Доступ к приложению</span></span>
       <input type="checkbox" id="role-access" ${r && r.app_access ? "checked" : ""} onchange="_roleSheetSync()">
     </label>
     <div id="role-perms" class="role-perms">
@@ -397,7 +372,7 @@ async function deleteRole(roleId){
 Object.assign(window, {
   loadRoles, ensureRolesLoaded, adminRoleRowHtml, assignAdminRole, rolePeopleSectionHtml, rolesTopButtonHtml,
   showRolePersonSheet, _rolePersonRoleChanged, saveRolePerson, removeRolePerson, openRolesListPage,
-  setRolesPayrollEnabled, showRoleSheet, _roleSheetSync, saveRole, deleteRole,
+  showRoleSheet, _roleSheetSync, saveRole, deleteRole,
 });
 
 // ---- Item 27, part 4: Финансы → Зарплата → «Роли» (only when switched on) ----

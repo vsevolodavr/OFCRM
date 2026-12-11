@@ -53,18 +53,18 @@ class RolePayrollTests(unittest.TestCase):
         pid = svc.create_person_payload({"name": P + "Ann", "role_id": r["id"]}, None, True)[0]["person_id"]
         return r, pid
 
-    def test_switched_off_by_default(self):
+    def test_always_on_from_the_current_period(self):
         payload, _ = rp.payroll_payload()
-        self.assertFalse(payload["enabled"])
-        _, pid = self._person(pay_type="rate", rate=100)
-        self.assertEqual(rp.pay_payload(pid, payroll_period_for()["from"].isoformat(), None)[1], 409)
+        self.assertTrue(payload["enabled"])
+        periods = payload["periods"]
+        self.assertEqual(len(periods), 1)
+        self.assertTrue(periods[0]["is_current"])
 
     def test_rate_plus_percent_of_model(self):
         gid = self._group_with_income([(1000, "standard", "approved"), (234.56, "alt", "approved"),
                                        (500, "kpi", "approved"), (700, "standard", "pending_admin")])
         _, pid = self._person(pay_type="rate_percent", rate="150", percent_value="2.5",
                               percent_base="model_group", percent_base_id=gid)
-        svc.set_payroll_enabled_payload(True, None)
         period = rp.payroll_payload()[0]["periods"][0]
         self.assertTrue(period["is_current"])
         row = next(x for x in period["people"] if x["person_id"] == pid)
@@ -74,7 +74,6 @@ class RolePayrollTests(unittest.TestCase):
 
     def test_paid_period_is_frozen(self):
         r, pid = self._person(pay_type="rate", rate=100)
-        svc.set_payroll_enabled_payload(True, None)
         start = payroll_period_for()["from"].isoformat()
         self.assertEqual(rp.pay_payload(pid, start, None)[0]["amount"], 100.0)
         self.assertEqual(rp.pay_payload(pid, start, None)[1], 409)  # twice -> already paid
@@ -82,18 +81,14 @@ class RolePayrollTests(unittest.TestCase):
         row = next(x for x in rp.payroll_payload()[0]["periods"][0]["people"] if x["person_id"] == pid)
         self.assertEqual((row["status"], row["amount"]), ("paid", 100.0))
 
-    def test_only_periods_since_switch_on(self):
+    def test_start_period_is_fixed_once(self):
         self._person(pay_type="rate", rate=10)
-        svc.set_payroll_enabled_payload(True, None)
-        periods = rp.payroll_payload()[0]["periods"]
-        self.assertEqual(len(periods), 1)
-        # Switching off and on again keeps the first start.
+        first_payload = rp.payroll_payload()[0]
         first = roles_repo.get_setting("payroll_enabled_from")
-        svc.set_payroll_enabled_payload(False, None)
-        svc.set_payroll_enabled_payload(True, None)
+        self.assertTrue(first)
+        rp.payroll_payload()
         self.assertEqual(roles_repo.get_setting("payroll_enabled_from"), first)
-        self.assertEqual(rp.pay_payload("00000000-0000-0000-0000-000000000000", periods[0]["from"].isoformat(), None)[1], 404)
-
+        self.assertEqual(rp.pay_payload("00000000-0000-0000-0000-000000000000", first_payload["periods"][0]["from"].isoformat(), None)[1], 404)
 
 if __name__ == "__main__":
     unittest.main()

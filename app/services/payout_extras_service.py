@@ -101,7 +101,8 @@ def commission_pct() -> float:
 
 
 def split_any_team_enabled() -> bool:
-    return get_setting("split_any_team", "0") == "1"
+    """Spec item 11: a payment can always be split with any operator of the agency (no switch, owner 2026-12-11)."""
+    return True
 
 
 def operator_flags(operator_ids) -> dict[str, dict]:
@@ -323,7 +324,6 @@ def settings_payload():
     return {
         "ok": True,
         "commission_pct": commission_pct(),
-        "split_any_team": split_any_team_enabled(),
     }, 200
 
 
@@ -342,13 +342,6 @@ def update_settings_payload(data: dict, user_id: str):
         if before != pct:
             set_setting("commission_pct", f"{pct:g}", user_id)
             changes.append(("commission_pct", "Комиссия с выплаты", f"{before:g}%", f"{pct:g}%"))
-    if "split_any_team" in data:
-        on = bool(data.get("split_any_team"))
-        before = split_any_team_enabled()
-        if before != on:
-            set_setting("split_any_team", "1" if on else "0", user_id)
-            changes.append(("split_any_team", "Разделение платежа с другими командами",
-                            "вкл" if before else "выкл", "вкл" if on else "выкл"))
     if any(c[0] == "commission_pct" for c in changes):
         refresh_pending_totals()
     for setting, subject, b, a in changes:

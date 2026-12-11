@@ -1,4 +1,4 @@
-"""Spec item 11: splitting a payment with an operator of another team (owner switch, off by default)."""
+"""Spec item 11: a payment can be split with an operator of any team (always on)."""
 
 from app.services import income_split_service as s
 from app.services import payout_extras_service as px
@@ -13,15 +13,11 @@ def _call(partner="b"):
     )
 
 
-def test_other_team_refused_when_switch_off(monkeypatch):
-    monkeypatch.setattr(px, "split_any_team_enabled", lambda: False)
-    monkeypatch.setattr(s, "_same_primary_team", lambda a, b: False)
-    body, status = _call()
-    assert status == 403 and body["error"] == "split_partner_not_in_team"
-
-
-def test_other_team_allowed_when_switch_on_but_partner_must_exist(monkeypatch):
-    monkeypatch.setattr(px, "split_any_team_enabled", lambda: True)
+def test_partner_must_be_an_active_agency_operator(monkeypatch):
     monkeypatch.setattr(s, "list_agency_split_candidates", lambda op: [{"operator_id": "c"}])
     body, status = _call("b")
     assert status == 404 and body["error"] == "split_partner_not_found"
+
+
+def test_split_with_other_teams_is_always_on():
+    assert px.split_any_team_enabled() is True

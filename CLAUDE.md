@@ -74,8 +74,9 @@ Per item, in this order:
    a phone width. The owner does NOT review in the test copy: he reviews on production after deploy.
 7. Visual / display-only items (show existing data differently, filters, colors, labels): deploy after your
    checks pass and tell the owner what to look at. Items that change money or statuses (1, 4, 9, 11, 24,
-   27, parts of 25): ship them switched off or with defaults that change nothing (commission 0% etc.), so
-   turning them on is the owner's action in production; warn him explicitly before such a deploy.
+   27, parts of 25): warn the owner explicitly before such a deploy. Do NOT add on/off switches for a
+   feature unless the spec or the owner asks for one (owner, 2026-12-11); a setting the spec asks for
+   (e.g. commission %) keeps the spec's default. No explanatory hint texts under settings unless asked.
    Screenshots of the test copy as any user (no Telegram needed; isolated tool in `/opt/ofcrm-tools`,
    own venv/browser/libs, nothing installed system-wide):
    `/opt/ofcrm-tools/shot.sh <telegram_id> /opt/ofcrm-dev/.shots/x.png "goPage('profile');;js2" [wait_ms] [width]`
