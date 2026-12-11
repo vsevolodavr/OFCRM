@@ -282,6 +282,12 @@
     return S.fixTable;
   }
 
+  // «Закрепы» link at the bottom of the agency page (owner, admin, teamlead).
+  function fixationsLinkHtml(){
+    if(!S.isAdmin) return "";
+    return `<button class="addbtn management-shifts-link bonus-fix-link" onclick="openFixationsPage()">Закрепы</button>`;
+  }
+
   async function openFixationsPage(){
     const st = fixState();
     paintFixations();
@@ -470,7 +476,7 @@
     loadBonusMe, loadBonusOperator, renderBonusCard, bonusMountHtml, mountMyBonus, refreshBonusMounts, operatorBonusMountHtml,
     kpiSubtypesFilter, kpiFormHtml, kpiPayloadExtras, bonusError, isAutoShiftSub,
     checkShiftKpi, showShiftKpiSheet, fixShiftKpi, shiftKpiButtonHtml, beforeShiftClose,
-    openFixationsPage, setFixFilter, sortFixations: sortFix, openFixationCard, decideFixation, paintFixationsKeepFocus,
+    openFixationsPage, fixationsLinkHtml, setFixFilter, sortFixations: sortFix, openFixationCard, decideFixation, paintFixationsKeepFocus,
     showTeamSchemeSheet, saveTeamScheme, teamSchemeOf, bonusRulesHtml, saveBonusRules,
   });
 })(window);

@@ -1610,3 +1610,4 @@ input.amount-expr-invalid,input.amount-expr-invalid:focus{border-color:var(--red
 .bonus-scheme-opt span{font-size:11px;color:var(--hint);font-weight:600}
 .bonus-scheme-opt.active{border-color:var(--green);background:rgba(34,197,94,.12)}
 .tgrid>*{min-width:0;overflow-wrap:break-word}
+.bonus-fix-link{display:block;width:100%;margin:12px 0 4px}

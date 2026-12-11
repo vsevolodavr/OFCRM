@@ -1187,7 +1187,7 @@ function renderOwnerStatsPageV2Loaded(){
   el.innerHTML = ownerTeamShellV3(`${ownerAgencyGoalV3()}
     ${teamsToolbar}
     ${renderTeamsReorderList(teams, renderOwnerTeamCardV2, "owner-all") || `<div class="card"><div class="small muted">Команд пока нет</div></div>`}
-    <div id="insight-banners-agency" class="insight-banners-stack"></div>`);
+    <div id="insight-banners-agency" class="insight-banners-stack"></div>${typeof fixationsLinkHtml === "function" ? fixationsLinkHtml() : ""}`);
   afterRenderTeamsReorderMounts();
   renderInsightBannersForStats("insight-banners-agency", "agency", null);
   const reopenId=S.ownerSelectedTeamId||"";
@@ -1819,7 +1819,7 @@ function renderTeamleadStatsPage(){
     el.innerHTML = teamleadTeamShellV3(`${ownerAgencyGoalV3()}
       ${renderTeamsToolbarV3({ archiveCount: archiveCountBrowse, rosterCount: rosterCountBrowse, freeCount: freeCountBrowse, canCreate:false, reorderContext: "teamlead-browse", reorderCount: visibleTeams.length })}
       <div class="between" style="margin:4px 2px 8px"><div class="ct" style="margin:0;font-size:12px">Команды агентства</div><span class="badge blue">только просмотр</span></div>
-      ${renderTeamsReorderList(visibleTeams, renderTeamleadOverviewCardV2, "teamlead-browse") || `<div class="card"><div class="small muted">Команд пока нет</div></div>`}`);
+      ${renderTeamsReorderList(visibleTeams, renderTeamleadOverviewCardV2, "teamlead-browse") || `<div class="card"><div class="small muted">Команд пока нет</div></div>`}${typeof fixationsLinkHtml === "function" ? fixationsLinkHtml() : ""}`);
     afterRenderTeamsReorderMounts();
     return;
   }
@@ -1858,7 +1858,7 @@ function renderTeamleadStatsPage(){
     ? `<div class="between" style="margin:12px 2px 8px"><div class="ct" style="margin:0">Другие команды</div><span class="badge blue">только просмотр</span></div>${foreignTeams.map(renderTeamleadOverviewCardV2).join("")}`
     : "";
   el.innerHTML = teamleadTeamShellV3(`${leadToolbar}${switcher}${renderTeamleadSelectedTeamV2(team)}
-    ${otherAssignedBlock}${foreignBlock}`);
+    ${otherAssignedBlock}${foreignBlock}${typeof fixationsLinkHtml === "function" ? fixationsLinkHtml() : ""}`);
   afterRenderTeamsReorderMounts();
   renderInsightBannersForStats("insight-banners-team", "team", team.id);
   setTimeout(()=>drawOwnerTeamPeriodChart(team), 50);
@@ -2355,7 +2355,7 @@ function renderAdminStats(){
     </div>`;
   }).join("");
 
-  el.innerHTML=`${renderAgencyGoalCard()}${teamGoalCard}${statsGrid}${chartHtml}${opsHtml}<div id="insight-banners-admin" class="insight-banners-stack"></div>`;
+  el.innerHTML=`${renderAgencyGoalCard()}${teamGoalCard}${statsGrid}${chartHtml}${opsHtml}<div id="insight-banners-admin" class="insight-banners-stack"></div>${typeof fixationsLinkHtml === "function" ? fixationsLinkHtml() : ""}`;
   renderAdminInsightBanners();
 
   // Рисуем график
