@@ -23,8 +23,19 @@
     });
   }
 
+  // Item 27: teamlead who is also an operator switches the app between teamlead and operator mode.
+  function setOperatorMode(on) {
+    return global.MiniAppApi.request("/api/miniapp/auth/operator-mode", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ on: !!on }),
+      cache: "no-store",
+    });
+  }
+
   global.AuthApi = {
     browserLoginUrl: browserLoginUrl,
+    setOperatorMode: setOperatorMode,
     login: login,
   };
 })(window);

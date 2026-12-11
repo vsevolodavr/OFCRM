@@ -104,6 +104,7 @@ def apply_miniapp_session(
 
 
 def apply_view_as_session(owner_tg: int, user: dict, operator: dict | None, is_admin: bool) -> None:
+    session.pop("ma_operator_mode", None)
     session["ma_view_as_active"] = True
     session["ma_view_as_owner_tg"] = int(owner_tg)
     apply_miniapp_session(int(user.get("telegram_id") or 0), user, operator, is_admin)
@@ -137,6 +138,15 @@ def _apply_user_access(user: dict) -> tuple[bool, dict | None, bool, str, int]:
 
 
 def _build_auth_response(user: dict, operator: dict | None, is_admin: bool, tg_id: int):
+    # Item 27: teamlead + operator in one account; operator mode is a session flag (see decorators).
+    can_operator_mode = bool(is_admin and operator)
+    operator_mode = bool(can_operator_mode and session.get("ma_operator_mode"))
+    if not can_operator_mode:
+        session.pop("ma_operator_mode", None)
+    if operator_mode:
+        user = {**user, "role": "operator"}
+        is_admin = False
+        session["ma_is_admin"] = False
     scope = resolve_scope(user, to_str(operator["id"]) if operator else None)
     admin_permissions = get_admin_permissions(to_str(user["id"])) if is_admin else {}
     can_manage_admins = is_admin and has_admin_permission(
@@ -186,6 +196,8 @@ def _build_auth_response(user: dict, operator: dict | None, is_admin: bool, tg_i
         "can_view_analytics": can_view_analytics,
         "can_approve": can_approve,
         "can_delete_income": can_delete_income,
+        "can_operator_mode": can_operator_mode,
+        "operator_mode": operator_mode,
     }
 
 

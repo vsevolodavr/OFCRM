@@ -17,6 +17,23 @@ def register_auth_routes(bp):
         payload, status = auth_payload(request.get_json(silent=True) or {})
         return jsonify_safe(payload, status)
 
+    # Item 27: a teamlead who is also an operator switches between teamlead and operator mode.
+    @bp.route("/auth/operator-mode", methods=["POST"])
+    @require_auth
+    def operator_mode_route():
+        from app.db.pg import pg_one
+
+        user = pg_one("SELECT role FROM app_users WHERE id::text=%s", (str(g.user_id),))
+        if (user or {}).get("role") != "admin" or not g.operator_id:
+            return jsonify_safe({"ok": False, "error": "not_lead_operator"}, 403)
+        on = bool((request.get_json(silent=True) or {}).get("on"))
+        if on:
+            session["ma_operator_mode"] = True
+        else:
+            session.pop("ma_operator_mode", None)
+        session["ma_is_admin"] = not on
+        return jsonify_safe({"ok": True, "operator_mode": on}, 200)
+
     register_miniapp_read_routes(
         bp,
         require_auth=require_auth,

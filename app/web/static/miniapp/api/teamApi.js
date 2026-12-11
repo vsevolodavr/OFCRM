@@ -272,6 +272,13 @@
     listAdminUsers: listAdminUsers,
     createAdminUser: createAdminUser,
     updateAdminUser: updateAdminUser,
+    setLeadOperator: function(id, enabled){
+      return global.MiniAppApi.request(`/api/miniapp/admin/users/${id}/operator`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: !!enabled }),
+      });
+    },
     patchAdminUser: patchAdminUser,
     deleteAdminUser: deleteAdminUser,
     createModel: createModel,

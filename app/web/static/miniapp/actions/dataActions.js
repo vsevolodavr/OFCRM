@@ -454,6 +454,9 @@ function applyAuthPayload(data){
   S.adminPermissions = data.admin_permissions || {};
   S.adminCanApprove = data.can_approve !== false;
   S.adminCanDeleteIncome = data.can_delete_income === true;
+  // Item 27: teamlead who is also an operator; operatorMode = the app works as his operator account.
+  S.canOperatorMode = data.can_operator_mode === true || data.operator_mode === true;
+  S.operatorMode = data.operator_mode === true;
   if(data.display_name) S.me = data.display_name;
   window.MiniAppSessionStore?.bind(S);
   return true;

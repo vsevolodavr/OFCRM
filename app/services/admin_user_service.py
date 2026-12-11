@@ -32,8 +32,13 @@ def list_admin_users_payload():
            LEFT JOIN miniapp_admin_settings s ON s.user_id = u.id
            ORDER BY u.created_at"""
     )
+    from app.services.lead_operator_service import lead_operator_map
+
+    lead_ops = lead_operator_map()
     for user in users:
         user["is_owner"] = _user_is_owner(user)
+        # Item 27: teamlead who is also an operator (added field).
+        user["lead_operator_id"] = lead_ops.get(str(user["id"])) if user.get("role") == "admin" else None
     return {"ok": True, "users": users}, 200
 
 

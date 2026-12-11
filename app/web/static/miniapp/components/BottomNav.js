@@ -8,10 +8,12 @@ const NAV=[
   {id:"salary",    icon:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="14" rx="2"/><path d="M16 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0z"/><path d="M2 10h20"/></svg>', label:"Финансы", adminOnly:true},
   {id:"analytics", icon:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>', label:"Аналитика", adminOnly:true},
   {id:"project",   icon:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>', label:"Управление", adminOnly:true},
+  {id:"lead",      opModeOnly:true, icon:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>', label:"Тимлид"},
   {id:"profile",   icon:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>', label:"Профиль"},
 ];
 function buildNav(){
   const visible=NAV.filter(n=>{
+    if(n.opModeOnly && !(S.operatorMode && !S.isAdmin)) return false;
     if(n.id==="profile" && S.isAdmin) return false;
     if(n.adminOnly && !S.isAdmin) return false;
     if(n.opOnly && S.isAdmin) return false;
@@ -45,6 +47,7 @@ function buildNav(){
   }).join("");
 }
 async function goPage(p){
+  if(p==="lead"){ switchOperatorMode(false, "stats"); return; }
   if(p==="salary"){
     // A link may ask for a tab (e.g. Управление → Модели → "Зарплата" opens the models tab).
     S.salaryTab=S.salaryTabRequested||"ops";
@@ -66,3 +69,15 @@ async function goPage(p){
   if(p==="income" && typeof renderIncome === "function") renderIncome();
   if(p==="profile" && typeof renderProfile === "function") renderProfile();
 }
+
+// Item 27: a teamlead who is also an operator switches the whole app between his two roles.
+async function switchOperatorMode(on, page){
+  try{
+    const r = await AuthApi.setOperatorMode(on);
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok){ toast("Ошибка: "+(typeof humanizeApiError==="function" ? humanizeApiError(d.error, d.message) : (d.error||r.status))); return; }
+    try{ sessionStorage.setItem("ofbot.startPage", page || "stats"); }catch(_e){}
+    window.location.reload();
+  }catch(_e){ toast("Нет связи"); }
+}
+window.switchOperatorMode = switchOperatorMode;

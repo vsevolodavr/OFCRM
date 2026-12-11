@@ -397,6 +397,7 @@ function applyAdminsFromApiUsers(users) {
         can_view_other_teams: u.admin_can_view_other_teams !== false,
         can_view_analytics: u.admin_can_view_analytics !== false,
         can_delete_income: u.admin_can_delete_income === true,
+        lead_operator_id: u.lead_operator_id || null,
       });
     });
 }

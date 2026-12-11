@@ -13,6 +13,7 @@ SETTING_GROUPS = {
     "platform": "Площадки",
     "page": "Модели и страницы",
     "expense_category": "Категории расходов",
+    "role": "Роли",
 }
 
 _CATEGORY_ACTIONS = {"create", "rename", "merge", "archive", "unarchive", "delete"}

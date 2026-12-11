@@ -128,6 +128,12 @@ async function initAuth() {
 const BOOTSTRAP_TIMEOUT_MS = 12000;
 
 function resolveStartRoute(){
+  // Item 27: after switching teamlead/operator mode the app reloads and opens the page asked for.
+  try{
+    const asked = sessionStorage.getItem("ofbot.startPage") || "";
+    sessionStorage.removeItem("ofbot.startPage");
+    if(asked && typeof NAV !== "undefined" && NAV.some(n=>n.id===asked)) return asked;
+  }catch(_e){}
   if(typeof isCurrentOwner === "function" && isCurrentOwner()) return "dashboard";
   return "stats";
 }

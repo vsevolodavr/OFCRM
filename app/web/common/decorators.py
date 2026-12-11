@@ -55,6 +55,11 @@ def build_require_auth(
                 (to_str_fn(user["id"]),),
             )
             operator_id = to_str_fn(op["id"]) if op else None
+            # Item 27: a teamlead who is also an operator works in "operator mode" (session flag): every
+            # request is then handled exactly as for an operator (income rules, own data only).
+            if is_admin and operator_id and session.get("ma_operator_mode"):
+                is_admin = False
+                user = {**user, "role": "operator"}
             if not is_admin and not operator_id:
                 clear_session_fn()
                 return jsonify_fn({"ok": False, "error": "operator_not_configured"}, 403)

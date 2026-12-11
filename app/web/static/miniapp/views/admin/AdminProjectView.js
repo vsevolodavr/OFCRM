@@ -87,7 +87,12 @@ function renderProject(){
   </div>`;
 
   if(managementTab==="journal" && t==="journal"){
-    el.innerHTML=tabs+`<div id="management-journal"></div>
+    // Item 27: the teamlead is also an operator — same account, operator screens one tap away.
+    const leadOpBar = S.canOperatorMode ? `<div class="lead-op-bar" style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:10px">
+        <button class="addbtn" style="margin:0;background:rgba(34,197,94,.12);border-color:rgba(34,197,94,.35);color:var(--green)" onclick="switchOperatorMode(true,'income')">+ Внести доход</button>
+        <button class="addbtn" style="margin:0" onclick="switchOperatorMode(true,'profile')">Профиль оператора</button>
+      </div>` : "";
+    el.innerHTML=tabs+leadOpBar+`<div id="management-journal"></div>
       <button class="addbtn management-shifts-link" onclick="setManagementShifts()">Смены${shiftPendingTotal?` · ${shiftPendingTotal}`:""}</button>
       ${S.isAdmin ? `<button class="addbtn management-shifts-link" onclick="openSettingsLogPage()">Лог изменений</button>` : ""}`;
     if(typeof renderProfile==="function") renderProfile("management-journal");
@@ -368,6 +373,11 @@ function renderProject(){
             <div style="font-size:11px;font-weight:700;color:var(--text);margin-bottom:6px">${isOwner ? "owner" : "teamlead"}</div>
             ${accessLines}
           </div>
+          ${canEditThisAdmin ? `<label class="lead-op-toggle" style="display:flex;align-items:center;gap:9px;background:var(--wa-50);border-radius:9px;padding:9px 10px;margin-bottom:7px;cursor:pointer">
+            <input type="checkbox" ${a.lead_operator_id?"checked":""} onchange="toggleLeadOperator('${a._uuid}', this.checked, this)" style="width:18px;height:18px;accent-color:var(--orange)">
+            <span style="flex:1;min-width:0"><span style="display:block;font-size:12px;font-weight:700;color:var(--text)">Сделать оператором</span>
+            <span style="display:block;font-size:10px;color:var(--hint);line-height:1.35">Внесение дохода и профиль оператора в том же аккаунте</span></span>
+          </label>` : (a.lead_operator_id ? `<div style="font-size:11px;color:var(--hint);margin:0 2px 7px">Также оператор</div>` : "")}
           <button onclick="showAdminProfileSheet('${a._uuid}')" style="width:100%;height:32px;background:rgba(37,99,235,.12);border:1.5px solid rgba(37,99,235,.3);color:var(--blue);border-radius:9px;padding:6px;font-size:11px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-7 8-7s8 3 8 7"/></svg>
             Профиль
@@ -1440,6 +1450,12 @@ function _settingsLogText(e){
     case "page_model_percent": return e.before_value ? `% модели ${s}: ${escapeHtml(e.before_value)} → ${escapeHtml(e.after_value)}` : `% модели ${s}: ${escapeHtml(e.after_value)}`;
     case "page_percent": return `% страницы ${s}: ${escapeHtml(e.before_value || "—")} → ${escapeHtml(e.after_value)}`;
     case "page_platform": return `Страница ${s}: площадка ${q(e.before_value)} → ${q(e.after_value)}`;
+    case "role_operator": return e.after_value ? `${s}: теперь также оператор` : `${s}: больше не оператор`;
+    case "role_create": return `Новая роль ${q(e.subject)}: ${a}`;
+    case "role_update": return `Роль ${q(e.subject)}: ${b} → ${a}`;
+    case "role_delete": return `Роль ${q(e.subject)} удалена`;
+    case "role_assign": return e.after_value ? `${s}: роль ${q(e.after_value)}${e.before_value ? ` (была ${q(e.before_value)})` : ""}` : `${s}: роль ${q(e.before_value)} снята`;
+    case "role_person": return e.after_value ? `Добавлен ${s} (${a})` : `Убран ${s}`;
     case "platform_create": return `Новая площадка ${q(e.after_value)}`;
     case "platform_rename": return `Площадка ${q(e.before_value)} → ${q(e.after_value)}`;
     case "platform_delete": return `Площадка ${q(e.subject)} удалена`;
@@ -1698,3 +1714,24 @@ window.openModelGroupAnalytics = openModelGroupAnalytics;
 window.openModelGroupPayroll = openModelGroupPayroll;
 window.saveModelGroup = saveModelGroup;
 window.deleteModelGroupConfirm = deleteModelGroupConfirm;
+
+
+// Item 27: "Сделать оператором" — the teamlead gets an operator profile in the same account.
+async function toggleLeadOperator(adminId, enabled, input){
+  if(!canManageAdmins()){ toast("No access"); if(input) input.checked=!enabled; return; }
+  const a = ADMINS.find(x => String(x._uuid) === String(adminId));
+  if(input) input.disabled = true;
+  try{
+    const r = await TeamApi.setLeadOperator(adminId, enabled);
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok){ toast("Ошибка: "+humanizeApiError(d.error, d.message)); if(input) input.checked=!enabled; return; }
+    if(a) a.lead_operator_id = d.operator_id || null;
+    toast(enabled ? (d.team ? `Оператор в команде «${d.team.name}»` : "Теперь также оператор") : "Больше не оператор");
+    if(String(adminId)===String(S.meUserId)) S.canOperatorMode = !!enabled;
+    if(typeof loadPeopleDomain === "function") loadPeopleDomain(true).catch(()=>null);
+    renderProject();
+  }catch(_e){
+    toast("Нет связи"); if(input) input.checked=!enabled;
+  }finally{ if(input) input.disabled = false; }
+}
+window.toggleLeadOperator = toggleLeadOperator;

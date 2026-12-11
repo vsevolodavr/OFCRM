@@ -6,6 +6,7 @@ from app.services.admin_user_service import (
     list_admin_users_payload,
     update_admin_user_payload,
 )
+from app.services.lead_operator_service import set_lead_operator_payload
 from app.web.common.responses import jsonify_safe
 from app.web.miniapp_auth import (
     clean_name,
@@ -14,6 +15,12 @@ from app.web.miniapp_auth import (
     require_admin_permission,
     to_str,
 )
+
+
+def _user_name(user_id) -> str:
+    from app.db.pg import pg_one
+    row = pg_one("SELECT display_name FROM app_users WHERE id::text=%s", (str(user_id),))
+    return (row or {}).get("display_name") or ""
 
 
 def _actor_is_owner() -> bool:
@@ -62,4 +69,15 @@ def register_admin_user_routes(bp):
             clean_name_fn=clean_name,
             actor_is_owner=_actor_is_owner(),
         )
+        return jsonify_safe(payload, status)
+
+    # Item 27: a teamlead who is also an operator (same account).
+    @bp.route("/admin/users/<user_id>/operator", methods=["POST"])
+    @require_admin_permission("can_manage_admins")
+    def set_lead_operator_route(user_id):
+        payload, status = set_lead_operator_payload(user_id, request.get_json(silent=True) or {}, g.user_id)
+        if status == 200:
+            from app.services.settings_log_service import record
+            after = "оператор" if payload.get("operator_id") else ""
+            record("role_operator", _user_name(user_id), "" if after else "оператор", after, g.user_id)
         return jsonify_safe(payload, status)
