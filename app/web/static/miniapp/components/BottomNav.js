@@ -34,8 +34,8 @@ function leadOperatorNav(){
   }
   const items=leadIds.filter(id=>byId[id]).map(id=>({...byId[id], leadItem:true,
     go: S.isAdmin ? id : "lead:"+id, active: S.isAdmin && S.page===id}));
-  items.push({...byId.income, leadItem:true, label:"Доход", go: S.isAdmin ? "op_income" : "income", active: !S.isAdmin && S.page==="income"});
-  items.push({...byId.profile, leadItem:true, label:"Профиль", go: S.isAdmin ? "op_profile" : "profile", active: !S.isAdmin && S.page==="profile"});
+  items.push({...byId.income, leadItem:true, label:"Доход", go: S.isAdmin ? "op:income" : "income", active: !S.isAdmin && S.page==="income"});
+  items.push({...byId.profile, leadItem:true, label:"Профиль", go: S.isAdmin ? "op:profile" : "profile", active: !S.isAdmin && S.page==="profile"});
   return items;
 }
 function buildNav(){
@@ -77,10 +77,11 @@ function buildNav(){
   }).join("");
 }
 async function goPage(p){
-  if(p==="lead"){ switchOperatorMode(false, "stats"); return; }
-  if(String(p).startsWith("lead:")){ switchOperatorMode(false, String(p).slice(5)); return; }
-  if(p==="op_income"){ switchOperatorMode(true, "income"); return; }
-  if(p==="op_profile"){ switchOperatorMode(true, "profile"); return; }
+  if(p==="lead"){ return setLeadOpContext(false, "stats"); }
+  if(String(p).startsWith("lead:")){ return setLeadOpContext(false, String(p).slice(5)); }
+  if(String(p).startsWith("op:")){ return setLeadOpContext(true, String(p).slice(3)); }
+  if(p==="op_income"){ return setLeadOpContext(true, "income"); }
+  if(p==="op_profile"){ return setLeadOpContext(true, "profile"); }
   if(p==="salary"){
     // A link may ask for a tab (e.g. Управление → Модели → "Зарплата" opens the models tab).
     S.salaryTab=S.salaryTabRequested||"ops";
@@ -103,13 +104,61 @@ async function goPage(p){
   if(p==="profile" && typeof renderProfile === "function") renderProfile();
 }
 
-// Item 27: a teamlead who is also an operator switches the whole app between his two roles.
+// Item 27: a teamlead who is also an operator. Operator pages ("Доход", "Профиль") run with the operator role
+// (every request from them is sent as operator), teamlead pages with the teamlead role. No reload: data of
+// both roles is kept, the role of the app is switched with the page.
+// The "income" and "profile" screens exist for both roles (the teamlead journal is his "profile" screen):
+// each role keeps its own copy, swapped with the role.
+function _swapLeadOpScreens(fromOp, toOp){
+  const st = window.MiniAppStore;
+  if(!st || !st.getScreenData || fromOp === toOp) return;
+  S.__ctxScreens = S.__ctxScreens || { lead:{}, op:{} };
+  ["profile","income"].forEach(r=>{
+    const e = st.getScreenData(r);
+    if(!e) return;
+    S.__ctxScreens[fromOp ? "op" : "lead"][r] = { vm:e.vm, status:e.status, error:e.error, updatedAt:e.updatedAt };
+    const saved = S.__ctxScreens[toOp ? "op" : "lead"][r];
+    Object.assign(e, saved || { vm:null, status:"idle", error:null, updatedAt:0 });
+  });
+}
+async function setLeadOpContext(op, page){
+  op = !!op;
+  if(!S.canOperatorMode) return goPage(page);
+  if(op === !!S.__opCtx){ return goPage(page); }
+  if(op && !S.__opAuth){
+    S.__opCtx = true;
+    try{
+      const r = await AuthApi.login(window.MiniAppTelegram ? MiniAppTelegram.initData() : "");
+      const d = await r.json().catch(()=>({}));
+      if(!r.ok || !d.ok || d.operator_mode !== true) throw new Error(d.error || "operator_mode");
+      S.__opAuth = d;
+    }catch(_e){
+      S.__opCtx = false;
+      toast("Не удалось открыть страницы оператора");
+      return;
+    }
+  }
+  _swapLeadOpScreens(S.isAdmin === false, op);
+  S.__opCtx = op;
+  const auth = op ? S.__opAuth : S.__leadAuth;
+  if(auth) applyAuthPayload(auth);
+  S.__opCtx = op;
+  // Lists whose content depends on the role (refresh quietly in the background).
+  Promise.resolve(typeof loadPaymentRequisites === "function" ? loadPaymentRequisites(S.isAdmin) : null).catch(()=>null);
+  if(op) Promise.resolve(typeof loadShiftSession === "function" ? loadShiftSession() : null).catch(()=>null);
+  if(typeof buildNav === "function") buildNav();
+  return goPage(page);
+}
+window.setLeadOpContext = setLeadOpContext;
+
 async function switchOperatorMode(on, page){
+  return setLeadOpContext(on, page);
+}
+async function _switchOperatorModeReload(on, page){
   try{
     const r = await AuthApi.setOperatorMode(on);
     const d = await r.json().catch(()=>({}));
     if(!r.ok || !d.ok){ toast("Ошибка: "+(typeof humanizeApiError==="function" ? humanizeApiError(d.error, d.message) : (d.error||r.status))); return; }
-    try{ localStorage.setItem("ofbot.operatorMode", on ? "1" : "0"); }catch(_e){}
     try{ sessionStorage.setItem("ofbot.startPage", page || "stats"); }catch(_e){}
     window.location.reload();
   }catch(_e){ toast("Нет связи"); }

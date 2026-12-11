@@ -457,6 +457,8 @@ function applyAuthPayload(data){
   // Item 27: teamlead who is also an operator; operatorMode = the app works as his operator account.
   S.canOperatorMode = data.can_operator_mode === true || data.operator_mode === true;
   S.operatorMode = data.operator_mode === true;
+  if(data.operator_mode === true) S.__opAuth = data;
+  else if(data.role === "admin" && S.canOperatorMode) S.__leadAuth = data;
   if(data.display_name) S.me = data.display_name;
   window.MiniAppSessionStore?.bind(S);
   return true;
@@ -1717,8 +1719,9 @@ function _screenQueryKey(route){
   if(route === "stats") return "screen:stats";
   if(route === "salary") return "screen:salary";
   if(route === "analytics") return "screen:analytics:" + String(S.analyticsPeriod || "month");
-  if(route === "income") return "screen:income";
-  if(route === "profile") return "screen:profile";
+  // Item 27: a teamlead-operator has both a teamlead and an operator "income"/"profile" screen.
+  if(route === "income") return "screen:income" + (S.__opCtx ? ":op" : "");
+  if(route === "profile") return "screen:profile" + (S.__opCtx ? ":op" : "");
   if(route === "project") return "screen:project";
   if(route === "dashboard"){
     const p = ensureOwnerDashboardPeriod();

@@ -18,13 +18,16 @@
     if (!String(url).startsWith("/api/miniapp/")) return next;
 
     const initData = global.MiniAppTelegram ? global.MiniAppTelegram.initData() : "";
-    let opMode = "";
-    try { opMode = global.localStorage.getItem("ofbot.operatorMode") || ""; } catch (_e) {}
-    if (!initData && !opMode) return next;
-
     const headers = new Headers(next.headers || (typeof input !== "string" && input.headers) || {});
-    // Item 27: teamlead + operator mode survives a lost session cookie (Telegram Web).
-    if (opMode && !headers.has("X-MiniApp-Operator-Mode")) headers.set("X-MiniApp-Operator-Mode", opMode === "1" ? "1" : "0");
+    // Item 27: a teamlead who is also an operator. The role is chosen per request by the page he is on
+    // (S.__opCtx = an operator page), so both sets of pages live in one app without a reload.
+    if (!headers.has("X-MiniApp-Operator-Mode")) {
+      let op = !!(global.S && global.S.__opCtx);
+      const screen = String(url).match(/\/api\/miniapp\/screens\/([a-z_]+)/);
+      // Teamlead-only screens (prefetched in the background) always go with the teamlead role.
+      if (screen && global.S && global.S.canOperatorMode && !["income", "profile"].includes(screen[1])) op = false;
+      headers.set("X-MiniApp-Operator-Mode", op ? "1" : "0");
+    }
     if (!initData) return Object.assign({}, next, { headers: headers });
     if (!headers.has("X-Telegram-Init-Data")) headers.set("X-Telegram-Init-Data", initData);
     const viewAsToken = String(global.MiniAppViewAsToken || "").trim();
