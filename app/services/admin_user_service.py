@@ -70,18 +70,17 @@ def create_admin_user_payload(
         return {"ok": False, "error": "invalid role"}, 400
 
     existing = pg_one("SELECT * FROM app_users WHERE telegram_id = %s", (tg_id_int,))
+    promoted_operator_id = None
     if existing and existing.get("role") != role:
         if role == "admin":
+            # Item 27 (owner 2026-12-11): an operator is promoted to teamlead and stays an operator
+            # ("Сделать оператором" is on): same operator row, team membership, income, payroll and history.
             op_exists = pg_one(
                 "SELECT id FROM operators WHERE user_id=%s AND is_active=true",
                 (to_str_fn(existing["id"]),),
             )
             if op_exists:
-                return {
-                    "ok": False,
-                    "error": "admin_conflict_operator_exists",
-                    "message": "Этот Telegram ID уже назначен оператором. Сначала удалите его из операторов.",
-                }, 409
+                promoted_operator_id = to_str_fn(op_exists["id"])
         if role == "operator" and existing.get("role") == "admin":
             return {
                 "ok": False,
@@ -89,7 +88,11 @@ def create_admin_user_payload(
                 "message": "Этот Telegram ID уже назначен администратором. Сначала удалите его из админов.",
             }, 409
 
-    resolved_name = name or tg_name or clean_name_fn(existing.get("display_name") if existing else "") or f"id:{tg_id_int}"
+    if promoted_operator_id:
+        # Keep the name the agency already uses for this person.
+        resolved_name = name or clean_name_fn(existing.get("display_name")) or tg_name or f"id:{tg_id_int}"
+    else:
+        resolved_name = name or tg_name or clean_name_fn(existing.get("display_name") if existing else "") or f"id:{tg_id_int}"
     resolved_username = tg_username or clean_username_fn(existing.get("username") if existing else "") or None
 
     if existing:
@@ -114,7 +117,10 @@ def create_admin_user_payload(
         )
     if role == "admin":
         upsert_admin_permissions(to_str_fn(user["id"]), {}, to_str_fn(current_user_id))
-    return {"ok": True, "user": user}, 200
+    out = {"ok": True, "user": user}
+    if promoted_operator_id:
+        out["promoted_operator_id"] = promoted_operator_id
+    return out, 200
 
 
 def delete_admin_user_payload(user_id: str, *, current_user_id: str, to_str_fn, actor_is_owner: bool = False):

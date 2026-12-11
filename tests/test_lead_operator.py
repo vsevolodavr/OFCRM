@@ -83,5 +83,49 @@ class LeadOperatorTests(unittest.TestCase):
             self.assertEqual(r["scope_role"], "operator")
 
 
+    def test_promote_operator_to_teamlead_keeps_operator(self):
+        """An existing operator added as teamlead: same operator row, team stint and income stay."""
+        from app.services.admin_user_service import create_admin_user_payload, delete_admin_user_payload
+
+        u = _admin()
+        uid = str(u["id"])
+        pg_exec("UPDATE app_users SET role='operator' WHERE id=%s", (uid,))
+        op = pg_one(
+            """INSERT INTO operators (user_id, telegram_username, display_name, is_active)
+               VALUES (%s, 'auto_test_lead27', 'AUTO_TEST_lead', true) RETURNING *""",
+            (uid,),
+        )
+        team = pg_one("SELECT id FROM miniapp_teams WHERE is_active=true ORDER BY created_at LIMIT 1")
+        if team:
+            pg_exec("""INSERT INTO miniapp_team_members (team_id, operator_id, role, is_primary, joined_at)
+                       VALUES (%s, %s, 'operator', true, now() - interval '30 days')""", (team["id"], op["id"]))
+        before = pg_one("SELECT joined_at FROM miniapp_team_members WHERE operator_id=%s AND is_active", (op["id"],))
+
+        def call(role):
+            return create_admin_user_payload(
+                {"telegram_id": TG, "role": role},
+                current_user_id=uid, to_str_fn=lambda v: str(v) if v is not None else "",
+                clean_name_fn=lambda v: (v or "").strip(), clean_username_fn=lambda v: (v or "").strip(),
+                fetch_telegram_user_profile_fn=lambda _tg: {},
+            )
+
+        payload, status = call("admin")
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["promoted_operator_id"], str(op["id"]))
+        row = pg_one("SELECT role, status, display_name FROM app_users WHERE id=%s", (uid,))
+        self.assertEqual((row["role"], row["status"], row["display_name"]), ("admin", "active", "AUTO_TEST_lead"))
+        self.assertTrue(pg_one("SELECT is_active FROM operators WHERE id=%s", (op["id"],))["is_active"])
+        self.assertEqual(lead_operator_map().get(uid), str(op["id"]))  # "Сделать оператором" is on
+        after = pg_one("SELECT joined_at FROM miniapp_team_members WHERE operator_id=%s AND is_active", (op["id"],))
+        self.assertEqual(before, after)  # same team stint, nothing left/joined
+
+        # Removing him from teamleads makes him a plain operator again (same row).
+        self.assertEqual(delete_admin_user_payload(uid, current_user_id="00000000-0000-0000-0000-000000000000",
+                                                   to_str_fn=str, actor_is_owner=True)[1], 200)
+        row = pg_one("SELECT role, status FROM app_users WHERE id=%s", (uid,))
+        self.assertEqual((row["role"], row["status"]), ("operator", "active"))
+        self.assertTrue(pg_one("SELECT is_active FROM operators WHERE id=%s", (op["id"],))["is_active"])
+
+
 if __name__ == "__main__":
     unittest.main()

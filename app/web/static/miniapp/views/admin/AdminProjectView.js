@@ -675,7 +675,7 @@ async function confirmAddAdmin(){
     closeSheet();
     await (typeof loadPeopleDomain === "function" ? loadPeopleDomain(true) : loadRealData());
     renderProject();
-    toast("Тимлид добавлен ✓");
+    toast(d.promoted_operator_id ? "Оператор стал тимлидом и остаётся оператором ✓" : "Тимлид добавлен ✓");
   }catch(e){ toast("Ошибка соединения"); }
 }
 
