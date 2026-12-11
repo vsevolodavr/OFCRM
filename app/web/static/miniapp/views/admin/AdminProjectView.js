@@ -1513,10 +1513,7 @@ function modelGroupsBlockHtml(){
   }).join("");
   return `<div style="background:var(--sec);border-radius:12px;padding:10px 11px;margin-bottom:10px;border:1px solid var(--wa-60)">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-      <div>
-        <div style="font-size:13px;font-weight:900">Группы</div>
-        <div style="font-size:10px;color:var(--hint);margin-top:1px">Несколько моделей одного человека. В аналитике — одной строкой с общей суммой.</div>
-      </div>
+      <div style="font-size:13px;font-weight:900">Группы</div>
     </div>
     ${rows}
     <button class="addbtn" style="margin:10px 0 0" onclick="showModelGroupSheet('')">+ Объединить в группу</button>
