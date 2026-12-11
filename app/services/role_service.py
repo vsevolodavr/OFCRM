@@ -308,6 +308,10 @@ def assign_user_role_payload(target_user_id: str, role_id, user_id: str | None):
 def set_payroll_enabled_payload(enabled: bool, user_id: str | None):
     before = roles_repo.get_setting("payroll_enabled", "0") == "1"
     roles_repo.set_setting("payroll_enabled", "1" if enabled else "0")
+    if enabled:
+        from app.services.role_payroll_service import mark_enabled_now
+
+        mark_enabled_now()
     if before != bool(enabled):
         record("role_payroll", "ЗП по ролям", "вкл" if before else "выкл", "вкл" if enabled else "выкл", user_id)
     return {"ok": True, "roles_payroll_enabled": bool(enabled)}, 200

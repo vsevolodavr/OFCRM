@@ -1533,3 +1533,11 @@ input.amount-expr-invalid,input.amount-expr-invalid:focus{border-color:var(--red
 .role-perms-title{font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin:2px 0 6px}
 .role-perm{display:flex;align-items:center;gap:9px;padding:6px 0;font-size:12px;font-weight:600;color:var(--text);cursor:pointer}
 .role-perm input{width:17px;height:17px;accent-color:var(--orange)}
+.role-pay-period{background:var(--sec);border-radius:16px;padding:10px;margin-bottom:10px}
+.role-pay-period-head{display:flex;justify-content:space-between;gap:8px;font-size:11px;font-weight:800;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin:2px 2px 8px}
+.role-pay-row{background:var(--wa-50);border-radius:12px;padding:9px 10px;margin-bottom:7px}
+.role-pay-main{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:3px}
+.role-pay-amount{font-size:16px;font-weight:900;color:var(--orange);white-space:nowrap}
+.role-pay-amount.paid{color:var(--green)}
+.role-pay-status{font-size:11px;font-weight:700;color:var(--green);margin-top:6px}
+.role-pay-btn{background:rgba(34,197,94,.12);border-color:rgba(34,197,94,.35);color:var(--green)}

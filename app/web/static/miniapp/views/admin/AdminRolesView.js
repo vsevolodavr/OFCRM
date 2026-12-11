@@ -65,6 +65,8 @@ async function _rolesRequest(path, method, body){
       can_manage_payroll_disabled: "Нет доступа к зарплатам",
       name_required: "Введите имя",
       role_not_found: "Роль не найдена",
+      already_paid: "Уже выплачено",
+      roles_payroll_disabled: "ЗП по ролям выключена",
     }[d.error];
     throw new Error(msg || (typeof humanizeApiError === "function" ? humanizeApiError(d.error, d.message) : (d.error || r.status)));
   }
@@ -397,3 +399,75 @@ Object.assign(window, {
   showRolePersonSheet, _rolePersonRoleChanged, saveRolePerson, removeRolePerson, openRolesListPage,
   setRolesPayrollEnabled, showRoleSheet, _roleSheetSync, saveRole, deleteRole,
 });
+
+// ---- Item 27, part 4: Финансы → Зарплата → «Роли» (only when switched on) ----
+function ensureRolesPayrollLoaded(force){
+  if(typeof canManagePayroll === "function" && !canManagePayroll()) return;
+  S.rolesPayroll = S.rolesPayroll || { data: null, loading: false };
+  const st = S.rolesPayroll;
+  if(st.loading || (st.data && !force)) return;
+  st.loading = true;
+  MiniAppApi.request(`/api/miniapp/roles/payroll?_ts=${Date.now()}`, { cache: "no-store" })
+    .then(r=>r.json().then(d=>({ r, d })))
+    .then(({ r, d })=>{ if(r.ok && d.ok) st.data = d; })
+    .catch(()=>null)
+    .finally(()=>{
+      st.loading = false;
+      if(S.page === "salary" && typeof renderSalary === "function" && (S.salaryTab === "roles" || (st.data && st.data.enabled))) renderSalary();
+    });
+}
+
+function rolesPayrollTabVisible(){
+  return !!(S.rolesPayroll && S.rolesPayroll.data && S.rolesPayroll.data.enabled);
+}
+
+function rolesPayrollHtml(){
+  const st = S.rolesPayroll || {};
+  const d = st.data;
+  if(!d) return `<div class="role-empty">Загрузка...</div>`;
+  if(!d.enabled) return `<div class="role-empty">ЗП по ролям выключена. Включается в Управление → Команда → Роли → «Список ролей».</div>`;
+  if(!(d.periods || []).length) return `<div class="role-empty">Пока нет периодов.</div>`;
+  const money = (v)=> typeof fmtA === "function" ? fmtA(Number(v||0)) : `$${Number(v||0).toFixed(2)}`;
+  return d.periods.map(p=>{
+    const people = p.people || [];
+    const rows = people.length ? people.map(x=>{
+      const pct = x.percent ? `${+(x.percent*100).toFixed(2)}% с ${escapeHtml(x.base_label)} (${money(x.base_amount)}) = ${money(x.percent_amount)}` : "";
+      const parts = [x.rate_amount ? `ставка ${money(x.rate_amount)}` : "", pct].filter(Boolean).join(" + ");
+      const paid = x.status === "paid";
+      return `<div class="role-pay-row">
+        <div class="role-pay-main">
+          <div style="min-width:0">
+            <div class="role-person-name">${escapeHtml(x.name)}</div>
+            <div class="role-person-line">${escapeHtml(x.role_name)}${x.telegram_username ? ` · @${escapeHtml(x.telegram_username)}` : ""}</div>
+          </div>
+          <div class="role-pay-amount ${paid ? "paid" : ""}">${money(x.amount)}</div>
+        </div>
+        <div class="role-person-line">${parts || "—"}</div>
+        ${x.requisites ? `<div class="role-person-line">Реквизиты: ${escapeHtml(x.requisites)}</div>` : ""}
+        ${paid
+          ? `<div class="role-pay-status">✓ Выплачено${x.paid_by_name ? ` · ${escapeHtml(x.paid_by_name)}` : ""}${x.paid_at && typeof fmtDT === "function" ? ` · ${fmtDT(x.paid_at)}` : ""}</div>`
+          : `<button class="role-btn role-pay-btn" onclick="payRolePerson('${x.person_id}','${escapeHtml(String(p.from))}','${escapeHtml(x.name).replace(/'/g,"&#39;")}',${Number(x.amount||0)},${p.is_current?1:0})">Выплатить ${money(x.amount)}</button>`}
+      </div>`;
+    }).join("") : `<div class="role-empty">Нет сотрудников с оплачиваемой ролью.</div>`;
+    return `<div class="role-pay-period">
+      <div class="role-pay-period-head">
+        <span>${escapeHtml(p.label)}${p.is_current ? " · идёт" : ""}</span>
+        <span>${p.pending_total ? `к выплате ${money(p.pending_total)}` : "всё выплачено"}</span>
+      </div>
+      ${rows}
+    </div>`;
+  }).join("");
+}
+
+async function payRolePerson(personId, periodFrom, name, amount, isCurrent){
+  const money = typeof fmtA === "function" ? fmtA(amount) : `$${amount}`;
+  const warn = isCurrent ? "\nПериод ещё идёт: сумма зафиксируется на сегодня и потом не изменится." : "";
+  if(!confirm(`Выплатить ${name} ${money}?${warn}`)) return;
+  try{
+    await _rolesRequest("/roles/payroll/pay", "POST", { person_id: personId, period_from: periodFrom });
+    toast("Выплата записана ✓");
+    ensureRolesPayrollLoaded(true);
+  }catch(e){ toast(e.message || "Ошибка"); }
+}
+
+Object.assign(window, { ensureRolesPayrollLoaded, rolesPayrollTabVisible, rolesPayrollHtml, payRolePerson });

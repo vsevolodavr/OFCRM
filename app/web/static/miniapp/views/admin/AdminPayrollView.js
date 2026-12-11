@@ -83,7 +83,8 @@ function renderSalary(){
   const salaryTabs=t!=="expenses"?`<div class="salary-tabs-row"><div class="tabs salary-tabs salary-tabs--with-sort">
       <button class="tab ${t==="ops"?"active":""}" onclick="S.salaryTab='ops';renderSalary();prefetchBulkPayrollData()">👤 Операторы</button>
       <button class="tab ${t==="mods"?"active":""}" onclick="S.salaryTab='mods';renderSalary();prefetchBulkPayrollData()">⭐ Модели</button>
-    </div>${amountSortToggleBtn(t==="mods" ? "salaryMods" : "salaryOps", "renderSalary")}</div>`:"";
+      ${typeof rolesPayrollTabVisible === "function" && rolesPayrollTabVisible() ? `<button class="tab ${t==="roles"?"active":""}" onclick="S.salaryTab='roles';renderSalary()">🧩 Роли</button>` : ""}
+    </div>${t==="roles" ? "" : amountSortToggleBtn(t==="mods" ? "salaryMods" : "salaryOps", "renderSalary")}</div>`:"";
 
   const financeSummary=vm.finance_summary||{};
   const monthlyPayroll=Number(financeSummary.payroll_total||0);
@@ -98,7 +99,8 @@ function renderSalary(){
     </div>
   </div>`;
 
-  const salaryPeriodSummary=`<div class="salary-period-summary">
+  if(typeof ensureRolesPayrollLoaded === "function") ensureRolesPayrollLoaded();
+  let salaryPeriodSummary=`<div class="salary-period-summary">
     <div class="salary-period-summary-card"><b>${escapeHtml(shortPayrollPeriodLabel(previousPeriodLabel)||"1–15")}</b><em>${fmtA(previousPeriodRevenue)}</em><strong>-${fmtA(previousPeriodTotal)}</strong></div>
     <div class="salary-period-summary-card"><b>${escapeHtml(shortPayrollPeriodLabel(currentPeriodLabel)||"16–31")}</b><em>${fmtA(currentPeriodRevenue)}</em><strong>-${fmtA(currentPeriodTotal)}</strong></div>
     <button class="salary-period-summary-payroll" onclick="showPayrollSummary()">ЗП${hasPreviousPending?`<i>!</i>`:""}</button>
@@ -187,6 +189,11 @@ function renderSalary(){
     }
   }
 
+  if(t==="roles" && typeof rolesPayrollHtml === "function"){
+    // Item 27: payroll of roles (only when switched on in «Список ролей»).
+    salaryPeriodSummary = "";
+    cards = rolesPayrollHtml();
+  }
   const shell = el.querySelector(".salary-page[data-salary-shell]");
   if(!shell){
     el.innerHTML=`<div class="salary-page goal-cards-scope" data-salary-shell>${header}${outerTabs}<div id="salary-content-mount">${salaryPeriodSummary}${salaryTabs}<div class="salary-list">${cards}</div></div></div>`;

@@ -69,3 +69,18 @@ def register_role_routes(bp):
         from app.web.routes.payroll_routes import invalidate_payroll_cache
         invalidate_payroll_cache()
         return jsonify_safe(payload, status)
+
+    @bp.route("/roles/payroll", methods=["GET"])
+    @require_admin_permission("can_manage_payroll")
+    def roles_payroll_route():
+        from app.services.role_payroll_service import payroll_payload
+
+        return jsonify_safe(*payroll_payload())
+
+    @bp.route("/roles/payroll/pay", methods=["POST"])
+    @require_admin_permission("can_manage_payroll")
+    def roles_payroll_pay_route():
+        from app.services.role_payroll_service import pay_payload
+
+        d = _body()
+        return jsonify_safe(*pay_payload(d.get("person_id"), d.get("period_from"), g.user_id))
