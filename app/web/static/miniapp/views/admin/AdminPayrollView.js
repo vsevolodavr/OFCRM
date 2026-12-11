@@ -684,14 +684,22 @@ function renderBulkPayrollGroupsHtml(d){
       const checkCell=pickMode
         ? `<input type="checkbox" class="payroll-bulk-early-check" ${checked?"checked":""} onchange="toggleBulkEarlyPickMany('${ids.join(",").replace(/'/g,"\\'")}')">`
         : "";
-      return `<div class="payroll-bulk-early-row ${pickMode?"with-check":""}">
+      // Item 17 (Vlad's comment): a model row opens its pages with their own numbers.
+      const open = !!(e._group && (S.bulkEarlyOpenGroups||{})[e._group]);
+      const toggle = e._group ? ` onclick="toggleBulkEarlyGroup('${String(e._group).replace(/'/g,"\\'")}')" style="cursor:pointer"` : "";
+      const pagesHtml = open ? `<div class="payroll-bulk-early-pages">${(e._items||[]).map(pg=>`<div class="payroll-bulk-early-page">
+          <div style="min-width:0"><div class="payroll-bulk-early-page-name">${escapeHtml(pg.entity_name||"")}</div>
+          <div class="payroll-bulk-early-metrics">${renderBulkIncomeMetricsLine(pg)}</div></div>
+          <div class="payroll-bulk-early-page-amt">${fmtA(pg.total_amount||0)}</div>
+        </div>`).join("")}</div>` : "";
+      return `<div class="payroll-bulk-early-item"><div class="payroll-bulk-early-row ${pickMode?"with-check":""}">
         ${checkCell}
-        <div class="payroll-bulk-early-main">
-          <div class="payroll-bulk-early-name">${escapeHtml(bulkPayrollKind()==="operators"?operatorNameOnly(e.entity_name):(e.entity_name||""))}</div>
+        <div class="payroll-bulk-early-main"${toggle}>
+          <div class="payroll-bulk-early-name">${escapeHtml(bulkPayrollKind()==="operators"?operatorNameOnly(e.entity_name):(e.entity_name||""))}${e._group?` <span class="payroll-bulk-early-pages-count">${(e._items||[]).length} стр. ${open?"▴":"▾"}</span>`:""}</div>
           <div class="payroll-bulk-early-metrics">${renderBulkIncomeMetricsLine(e)}</div>
         </div>
-        <div class="payroll-bulk-early-amt">${fmtA(e.total_amount||0)}</div>
-      </div>`;
+        <div class="payroll-bulk-early-amt"${toggle}>${fmtA(e.total_amount||0)}</div>
+      </div>${pagesHtml}</div>`;
     }).join("")}</div>
   </div>`:"";
   return `<div class="payroll-bulk-total">
@@ -717,7 +725,7 @@ function _bulkMergeModelItems(items, idField){
     if(!grp){ out.push({ ...item, _ids: [String(item[idField] || "")], _pages: [] }); return; }
     let m = byGroup.get(grp.id);
     if(!m){
-      m = { ...item, entity_name: grp.name, total_amount: 0, revenue_amount: 0, period_standard_earned: 0, period_alt_earned: 0, bonus_amount: 0, _ids: [], _pages: [], _group: grp.id };
+      m = { ...item, entity_name: grp.name, total_amount: 0, revenue_amount: 0, period_standard_earned: 0, period_alt_earned: 0, bonus_amount: 0, _ids: [], _pages: [], _items: [], _group: grp.id };
       byGroup.set(grp.id, m);
       out.push(m);
     }
@@ -730,6 +738,7 @@ function _bulkMergeModelItems(items, idField){
     m.is_adjustment = m.is_adjustment || item.is_adjustment;
     m._ids.push(String(item[idField] || ""));
     m._pages.push(`${escapeHtml(item.entity_name || "")} ${fmtA(item.total_amount || 0)}`);
+    m._items.push(item);
   });
   return out;
 }
@@ -750,6 +759,12 @@ function toggleBulkEarlyPickMany(idsCsv){
   ids.forEach(id=>{ if(allOn) delete map[id]; else map[id] = true; });
   renderBulkPayrollSheet();
 }
+function toggleBulkEarlyGroup(groupId){
+  S.bulkEarlyOpenGroups = S.bulkEarlyOpenGroups || {};
+  S.bulkEarlyOpenGroups[groupId] = !S.bulkEarlyOpenGroups[groupId];
+  renderBulkPayrollSheet();
+}
+window.toggleBulkEarlyGroup = toggleBulkEarlyGroup;
 window.toggleBulkPayoutSelectMany = toggleBulkPayoutSelectMany;
 window.toggleBulkEarlyPickMany = toggleBulkEarlyPickMany;
 
