@@ -59,7 +59,8 @@ Order agreed with the owner (2026-12-08), simple → complex, items with money c
 - Stage 2, existing data shown in more detail: 15, 12, 22, 16, 21, 3, 19, 7, 23.
 - Stage 3, new functions with small DB changes: 5, 6, 25.
 - Stage 4, model structure: 2 + 17 together, then 26 (log).
-- Last, money calculations: 1, 11, 4, 24, 27, 9, 8.
+- Last, money calculations: 1, 11, 4, 24, 27, 9.
+- Item 8 (Leadlock auto-check via API/OCR) is dropped from the plan by the owner (2026-12-11). Do not build it.
 
 Per item, in this order:
 1. `scripts/ofcrm_test_db_refresh.sh`, then `scripts/ofcrm_compare.sh` must say `identical`
@@ -72,7 +73,7 @@ Per item, in this order:
 6. Check on the test address yourself in all three roles (operator/"чатер", admin/teamlead, owner) and on
    a phone width. The owner does NOT review in the test copy: he reviews on production after deploy.
 7. Visual / display-only items (show existing data differently, filters, colors, labels): deploy after your
-   checks pass and tell the owner what to look at. Items that change money or statuses (1, 4, 8, 9, 11, 24,
+   checks pass and tell the owner what to look at. Items that change money or statuses (1, 4, 9, 11, 24,
    27, parts of 25): ship them switched off or with defaults that change nothing (commission 0% etc.), so
    turning them on is the owner's action in production; warn him explicitly before such a deploy.
    Screenshots of the test copy as any user (no Telegram needed; isolated tool in `/opt/ofcrm-tools`,
@@ -94,7 +95,7 @@ Hard rules for these changes:
 - Every money change that a person makes (commission, platforms, page binding, categories, rates) should
   leave a trace (item 26 builds the log; until then don't destroy previous values).
 - Income create/approve still runs through `api_miniapp_legacy.py` via `income_legacy_bridge.py`:
-  items 1, 8, 11, 25 touch it. Move the logic into services when you change it; don't fork it in two.
+  items 1, 11, 25 touch it. Move the logic into services when you change it; don't fork it in two.
 - Payroll answers are cached in files (`/tmp/ofbot_payroll_cache` in prod, TTL 15 min);
   `deploy.sh` clears them when it restarts web, so new payroll rules show at once.
 - Front-end: no build step; production JS is live the moment `deploy.sh` merges. Keep old API fields
@@ -105,7 +106,7 @@ Hard rules for these changes:
 - `/opt/ofbot-release` (client projects) does not get these changes; ask the owner before touching it.
 - Spec inconsistencies to confirm with Vlad before coding: item 9 rate 20%/23% vs 25% in items 24/27
   examples; item 9 says shifts 100+/250+ need no confirmation but its mockup shows them in a queue.
-  Leadlock API fields and the Tiger Points PDF (DOC-OP-003) are not in the spec page.
+  The Tiger Points PDF (DOC-OP-003) is not in the spec page.
 
 ## Known state (2026-12-08)
 
