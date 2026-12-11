@@ -1116,6 +1116,20 @@ def _run_migrations_tail():
                VALUES ('miniapp_platforms_v1', '1')
                ON CONFLICT (key) DO UPDATE SET value='1', updated_at=now()"""
         )
+    # Spec item 26: log of money settings changes (who, when, before, after).
+    _try_exec(
+        """CREATE TABLE IF NOT EXISTS miniapp_settings_log (
+               id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+               setting text NOT NULL,
+               subject text NOT NULL DEFAULT '',
+               before_value text NOT NULL DEFAULT '',
+               after_value text NOT NULL DEFAULT '',
+               user_id uuid REFERENCES app_users(id) ON DELETE SET NULL,
+               created_at timestamptz NOT NULL DEFAULT clock_timestamp()
+           )"""
+    )
+    _try_exec("CREATE INDEX IF NOT EXISTS idx_miniapp_settings_log_created ON miniapp_settings_log(created_at DESC)")
+    _try_exec("ALTER TABLE miniapp_settings_log ALTER COLUMN created_at SET DEFAULT clock_timestamp()")
     for key in [
         "income_screens_v1",
         "miniapp_alt_subtypes_20260429",

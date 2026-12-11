@@ -1,0 +1,58 @@
+"""Spec item 26: log of money settings changes — commission (item 4), platforms, page binding to models,
+expense categories. Who, when, what it was and what it became. Seen by the owner and team leads."""
+
+import logging
+
+from app.repositories import settings_log_repo as repo
+
+log = logging.getLogger(__name__)
+
+# setting key prefix -> filter group shown in the UI
+SETTING_GROUPS = {
+    "commission": "Комиссия",
+    "platform": "Площадки",
+    "page": "Страницы и модели",
+    "expense_category": "Категории расходов",
+}
+
+_CATEGORY_ACTIONS = {"create", "rename", "merge", "archive", "unarchive", "delete"}
+
+
+def _s(value) -> str:
+    return str(value if value is not None else "")[:300]
+
+
+def record(setting: str, subject: str, before, after, user_id: str | None):
+    """Writes one log row. Never breaks the change itself: errors are only logged."""
+    try:
+        repo.insert_entry(_s(setting), _s(subject), _s(before), _s(after), user_id)
+    except Exception:
+        log.exception("settings log write failed: %s", setting)
+
+
+def record_category_changes(changes, user_id: str | None):
+    for c in changes or []:
+        action = c.get("action")
+        if action not in _CATEGORY_ACTIONS:
+            continue
+        subject = c.get("before") or c.get("after") or ""
+        record(f"expense_category_{action}", subject, c.get("before") or "", c.get("after") or "", user_id)
+
+
+def record_model_changes(changes, user_id: str | None):
+    mapping = {"page_platform": "page_platform", "page_group": "page_group", "platform": "platform_create", "model_group_name": "page_model_rename"}
+    for c in changes or []:
+        key = mapping.get(c.get("setting"))
+        if key:
+            record(key, c.get("subject") or "", c.get("before") or "", c.get("after") or "", user_id)
+
+
+def list_log_payload(group: str = "", user_id: str = ""):
+    prefix = group if group in SETTING_GROUPS else ""
+    rows = repo.list_entries(prefix, (user_id or "").strip())
+    return {
+        "ok": True,
+        "entries": rows,
+        "groups": [{"id": k, "label": v} for k, v in SETTING_GROUPS.items()],
+        "authors": repo.list_authors(),
+    }, 200

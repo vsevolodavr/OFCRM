@@ -96,7 +96,9 @@ def create_expense_payload(data: dict, expense_id: str, user_id: str):
     # Spec item 6: a category typed in the expense form joins the managed list.
     try:
         from app.services.expense_category_service import ensure_category
-        ensure_category(expense_type, user_id)
+        from app.services.settings_log_service import record
+        if ensure_category(expense_type, user_id):
+            record("expense_category_create", expense_type, "", expense_type, user_id)
     except Exception:
         logging.getLogger(__name__).exception("expense category upsert failed")
     return {"ok": True, "expense": row}, 200

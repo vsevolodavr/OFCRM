@@ -41,9 +41,13 @@ def apply_page_settings(model_id: str, data: dict, user_id: str | None):
         if not cur:
             return [], "not_found"
         platform_id, group_id = cur.get("platform_id"), cur.get("group_id")
+        created_platform = ""
         if "platform_name" in data and _clean_name(data.get("platform_name")):
             name = _clean_name(data.get("platform_name"))
-            row = models_repo.get_platform_by_name(name, conn=conn) or models_repo.insert_platform(name, user_id, conn=conn)
+            row = models_repo.get_platform_by_name(name, conn=conn)
+            if not row:
+                row = models_repo.insert_platform(name, user_id, conn=conn)
+                created_platform = (row or {}).get("name") or ""
             if not row:
                 return [], "platform_not_saved"
             platform_id = row["id"]
@@ -68,6 +72,8 @@ def apply_page_settings(model_id: str, data: dict, user_id: str | None):
         models_repo.delete_empty_model_groups(conn=conn)
     default_platform = (models_repo.list_platforms() or [{"name": "OnlyFans"}])[0]["name"]
     changes = []
+    if created_platform:
+        changes.append({"setting": "platform", "subject": created_platform, "before": "", "after": created_platform})
     before_p = cur.get("platform_name") or default_platform
     after_p = new.get("platform_name") or default_platform
     if before_p != after_p:

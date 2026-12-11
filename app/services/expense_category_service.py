@@ -35,7 +35,8 @@ def ensure_category(name: str, user_id: str | None = None):
     """Called when an expense is saved with a typed (maybe new) category."""
     name = _clean_name(name)
     if name:
-        repo.insert_category(name, user_id)
+        return repo.insert_category(name, user_id)
+    return None
 
 
 def create_category_payload(data: dict, user_id: str | None):

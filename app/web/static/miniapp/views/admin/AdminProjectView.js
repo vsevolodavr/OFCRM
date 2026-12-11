@@ -88,7 +88,8 @@ function renderProject(){
   if(managementTab==="journal" && t==="journal"){
     el.innerHTML=tabs+`<div id="management-journal"></div>
       <button class="addbtn management-shifts-link" onclick="setManagementShifts()">Смены${shiftPendingTotal?` · ${shiftPendingTotal}`:""}</button>
-      ${S.isAdmin && typeof openExpenseCategoriesPage === "function" ? `<button class="addbtn management-shifts-link" onclick="openExpenseCategoriesPage()">Категории расходов</button>` : ""}`;
+      ${S.isAdmin && typeof openExpenseCategoriesPage === "function" ? `<button class="addbtn management-shifts-link" onclick="openExpenseCategoriesPage()">Категории расходов</button>` : ""}
+      ${S.isAdmin ? `<button class="addbtn management-shifts-link" onclick="openSettingsLogPage()">Лог изменений</button>` : ""}`;
     if(typeof renderProfile==="function") renderProfile("management-journal");
     schedulePersist();
     return;
@@ -1463,3 +1464,81 @@ function setManagementShifts(){
   S.managementSubtab="shifts";
   S.projTab="shifts";
 }
+
+// ---- Spec item 26: "Лог изменений" of money settings (owner, team leads) ----
+function _settingsLogText(e){
+  const q = (s)=>`«${escapeHtml(s)}»`;
+  const b = escapeHtml(e.before_value || ""), a = escapeHtml(e.after_value || ""), s = escapeHtml(e.subject || "");
+  switch(String(e.setting || "")){
+    case "expense_category_create": return `Категория ${q(e.after_value || e.subject)} создана`;
+    case "expense_category_rename": return `Категория ${q(e.before_value)} → ${q(e.after_value)}`;
+    case "expense_category_merge": return `Категория ${q(e.before_value)} объединена с ${q(e.after_value)}`;
+    case "expense_category_archive": return `Категория ${q(e.subject)} в архив`;
+    case "expense_category_unarchive": return `Категория ${q(e.subject)} возвращена из архива`;
+    case "expense_category_delete": return `Категория ${q(e.subject)} удалена`;
+    case "page_platform": return `Площадка ${s}: ${b} → ${a}`;
+    case "page_group":
+      if(!e.before_value) return `Страница ${s} привязана к ${q(e.after_value)}`;
+      if(!e.after_value) return `Страница ${s} отвязана от ${q(e.before_value)}`;
+      return `Страница ${s}: ${q(e.before_value)} → ${q(e.after_value)}`;
+    case "page_model_rename": return `Модель ${q(e.before_value)} → ${q(e.after_value)}`;
+    case "platform_create": return `Новая площадка ${q(e.after_value)}`;
+    default: return `${escapeHtml(e.setting)} ${s}: ${b} → ${a}`;
+  }
+}
+
+function _renderSettingsLogPage(){
+  const st = S.settingsLog || {};
+  const d = st.data;
+  const head = `<div class="journal-header">
+      <div style="font-size:14px;font-weight:900;margin-bottom:8px">Лог изменений</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <select onchange="setSettingsLogFilter('group', this.value)">
+          <option value="">Все настройки</option>
+          ${((d && d.groups) || []).map(g=>`<option value="${escapeHtml(g.id)}" ${st.group===g.id?"selected":""}>${escapeHtml(g.label)}</option>`).join("")}
+        </select>
+        <select onchange="setSettingsLogFilter('user', this.value)">
+          <option value="">Все сотрудники</option>
+          ${((d && d.authors) || []).map(u=>`<option value="${escapeHtml(u.id)}" ${st.user===u.id?"selected":""}>${escapeHtml(u.name || "—")}</option>`).join("")}
+        </select>
+      </div>
+    </div>`;
+  let list;
+  if(!d) list = `<div style="font-size:12px;color:var(--hint);padding:12px 4px">${st.error ? "Не удалось загрузить лог" : "Загрузка..."}</div>`;
+  else if(!(d.entries || []).length) list = `<div class="empty"><div class="empty-icon">📭</div><div>Изменений пока нет</div></div>`;
+  else list = `<div class="card" style="padding:2px 12px">${d.entries.map(e=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--wa-50)">
+      <div style="min-width:0">
+        <div style="font-size:12px;font-weight:800;line-height:1.35">${_settingsLogText(e)}</div>
+        <div style="font-size:10px;color:var(--hint);margin-top:2px">${escapeHtml(e.user_name || "—")}</div>
+      </div>
+      <div style="font-size:10px;color:var(--hint);white-space:nowrap">${typeof fmtDT === "function" ? fmtDT(e.created_at) : escapeHtml(String(e.created_at || ""))}</div>
+    </div>`).join("")}</div>`;
+  return `<div class="journal-shell">${head}<div class="journal-list">${list}</div></div>`;
+}
+
+function _paintSettingsLogPage(){
+  if(typeof openJournalSubpage === "function") openJournalSubpage("settings-log", _renderSettingsLogPage, { replace: true });
+}
+
+async function openSettingsLogPage(){
+  S.settingsLog = S.settingsLog || { group: "", user: "" };
+  S.settingsLog.data = null; S.settingsLog.error = false;
+  _paintSettingsLogPage();
+  const st = S.settingsLog;
+  const q = new URLSearchParams({ group: st.group || "", user: st.user || "", _ts: String(Date.now()) });
+  try{
+    const r = await MiniAppApi.request(`/api/miniapp/settings-log?${q.toString()}`, { cache: "no-store" });
+    const d = await r.json().catch(()=>({}));
+    if(r.ok && d.ok) st.data = d; else st.error = true;
+  }catch(_e){ st.error = true; }
+  _paintSettingsLogPage();
+}
+
+function setSettingsLogFilter(kind, value){
+  S.settingsLog = S.settingsLog || {};
+  S.settingsLog[kind === "user" ? "user" : "group"] = String(value || "");
+  openSettingsLogPage();
+}
+
+window.openSettingsLogPage = openSettingsLogPage;
+window.setSettingsLogFilter = setSettingsLogFilter;

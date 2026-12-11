@@ -71,8 +71,8 @@ class ExpenseCategoriesTests(unittest.TestCase):
         self.assertEqual(row["expenses_count"], 1)
         self.assertEqual(_expenses(PREFIX + "arch"), 1)
         # list order: archived after active
-        names = [r["name"] for r in listed["categories"]]
-        self.assertTrue(all(not r["archived"] for r in listed["categories"][: names.index(PREFIX + "arch")]))
+        flags = [bool(r["archived"]) for r in listed["categories"]]
+        self.assertEqual(flags, sorted(flags))
 
     def test_delete_only_without_expenses(self):
         payload, status = svc.create_category_payload({"name": PREFIX + "empty"}, None)
