@@ -369,10 +369,11 @@ function renderProject(){
             <button class="pbtn red" onclick="showRemoveAdminSheet('${a._uuid}','${(a.name||'Тимлид').replace(/'/g,'&#39;')}')" title="Убрать тимлида">✕</button></div>` : ""}
           </div>
           <div style="background:var(--wa-50);border-radius:9px;padding:9px 10px;margin-bottom:7px">
-            <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px">Роль</div>
+            <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:6px">Доступы</div>
             <div style="font-size:11px;font-weight:700;color:var(--text);margin-bottom:6px">${isOwner ? "owner" : "teamlead"}</div>
             ${accessLines}
           </div>
+          ${typeof adminRoleRowHtml === "function" ? adminRoleRowHtml(a, canEditThisAdmin) : ""}
           ${canEditThisAdmin ? `<label class="lead-op-toggle" style="display:flex;align-items:center;gap:9px;background:var(--wa-50);border-radius:9px;padding:9px 10px;margin-bottom:7px;cursor:pointer">
             <input type="checkbox" ${a.lead_operator_id?"checked":""} onchange="toggleLeadOperator('${a._uuid}', this.checked, this)" style="width:18px;height:18px;accent-color:var(--orange)">
             <span style="flex:1;min-width:0"><span style="display:block;font-size:12px;font-weight:700;color:var(--text)">Сделать оператором</span>
@@ -387,7 +388,13 @@ function renderProject(){
       <button class="addbtn" onclick="showAddAdminSheet()">+ Добавить тимлида</button>` : "";
     const opsGrid = cards ? `<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">${cards}</div>` : "";
     const operatorActions = `<button class="addbtn" onclick="showAddOpToDBSheet()">+ Добавить оператора в базу</button><button class="addbtn" onclick="showDeletedOperatorsSheet()" style="margin-top:8px;background:rgba(248,113,113,.12);border-color:rgba(248,113,113,.28);color:var(--c-fca5a5,#fca5a5)">Удаленные</button>`;
-    el.innerHTML=tabs+peopleTabs+(peopleTab==="admins"?adminsSection:opsGrid+operatorActions);
+    // Item 27: Роли = «Список ролей», teamleads (each may hold a role), people without login.
+    if(peopleTab==="admins" && typeof ensureRolesLoaded === "function"){
+      ensureRolesLoaded(()=>{ if(S.page==="project" && S.managementTab==="people" && S.projectPeopleTab==="admins") renderProject(); });
+    }
+    const rolesTop = peopleTab==="admins" && typeof rolesTopButtonHtml === "function" ? rolesTopButtonHtml() : "";
+    const rolePeople = peopleTab==="admins" && typeof rolePeopleSectionHtml === "function" ? rolePeopleSectionHtml() : "";
+    el.innerHTML=tabs+peopleTabs+(peopleTab==="admins"?rolesTop+adminsSection+rolePeople:opsGrid+operatorActions);
     schedulePersist();
   }
 
@@ -1455,6 +1462,7 @@ function _settingsLogText(e){
     case "role_update": return `Роль ${q(e.subject)}: ${b} → ${a}`;
     case "role_delete": return `Роль ${q(e.subject)} удалена`;
     case "role_assign": return e.after_value ? `${s}: роль ${q(e.after_value)}${e.before_value ? ` (была ${q(e.before_value)})` : ""}` : `${s}: роль ${q(e.before_value)} снята`;
+    case "role_payroll": return `ЗП по ролям: ${b} → ${a}`;
     case "role_person": return e.after_value ? `Добавлен ${s} (${a})` : `Убран ${s}`;
     case "platform_create": return `Новая площадка ${q(e.after_value)}`;
     case "platform_rename": return `Площадка ${q(e.before_value)} → ${q(e.after_value)}`;

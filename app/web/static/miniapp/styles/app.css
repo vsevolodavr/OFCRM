@@ -1505,3 +1505,31 @@ input.amount-expr-invalid,input.amount-expr-invalid:focus{border-color:var(--red
 .payroll-bulk-early-page:last-child{border-bottom:none}
 .payroll-bulk-early-page-name{font-size:12px;font-weight:800}
 .payroll-bulk-early-page-amt{font-size:12px;font-weight:800;color:var(--red);white-space:nowrap}
+/* Item 27: roles */
+.role-list-btn{margin:0 0 10px}
+.role-section-title{margin:14px 0 8px;font-size:11px;font-weight:700;color:var(--hint);text-transform:uppercase;letter-spacing:.5px}
+.role-empty{background:var(--sec);border-radius:14px;padding:12px;color:var(--hint);font-size:12px;line-height:1.45;margin-bottom:8px}
+.role-row{display:flex;align-items:center;gap:9px;background:var(--wa-50);border-radius:9px;padding:7px 10px;margin-bottom:7px}
+.role-row-label{font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;flex:0 0 auto}
+.role-row select{flex:1;min-width:0;background:var(--wa-60);border:1px solid var(--wa-100);color:var(--text);border-radius:9px;padding:7px 9px;font-size:12px;font-weight:700;outline:none}
+.role-chip{display:inline-block;padding:3px 8px;border-radius:999px;font-size:10px;font-weight:800;background:rgba(245,158,11,.16);color:var(--orange);white-space:nowrap}
+.role-chip.muted{background:var(--wa-60);color:var(--hint)}
+.role-person-card{background:var(--sec);border-radius:14px;padding:10px;margin-bottom:7px}
+.role-person-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:4px}
+.role-person-name{font-size:13px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.role-person-user{font-size:10px;color:var(--blue)}
+.role-person-line{font-size:11px;color:var(--hint);line-height:1.4;overflow-wrap:anywhere}
+.role-btn{width:100%;height:32px;margin-top:8px;background:var(--wa-60);border:1px solid var(--wa-100);color:var(--text);border-radius:9px;font-size:11px;font-weight:700;cursor:pointer}
+.role-card{display:block;width:100%;text-align:left;background:var(--sec);border:1px solid var(--wa-100);border-radius:14px;padding:11px 12px;margin-bottom:8px;color:var(--text);cursor:pointer}
+.role-card-top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px}
+.role-card-name{font-size:14px;font-weight:900;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.role-card-line{font-size:11px;color:var(--hint);line-height:1.45}
+.role-hint{font-size:11px;color:var(--hint);line-height:1.45;background:var(--wa-50);border-radius:10px;padding:8px 10px;margin:-2px 0 10px}
+.role-switch-row{display:flex;align-items:center;gap:10px;background:var(--wa-50);border-radius:12px;padding:10px 12px;margin-bottom:10px;cursor:pointer}
+.role-switch-row input{width:20px;height:20px;accent-color:var(--orange);flex:0 0 auto}
+.role-switch-title{display:block;font-size:13px;font-weight:800;color:var(--text)}
+.role-switch-sub{display:block;font-size:10px;color:var(--hint);line-height:1.4;margin-top:2px}
+.role-perms{background:var(--wa-50);border-radius:12px;padding:8px 12px;margin-bottom:10px}
+.role-perms-title{font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin:2px 0 6px}
+.role-perm{display:flex;align-items:center;gap:9px;padding:6px 0;font-size:12px;font-weight:600;color:var(--text);cursor:pointer}
+.role-perm input{width:17px;height:17px;accent-color:var(--orange)}

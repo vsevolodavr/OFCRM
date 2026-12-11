@@ -1173,6 +1173,68 @@ def _run_migrations_tail():
     )
     _try_exec("CREATE INDEX IF NOT EXISTS idx_miniapp_settings_log_created ON miniapp_settings_log(created_at DESC)")
     _try_exec("ALTER TABLE miniapp_settings_log ALTER COLUMN created_at SET DEFAULT clock_timestamp()")
+    # Spec item 27: roles (position + pay), people holding them (with or without app access), role payouts.
+    _try_exec(
+        """CREATE TABLE IF NOT EXISTS miniapp_roles (
+               id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+               name text NOT NULL,
+               pay_type text NOT NULL DEFAULT 'none',
+               rate numeric(12,2) NOT NULL DEFAULT 0,
+               percent numeric(6,4) NOT NULL DEFAULT 0,
+               percent_base text NOT NULL DEFAULT 'agency',
+               percent_base_id text NOT NULL DEFAULT '',
+               app_access boolean NOT NULL DEFAULT false,
+               permissions jsonb NOT NULL DEFAULT '{}'::jsonb,
+               sort_order integer NOT NULL DEFAULT 0,
+               is_active boolean NOT NULL DEFAULT true,
+               created_at timestamptz NOT NULL DEFAULT now(),
+               updated_at timestamptz NOT NULL DEFAULT now()
+           )"""
+    )
+    _try_exec("CREATE UNIQUE INDEX IF NOT EXISTS uq_miniapp_roles_name ON miniapp_roles(lower(name)) WHERE is_active")
+    _try_exec(
+        """CREATE TABLE IF NOT EXISTS miniapp_role_people (
+               id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+               role_id uuid REFERENCES miniapp_roles(id) ON DELETE SET NULL,
+               user_id uuid REFERENCES app_users(id) ON DELETE SET NULL,
+               name text NOT NULL DEFAULT '',
+               telegram_username text NOT NULL DEFAULT '',
+               requisites text NOT NULL DEFAULT '',
+               note text NOT NULL DEFAULT '',
+               is_active boolean NOT NULL DEFAULT true,
+               created_at timestamptz NOT NULL DEFAULT now(),
+               updated_at timestamptz NOT NULL DEFAULT now()
+           )"""
+    )
+    _try_exec(
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_miniapp_role_people_user ON miniapp_role_people(user_id) "
+        "WHERE is_active AND user_id IS NOT NULL"
+    )
+    _try_exec(
+        """CREATE TABLE IF NOT EXISTS miniapp_role_payouts (
+               id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+               person_id uuid NOT NULL REFERENCES miniapp_role_people(id) ON DELETE CASCADE,
+               role_id uuid REFERENCES miniapp_roles(id) ON DELETE SET NULL,
+               period_from timestamptz NOT NULL,
+               period_to timestamptz NOT NULL,
+               period_label text NOT NULL DEFAULT '',
+               rate_amount numeric(12,2) NOT NULL DEFAULT 0,
+               percent_amount numeric(12,2) NOT NULL DEFAULT 0,
+               base_amount numeric(14,2) NOT NULL DEFAULT 0,
+               amount numeric(12,2) NOT NULL DEFAULT 0,
+               payload_json jsonb NOT NULL DEFAULT '{}'::jsonb,
+               paid_at timestamptz NOT NULL DEFAULT now(),
+               paid_by_user_id uuid REFERENCES app_users(id) ON DELETE SET NULL
+           )"""
+    )
+    _try_exec("CREATE UNIQUE INDEX IF NOT EXISTS uq_miniapp_role_payouts_period ON miniapp_role_payouts(person_id, period_from)")
+    _try_exec(
+        """CREATE TABLE IF NOT EXISTS miniapp_role_settings (
+               key text PRIMARY KEY,
+               value text NOT NULL DEFAULT '',
+               updated_at timestamptz NOT NULL DEFAULT now()
+           )"""
+    )
     for key in [
         "income_screens_v1",
         "miniapp_alt_subtypes_20260429",

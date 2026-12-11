@@ -10,6 +10,7 @@ from app.web.routes.goal_routes import register_goal_routes
 from app.web.routes.income_routes import register_income_routes
 from app.web.routes.leaderboard_routes import register_leaderboard_routes
 from app.web.routes.model_routes import register_model_routes
+from app.web.routes.role_routes import register_role_routes
 from app.web.routes.notification_routes import register_notification_routes
 from app.web.routes.notification_rule_routes import register_notification_rule_routes
 from app.web.routes.operator_routes import register_operator_routes
@@ -31,6 +32,7 @@ register_bootstrap_routes(api_miniapp)
 register_screen_routes(api_miniapp)
 register_operator_routes(api_miniapp)
 register_model_routes(api_miniapp)
+register_role_routes(api_miniapp)
 register_requisite_routes(api_miniapp)
 register_income_routes(api_miniapp)
 register_expense_routes(api_miniapp)
