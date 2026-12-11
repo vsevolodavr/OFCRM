@@ -755,7 +755,7 @@ function _adminJournalFilterIncludesKpi(state){
 }
 
 // Spec item 14: same-named requisites (six "TG Wallet") get their wallet: "TG Wallet: Женя @janeswettt",
-// long addresses shortened "USDT TRC20: TAc...o9h". Unique ones (Ripple, Solana, card, PayPal) stay as they are.
+// long addresses shortened "USDT TRC20: TAc...o9h" — for every requisite (Vlad, 2026-12-11).
 function _journalRequisiteTitle(req){
   return String(req?.title || req?.network || req?.value || "Реквизит").trim() || "Реквизит";
 }
@@ -778,15 +778,9 @@ function buildAdminJournalRequisiteOptions(allRows){
     const id = req && req.id ? String(req.id).trim() : "";
     if(id && !reqs.has(id)) reqs.set(id, req);
   });
-  const titleCount = new Map();
-  reqs.forEach((r)=>{
-    const k = _journalRequisiteTitle(r).toLocaleLowerCase("ru");
-    titleCount.set(k, (titleCount.get(k) || 0) + 1);
-  });
   return [...reqs.entries()].map(([id, r])=>{
-    const title = _journalRequisiteTitle(r);
-    const needWallet = (titleCount.get(title.toLocaleLowerCase("ru")) || 0) > 1 || /tg\s*wallet|usdt/i.test(title);
-    return [id, needWallet ? _journalRequisiteWithWallet(r) : title];
+    // Vlad's comment on item 14: the wallet (first...last 3) is shown for every requisite, not only TG Wallet / USDT.
+    return [id, _journalRequisiteWithWallet(r)];
   }).sort((a, b)=>a[1].localeCompare(b[1], "ru"));
 }
 
