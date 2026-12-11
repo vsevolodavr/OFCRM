@@ -1537,7 +1537,6 @@ function renderAnalyticsOperatorsDetail(){
           </div>
           <div style="display:flex;gap:5px">
             <span style="font-size:10px;color:var(--hint);background:var(--wa-50);padding:2px 7px;border-radius:5px">🧾 ${m.count} оп.</span>
-            <span style="font-size:10px;color:var(--hint);background:var(--wa-50);padding:2px 7px;border-radius:5px">📊 ${pctm}%</span>
           </div>
           ${incomeKindRowsHtml(m.kinds)}
         </div>`;
@@ -1592,6 +1591,15 @@ function buildAnalyticsModelUnits(entries, totalRev){
   return units;
 }
 
+// Vlad's comment on item 12: one row per kind ("Crypto · TG Wallet  $371 · 28%"), like the page card (item 16),
+// instead of one long line.
+function _analyticsKindRows(kinds){
+  const list = (kinds || []).filter(k=>Number(k.amount||0) > 0);
+  const total = list.reduce((s,k)=>s + Number(k.amount||0), 0);
+  const rows = list.map(k=>({ ...k, pct: total > 0 ? Math.round(Number(k.amount||0) / total * 100) : 0 }))
+    .sort((a,b)=>Number(b.amount||0) - Number(a.amount||0));
+  return typeof incomeKindRowsHtml === "function" ? incomeKindRowsHtml(rows) : _analyticsPageMoneyLines(rows);
+}
 function _analyticsPageMoneyLines(kinds){
   const list = (kinds || []).filter(k=>Number(k.amount||0) > 0);
   const platformParts = list.filter(k=>k.base === "standard").map(k=>`${escapeHtml(k.label)} ${fmtA(Math.round(k.amount))}`);
@@ -1738,10 +1746,9 @@ function renderAnalyticsModels(){
     const pagesHtml = u.pages.map(p=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--wa-50)">
         <div style="min-width:0">
           <div style="font-size:12px;font-weight:800">${escapeHtml(p.name)}</div>
-          ${_analyticsPageMoneyLines(p.kinds)}
         </div>
         <div style="font-size:13px;font-weight:800;white-space:nowrap">${fmtA(Math.round(p.amount||0))}</div>
-      </div>`).join("");
+      </div>${_analyticsKindRows(p.kinds)}`).join("");
     return `<div class="card" style="margin-bottom:10px;${open ? "border-color:var(--blue)" : ""}">
         <div onclick="toggleAnalyticsModelGroup('${String(u.id).replace(/'/g,"&#39;")}')" style="display:flex;align-items:center;gap:10px;cursor:pointer">
           <div style="font-size:12px;color:var(--hint);width:10px">${open ? "▾" : "▸"}</div>
@@ -1751,7 +1758,7 @@ function renderAnalyticsModels(){
           </div>
           <div style="font-size:19px;font-weight:900;color:var(--green)">${fmtA(Math.round(u.amount))}</div>
         </div>
-        ${open ? `<div style="margin-top:8px">${pagesHtml}</div>` : _analyticsPageMoneyLines([...allKinds.values()])}
+        ${open ? `<div style="margin-top:8px">${pagesHtml}</div>` : _analyticsKindRows([...allKinds.values()])}
         ${_analyticsUnitMoneyHtml(u, unitExpenses)}
         ${open ? kpiChips(u.pages) : ""}
       </div>`;
