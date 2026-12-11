@@ -1045,6 +1045,7 @@ function operatorPlanForRange(op, from, to){
 }
 
 function humanizeApiError(err, msg){
+  if(typeof bonusError === "function" && bonusError(err)) return bonusError(err);  // spec item 9
   if(err==="admin_conflict_operator_exists") return "Этот ID уже назначен оператором. Сначала удалите его из операторов.";
   if(err==="operator_conflict_admin_exists") return "Этот ID уже назначен администратором. Сначала удалите его из админов.";
   if(err==="cannot_delete_self") return "Нельзя удалить самого себя из админов.";

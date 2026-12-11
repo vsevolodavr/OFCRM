@@ -1621,12 +1621,16 @@ function _payoutCalcBlockHtml(p, tg, paid){
   const extras = Array.isArray(p.extras) ? p.extras : [];
   const commission = Number(p.commission_amount || 0);
   const bonusOld = Number(p.bonus_amount || 0);
-  if(!extras.length && commission <= 0 && bonusOld <= 0) return "";
+  const tigerBonus = Number(p.kpi_tiger_bonus || 0);
+  const fixBonus = Number(p.kpi_fix_bonus || 0);
+  if(!extras.length && commission <= 0 && bonusOld <= 0 && tigerBonus <= 0 && fixBonus <= 0) return "";
   const pid = String(p.id || "").replace(/'/g, "\\'");
   const row = (label, value, cls="", del="")=>`<div class="payout-calc-row ${cls}"><span>${label}${del}</span><b>${value}</b></div>`;
   const delBtn = (e)=>paid ? "" : ` <button class="payout-calc-del" onclick="removePayoutExtra(${tg},'${pid}','${String(e.id).replace(/'/g,"\\'")}')" title="Убрать">✕</button>`;
   const lines = [row("ЗП", fmtPay(Number(p.base_amount || 0)))];
   if(bonusOld > 0) lines.push(row("Бонус", "+" + fmtPay(bonusOld)));
+  if(tigerBonus > 0) lines.push(row("Tiger Bonus", "+" + fmtPay(tigerBonus)));
+  if(fixBonus > 0) lines.push(row("Бонус за закрепы", "+" + fmtPay(fixBonus)));
   extras.filter(e=>e.kind === "bonus").forEach(e=>lines.push(row(`Бонус (${escapeHtml(e.note)})`, "+" + fmtPay(e.amount), "", delBtn(e))));
   lines.push(row("Итого начислено", fmtPay(Number(p.accrued_amount || 0)), "is-sum"));
   if(commission > 0) lines.push(row(`Комиссия ${String(p.commission_pct).replace(".", ",")}%`, "−" + fmtPay(commission), "is-minus"));
@@ -1778,9 +1782,11 @@ async function showPayrollSettingsSheet(){
     if(r.ok && d.ok){ s = d; S.payrollSettings = d; }
   }catch(_e){}
   const can = !!s.can_edit;
+  const bonusRules = can && typeof bonusRulesHtml === "function" ? await bonusRulesHtml() : "";
   showSheet(`<h3>Настройки выплат</h3>
     <div class="field"><label>Комиссия с выплаты, %</label>
       <input id="payroll-commission-pct" inputmode="decimal" value="${String(s.commission_pct ?? 0).replace(".", ",")}" ${can ? "" : "disabled"} style="width:100%"></div>
+    ${bonusRules}
     ${can ? `<button class="okbtn" onclick="savePayrollSettings()">Сохранить</button>` : ""}
     <button class="sheetbtn cancel" onclick="closeSheet()">Закрыть</button>`);
 }
@@ -1788,6 +1794,7 @@ async function showPayrollSettingsSheet(){
 async function savePayrollSettings(){
   const pct = parseFloat(String(document.getElementById("payroll-commission-pct")?.value || "0").replace(",", "."));
   if(!(pct >= 0 && pct <= 50)){ toast("Комиссия от 0 до 50%"); return; }
+  if(typeof saveBonusRules === "function" && !(await saveBonusRules())) return;
   try{
     const r = await PayrollApi.saveSettings({ commission_pct: pct });
     const d = await r.json().catch(()=>({}));

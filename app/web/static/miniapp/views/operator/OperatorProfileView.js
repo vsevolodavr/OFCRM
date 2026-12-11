@@ -133,7 +133,7 @@ function renderOpProfile(){
     </div>`;}).join(""):`<div style="font-size:12px;color:var(--hint);padding:8px 0">Пока нет уведомлений</div>`}
   </div>`;
 
-  el.innerHTML=header+payCard+topActions+renderOperatorPendingCard(op)+notifCard+renderOperatorKpiExecutionCard(op)+`<div id="shift-cal-container" style="margin-bottom:12px;max-width:100%;overflow:hidden">${buildShiftCalHTML()}</div>`;
+  el.innerHTML=header+payCard+topActions+renderOperatorPendingCard(op)+notifCard+renderOperatorKpiExecutionCard(op)+_opBonusMount("bonus-mount-profile")+`<div id="shift-cal-container" style="margin-bottom:12px;max-width:100%;overflow:hidden">${buildShiftCalHTML()}</div>`;
   // Spec item 18: the chatter chooses design and theme too (stored in the account).
   if(!S.isAdmin && window.OfUiDesign && typeof OfUiDesign.mountSettings==="function") OfUiDesign.mountSettings(el);
   schedulePersist();
@@ -476,7 +476,11 @@ function _renderOpTeamTab(op){
 
   const agencyCard = typeof ownerAgencyGoalV3 === "function" ? ownerAgencyGoalV3() : renderAgencyGoalCard();
   const ratingCard = hasTeam ? renderOperatorTeamRatingCard(op, ownTeam, goalInfo) : "";
-  return `<div class="goal-cards-scope">${agencyCard}${goalCard}${statStrip}${teamCard}${ratingCard}${chartCard}${kpiCard}${altCard}</div>`;
+  // Spec item 9: the same bonus blocks for the chatter and in his card for the teamlead.
+   const bonusCard = S.isAdmin
+     ? (op && op._uuid && typeof operatorBonusMountHtml === "function" ? operatorBonusMountHtml(op._uuid) : "")
+     : _opBonusMount("bonus-mount-goals");
+   return `<div class="goal-cards-scope">${agencyCard}${goalCard}${statStrip}${teamCard}${ratingCard}${chartCard}${kpiCard}${bonusCard}${altCard}</div>`;
 }
 
 function _drawOpTeamChart(op, retry=0){
@@ -786,6 +790,12 @@ function buildOpStatsSummary(op){
   const prevMonthTotal=sumEntriesAmount(getApprovedEntriesByExplicitRange(prevMonthStart,prevMonthEnd,{opTg:op.tg}));
   const monthChange=changePct(monthTotal, prevMonthTotal);
   return {range,entries,total,dayRows,days,avgDay,bestRow,worstRow,periodChange,monthChange,monthTotal};
+}
+// Spec item 9: tigers / fixations / current bonus next to the KPI blocks (refreshed in place, no re-render).
+function _opBonusMount(id){
+  if(S.isAdmin || typeof bonusMountHtml !== "function") return "";
+  setTimeout(()=>{ if(typeof mountMyBonus === "function") mountMyBonus(); }, 0);
+  return bonusMountHtml(id);
 }
 function renderOperatorKpiExecutionCard(op){
   if(!op) return "";

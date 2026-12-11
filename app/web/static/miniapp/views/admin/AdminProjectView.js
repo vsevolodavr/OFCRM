@@ -91,6 +91,7 @@ function renderProject(){
     const leadOpBar = "";  // operator pages are in the bottom menu ("Доход", "Профиль")
     el.innerHTML=tabs+leadOpBar+`<div id="management-journal"></div>
       <button class="addbtn management-shifts-link" onclick="setManagementShifts()">Смены${shiftPendingTotal?` · ${shiftPendingTotal}`:""}</button>
+      <button class="addbtn management-shifts-link" onclick="openFixationsPage()">Закрепы</button>
       ${S.isAdmin ? `<button class="addbtn management-shifts-link" onclick="openSettingsLogPage()">Лог изменений</button>` : ""}`;
     if(typeof renderProfile==="function") renderProfile("management-journal");
     schedulePersist();
@@ -1462,6 +1463,9 @@ function _settingsLogText(e){
     case "role_payroll": return `ЗП по ролям: ${b} → ${a}`;
     case "role_person": return e.after_value ? `Добавлен ${s} (${a})` : `Убран ${s}`;
     case "commission_pct": return `Комиссия с выплаты: ${b} → ${a}`;
+    case "bonus_rules": return `Бонусы KPI, ${escapeHtml(({tiger_levels:"Tiger Bonus",fix_levels:"бонус за закрепы",shift_min:"смена",shift_high:"смена x2",fix_days:"дней на закреп"})[e.subject] || e.subject)}: ${b} → ${a}`;
+    case "bonus_team_scheme": return `Команда ${s}: бонусы ${b} → ${a}`;
+    case "bonus_fixation": return `Закреп ${s}: ${e.after_value === "confirmed" ? "подтверждён" : "снят"} вручную`;
     case "commission_operator": return e.after_value === "да" ? `${s}: без комиссии` : `${s}: с комиссией`;
     case "split_any_team": return `Разделение платежа с другими командами: ${b} → ${a}`;
     case "payout_bonus": return e.after_value ? `${s}: бонус ${a}` : `${s}: бонус убран (${b})`;

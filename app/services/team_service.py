@@ -436,6 +436,7 @@ def _team_payload(team, members, goal, targets, kpi_targets_map, metrics, operat
         "can_lead_set_period": can_lead_set_period,
         "teamlead_user_id": teamlead_user_id,
         "teamlead": teamlead,
+        "bonus_scheme": str(payload.get("bonus_scheme") or "none"),  # spec item 9
         "goal": {
             "id": goal_id,
             "goal_amount": goal_amount,

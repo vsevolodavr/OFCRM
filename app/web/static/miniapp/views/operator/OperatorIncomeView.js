@@ -236,7 +236,9 @@ function renderIncomeStepBody(){
   }
   if(!S.incSub){
     if(S.incType.id === "kpi"){
-      const subs = (typeof getKpiSubtypesForIncome === "function" ? getKpiSubtypesForIncome() : SUBTYPES.kpi) || [];
+      let subs = (typeof getKpiSubtypesForIncome === "function" ? getKpiSubtypesForIncome() : SUBTYPES.kpi) || [];
+      // Spec item 9: shifts 100+/250+ are not entered by hand, the app fixes them from the shift payments.
+      if(typeof kpiSubtypesFilter === "function") subs = kpiSubtypesFilter(subs);
       return `<div class="scard"><div class="shead">Подтип KPI</div>
         <div class="tgrid">${subs.map(s=>`<button class="sbtn" onclick="iSetSub('${String(s.id).replace(/'/g,"\\'")}','${String(s.label).replace(/'/g,"\\'")}','${String(s.icon||"🎯").replace(/'/g,"\\'")}')">${s.icon}<br>${s.label}</button>`).join("")}</div></div>`;
     }
@@ -255,6 +257,13 @@ function renderIncomeStepBody(){
           return `<button class="sbtn" onclick="iSetCryptoGroup('${gid}','${lbl}','${kind}','${val}','${icon}')">${icon}<br>${escapeHtml(g.name||"")}</button>`;
         }).join("")}</div></div>`;
     }
+  }
+  if(S.incType.id === "kpi" && S.incSub && typeof kpiFormHtml === "function" && kpiFormHtml(S.incSub)){
+    const fixNew = String(S.incSub.id) === "80";
+    return `<div class="scard"><div class="shead">Данные KPI</div>
+      ${kpiFormHtml(S.incSub)}
+      ${renderIncomeScreenAttachButton(fixNew ? { required: true } : undefined)}
+      <button class="okbtn" onclick="iSave()" ${S.incScreenUploading?"disabled":""}>Отправить на подтверждение</button></div>`;
   }
   if(S.incType.id === "kpi" && S.incSub){
     return `<div class="scard"><div class="shead">Данные KPI</div>
@@ -522,7 +531,17 @@ function renderShiftBanner(){
     <div style="flex:1"><div style="font-size:13px;font-weight:600;color:var(--green)">Смена идёт</div>
     <div style="font-size:11px;color:var(--hint);margin-top:2px">${h}ч ${m<10?"0"+m:m}м · старт в ${new Date(shiftStartMs).toTimeString().slice(0,5)}</div></div>
     ${_shiftBannerActionBtns(`<button onclick="toggleShift()" style="background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.3);color:var(--red);font-size:12px;font-weight:700;padding:8px 14px;border-radius:10px;cursor:pointer">Закончить</button>`)}
-  </div>`;
+  </div>${_shiftKpiBlock()}`;
+}
+
+// Spec item 9: «Зафиксировать KPI» stays on the income screen until the end of the shift.
+function _shiftKpiBlock(){
+  if(S.isAdmin || typeof shiftKpiButtonHtml !== "function") return "";
+  if(Date.now() - (S.__shiftKpiCheckedAt || 0) > 60000){
+    S.__shiftKpiCheckedAt = Date.now();
+    setTimeout(()=>checkShiftKpi({ popup: false }), 0);
+  }
+  return shiftKpiButtonHtml();
 }
 
 function toggleShift(){
@@ -614,6 +633,8 @@ async function confirmShiftOpen(){
 
 async function confirmShiftClose(){
   if(S.shiftCloseLoading) return;
+  // Spec item 9: one reminder to fix the shift KPI when "Закончить смену" is pressed.
+  if(typeof beforeShiftClose === "function" && beforeShiftClose(()=>confirmShiftClose())) return;
   S.shiftCloseLoading = true;
   S.shiftCloseNotice = null;
   S.shiftCloseDone = false;
@@ -1235,6 +1256,12 @@ async function iSave(submitForReview=false){
     if(noteParts.length) meta.note=noteParts.join(" | ");
     historyAmt=0;
   }
+  const bonusExtras = {};
+  if(S.incType.id==="kpi" && typeof kpiPayloadExtras === "function"){
+    const bonusErr = kpiPayloadExtras(S.incSub, bonusExtras);
+    if(bonusErr){ toast(bonusErr); return; }
+    if(bonusExtras.note) meta.note = bonusExtras.note;
+  }
   if(S.incType.id==="alt"){
     if(!S.incSub){ toast("Выберите способ оплаты"); return; }
     const req = ensureSelectedRequisite();
@@ -1273,13 +1300,16 @@ async function iSave(submitForReview=false){
     split: !!(S.incSplit && (S.incType.id === "standard" || S.incType.id === "alt")),
     split_with_operator_id: S.incSplit ? (S.incSplitWith || "") : "",
   };
+  if(bonusExtras.fan) payload.fan = bonusExtras.fan;
+  if(bonusExtras.fan_reached_at) payload.fan_reached_at = bonusExtras.fan_reached_at;
+  if(bonusExtras.fixation_id) payload.fixation_id = bonusExtras.fixation_id;
   if(payload.split && !payload.split_with_operator_id){ toast("Выберите оператора для разделения чека"); return; }
   try{
     S.incSaving=true;
     renderIncome();
     const r = await IncomeApi.create(payload, { timeoutMs: 90000 });
     const d = await r.json();
-    if(!r.ok || !d.ok){ toast("Ошибка: "+_lateIncomeValidationMessage(d.error, d.details)); return; }
+    if(!r.ok || !d.ok){ toast((typeof bonusError === "function" && bonusError(d.error)) || ("Ошибка: "+_lateIncomeValidationMessage(d.error, d.details))); return; }
     if(d.status==="review_required"){
       showStandardOcrReview(d.review || {});
       return;
@@ -1311,7 +1341,13 @@ async function iSave(submitForReview=false){
     else if(d.entry?.status==="pending_admin") pushNotif(`${S.incMod.name} · стандарт отправлен админу`, "success", "📨");
     else pushNotif(`${S.incMod.name} · ${S.incType.label} · ${fmtPay(historyAmt)} сохранено`, "success", "✅");
     const lateInfo = S.lateIncomeMode && lateIncomeOccurredAt ? ` (${lateIncomeOccurredAt.replace("T"," ")})` : "";
+    const wasKpi = S.incType.id==="kpi";
     resetIncomeFlow();
+    if(!S.isAdmin){
+      if(wasKpi && typeof loadBonusMe === "function") loadBonusMe(true).catch(()=>null);
+      // Spec item 9: the payment that brings the shift to $100 / $250 net opens the "fix KPI" window.
+      else if(typeof checkShiftKpi === "function") checkShiftKpi({ popup: true });
+    }
     toast((d.entry?.status==="pending_admin" ? "Отправлено админу" : "Сохранено ✓") + lateInfo);
   }catch(e){
     const timedOut = String(e && e.name || "") === "AbortError";

@@ -1253,6 +1253,70 @@ def _run_migrations_tail():
                updated_at timestamptz NOT NULL DEFAULT now()
            )"""
     )
+    # Spec item 9: fixations (закрепы) with a 7-day timer, and a once-only log for bonus reminders.
+    _try_exec(
+        """CREATE TABLE IF NOT EXISTS miniapp_fixations (
+               id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+               operator_id uuid NOT NULL REFERENCES operators(id) ON DELETE CASCADE,
+               model_id uuid REFERENCES models(id) ON DELETE SET NULL,
+               fan text NOT NULL,
+               reached80_on date NOT NULL,
+               deadline_at timestamptz NOT NULL,
+               status text NOT NULL DEFAULT 'pending_new',
+               new_entry_id uuid,
+               confirm_entry_id uuid,
+               confirm_submitted_at timestamptz,
+               confirmed_at timestamptz,
+               confirmed_by_decision boolean NOT NULL DEFAULT false,
+               released_at timestamptz,
+               decided_by_user_id uuid REFERENCES app_users(id) ON DELETE SET NULL,
+               decision_comment text NOT NULL DEFAULT '',
+               created_at timestamptz NOT NULL DEFAULT now(),
+               updated_at timestamptz NOT NULL DEFAULT now()
+           )"""
+    )
+    _try_exec("CREATE INDEX IF NOT EXISTS idx_miniapp_fixations_fan ON miniapp_fixations(fan)")
+    _try_exec("CREATE INDEX IF NOT EXISTS idx_miniapp_fixations_operator ON miniapp_fixations(operator_id, status)")
+    _try_exec(
+        """CREATE TABLE IF NOT EXISTS miniapp_bonus_reminders (
+               key text PRIMARY KEY,
+               created_at timestamptz NOT NULL DEFAULT now()
+           )"""
+    )
+    if not pg_one("SELECT 1 AS ok FROM miniapp_schema_meta WHERE key='miniapp_bonus_system_v1'"):
+        # Bonuses go into payroll from the NEXT payroll period (the running one stays as it was agreed);
+        # teams get their scheme by name once.
+        from datetime import timedelta as _td
+
+        from app.services.payroll_service import payroll_period_for
+
+        start = payroll_period_for(payroll_period_for()["to"] + _td(seconds=2))["from"].isoformat()
+        _try_exec(
+            """INSERT INTO miniapp_payroll_settings(key, value) VALUES ('bonus_from', %s)
+               ON CONFLICT (key) DO NOTHING""",
+            (start,),
+        )
+        _try_exec(
+            """INSERT INTO miniapp_payroll_settings(key, value) VALUES ('bonus_released_at', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"+00:00"'))
+               ON CONFLICT (key) DO NOTHING"""
+        )
+        _try_exec(
+            """UPDATE miniapp_teams SET payload_json = COALESCE(payload_json,'{}'::jsonb) ||
+                   jsonb_build_object('bonus_scheme', CASE WHEN name ILIKE '%%king%%' THEN 'king' ELSE 'tiger' END)
+               WHERE is_active AND (name ILIKE '%%king%%' OR name ILIKE '%%tiger%%')
+                 AND COALESCE(payload_json->>'bonus_scheme','') = ''"""
+        )
+        try:
+            from app.services.bonus_service import backfill_fixations
+
+            backfill_fixations()
+        except Exception as exc:
+            print(f"[miniapp_migrations] fixation backfill skipped: {exc}")
+        _exec(
+            """INSERT INTO miniapp_schema_meta(key, value)
+               VALUES ('miniapp_bonus_system_v1', '1')
+               ON CONFLICT (key) DO UPDATE SET value='1', updated_at=now()"""
+        )
     for key in [
         "income_screens_v1",
         "miniapp_alt_subtypes_20260429",

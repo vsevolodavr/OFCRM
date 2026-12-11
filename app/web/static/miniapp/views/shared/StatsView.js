@@ -1422,6 +1422,14 @@ function renderTeamDetailHeroCard(team){
     actions.unshift(uiChipBtn("Изменить", `event.stopPropagation();showOwnerTeamGoalSheetV2('${team.id}')`));
     actions.push(`<button type="button" class="ui-chip-btn ui-chip-btn--rose${closeState.canClose ? "" : " is-muted"}" onclick="event.stopPropagation();onTeamGoalCloseClick('${team.id}')">Закрыть</button>`);
   }
+  // Spec item 9: which bonus scheme the team's chatters get (Tiger / King / none).
+  if(S.isAdmin && typeof showTeamSchemeSheet === "function"){
+    const scheme = (S.teamBonusScheme || {})[team.id] || team.bonus_scheme || "none";
+    const label = { tiger: "🐯 Tiger", king: "👑 King", none: "Бонусы" }[scheme] || "Бонусы";
+    actions.push(canEditGoal
+      ? `<button type="button" class="ui-chip-btn" onclick="event.stopPropagation();showTeamSchemeSheet('${team.id}','${scheme}')">${label}</button>`
+      : (scheme !== "none" ? `<span class="ui-chip-btn is-muted">${label}</span>` : ""));
+  }
   const bottomHtml=`<div class="between team-card-bottom team-card-bottom--detail">
     <div class="row team-card-detail-bottom-actions">${actions.join("")}</div>
   </div>`;
@@ -3026,7 +3034,7 @@ function buildOpStatsHtml(opts){
         </div>`;
       }).join("") : `<div style="font-size:12px;color:var(--hint);line-height:1.45">KPI цели не заданы.</div>${kpiAssignBtn}`}
     </div>
-
+    ${op._uuid && typeof operatorBonusMountHtml === "function" ? operatorBonusMountHtml(op._uuid) : ""}
     </div>`;
 }
 function mountOpStatsCharts(){

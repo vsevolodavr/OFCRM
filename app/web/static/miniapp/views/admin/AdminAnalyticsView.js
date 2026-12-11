@@ -557,7 +557,7 @@ async function approveAdminPayment(idx){
         toast(`Суммы не совпадают: введено ${(d.entered||[]).length}, OCR ${(d.detected||[]).length}. Поправьте.`);
         return;
       }
-      toast("Ошибка: "+(d.error||"не удалось подтвердить"));
+      toast((typeof bonusError === "function" && bonusError(d.error)) || ("Ошибка: "+(d.error||"не удалось подтвердить")));
       return;
     }
     closeSheet();

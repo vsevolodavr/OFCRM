@@ -457,7 +457,8 @@ def _decorate_payout_row(row: dict, *, for_operator: bool = False, op: dict | No
         # are hidden there); the person gets the full calculation in the "Отправить расчёт" message.
         from app.services.payout_extras_service import calc_payout
 
-        extra = calc_payout(base, bonus, payload, operator_id=str(row.get("operator_id")))
+        extra = calc_payout(base, bonus, payload, operator_id=str(row.get("operator_id")),
+                            period=(row.get("period_from"), row.get("period_to")))
         row.update({k: v for k, v in extra.items() if k != "salary_amount"})
         row["total_amount"] = extra["payable_amount"]
     row["operator_visible_amount"] = base
@@ -1297,13 +1298,14 @@ def _payout_row_amount(row: dict) -> float:
         if "commission_pct" not in payload:
             return total
         adj = float(payload.get("commission_amount") or 0) + float(payload.get("deductions_amount") or 0) \
-            - float(payload.get("manual_bonus_amount") or 0)
+            - float(payload.get("manual_bonus_amount") or 0) \
+            - float(payload.get("kpi_tiger_bonus") or 0) - float(payload.get("kpi_fix_bonus") or 0)
         return _money_round(total + adj)
     from app.services.payout_extras_service import calc_payout
 
     c = calc_payout(float(row.get("base_amount") or 0), float(row.get("bonus_amount") or 0), payload,
-                    operator_id=str(row.get("operator_id")))
-    if not c["extras"] and c["commission_amount"] <= 0:
+                    operator_id=str(row.get("operator_id")), period=(row.get("period_from"), row.get("period_to")))
+    if not c["extras"] and c["commission_amount"] <= 0 and c["kpi_bonus"] <= 0:
         return total  # nothing of items 4/24 on this row: exactly as before
     # Every writer of a pending operator row stores base + bonus as the gross amount.
     return _money_round(float(row.get("base_amount") or 0) + float(row.get("bonus_amount") or 0))
@@ -1520,6 +1522,7 @@ def _freeze_operator_payout(row: dict, payload: dict, conn) -> dict:
         float(decorated.get("bonus_amount") or 0),
         payload,
         operator_id=str(row.get("operator_id") or ""),
+        period=(row.get("period_from"), row.get("period_to")),
     )
     payload = freeze_on_pay(payload, calc)
     pg_exec(
@@ -1552,7 +1555,8 @@ def _refresh_pending_operator_payout_row(row: dict, op: dict) -> None:
     if total <= 0 and not extras_of(payload):
         _delete_pending_payout_row("miniapp_operator_payouts", str(row["id"]))
         return
-    total = calc_payout(new_base, bonus, payload, operator_id=str(row["operator_id"]), flag=_flag_cache(op, row))["payable_amount"]
+    total = calc_payout(new_base, bonus, payload, operator_id=str(row["operator_id"]), flag=_flag_cache(op, row),
+                        period=(row.get("period_from"), row.get("period_to")))["payable_amount"]
     payload = _merge_income_snapshot(payload, calc)
     pg_exec(
         """UPDATE miniapp_operator_payouts

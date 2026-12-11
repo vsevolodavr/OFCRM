@@ -16,6 +16,7 @@ SETTING_GROUPS = {
     "role": "Роли",
     "payout": "Бонусы и вычеты",
     "split": "Разделение платежа",
+    "bonus": "Тигрики и закрепы",
 }
 
 _CATEGORY_ACTIONS = {"create", "rename", "merge", "archive", "unarchive", "delete"}

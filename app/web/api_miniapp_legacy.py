@@ -3,6 +3,7 @@ api_miniapp.py — REST API Blueprint для нового miniapp (PostgreSQL).
 Все маршруты под префиксом /api/miniapp/
 """
 import base64
+import logging
 import hashlib, hmac, json, os
 import random
 import re
@@ -2133,6 +2134,14 @@ def create_income():
     meta = {}
     if d.get("note"):
         meta["note"] = d["note"]
+    if entry_type == "kpi":
+        # Spec item 9: fixations (закрепы) and automatic shift KPI.
+        from app.services import bonus_service
+
+        bonus_err, bonus_meta = bonus_service.validate_kpi_create(entry_subtype, d, operator_id)
+        if bonus_err:
+            return _jsonify({"ok": False, "error": bonus_err}, 400 if bonus_err not in ("fan_taken", "fan_already_yours") else 409)
+        meta.update(bonus_meta)
     if late_income:
         meta["late_income"] = True
         meta["late_income_occurred_at"] = occurred_at_override.isoformat()
@@ -2329,6 +2338,13 @@ def create_income():
     entry_id = _str(entry["id"])
 
     income_repo.insert_income_event(entry_id, g.user_id, "created")
+    if entry_type == "kpi":
+        try:
+            from app.services import bonus_service
+
+            bonus_service.on_kpi_created(entry)
+        except Exception:
+            logging.getLogger(__name__).exception("bonus on_kpi_created failed")
 
     if target_status == "approved":
         _maybe_send_goal_milestone_bot(entry)

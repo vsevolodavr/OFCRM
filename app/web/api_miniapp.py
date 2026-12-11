@@ -3,6 +3,7 @@
 from flask import Blueprint
 
 from app.web.routes.admin_user_routes import register_admin_user_routes
+from app.web.routes.bonus_routes import register_bonus_routes
 from app.web.routes.auth_routes import register_auth_routes
 from app.web.routes.bootstrap_routes import register_bootstrap_routes
 from app.web.routes.expense_routes import register_expense_routes
@@ -49,3 +50,4 @@ register_team_routes(api_miniapp)
 register_notification_routes(api_miniapp)
 register_notification_rule_routes(api_miniapp)
 register_admin_user_routes(api_miniapp)
+register_bonus_routes(api_miniapp)

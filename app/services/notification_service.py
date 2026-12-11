@@ -437,6 +437,7 @@ def approve_notification_payload(
         return shifted
 
     pending_activity_event_ids = []
+    bonus_decided = []
     payroll_reconcile_operator_ids = set()
     payroll_reconcile_model_ids = set()
 
@@ -482,6 +483,13 @@ def approve_notification_payload(
             entry = notifications_repo.lock_income_entry(eid, conn=conn)
             if not entry:
                 return {"ok": False, "error": "entry_not_found"}, 404
+            if not payload.get("cancel") and entry.get("entry_type") == "kpi":
+                # Spec item 9: Tiger events — the chatter's teamlead (or an owner), King events — owners only.
+                from app.services.bonus_service import approver_error
+
+                bonus_err = approver_error(entry, user_id, conn=conn)
+                if bonus_err:
+                    return {"ok": False, "error": bonus_err}, 403
 
             if payload.get("cancel"):
                 original_created_at = entry.get("created_at").isoformat() if entry.get("created_at") else None
@@ -550,6 +558,7 @@ def approve_notification_payload(
             else:
                 notifications_repo.approve_income_entry(eid, conn=conn)
                 entry = notifications_repo.get_income_entry(eid, conn=conn) or entry
+                bonus_decided.append((entry, "approved"))
                 maybe_send_goal_milestone_fn(entry, conn=conn)
                 amount, kpi_count = _entry_activity_fields(entry)
                 team_id = _operator_team_id(operator_id, conn)
@@ -644,6 +653,7 @@ def approve_notification_payload(
                 notif_id, _resolved_by_patch(user_id, decided_at), conn=conn
             )
             notifications_repo.mark_admin_notification_status(notif_id, "approved", conn=conn)
+    _bonus_after_decisions(bonus_decided, user_id)
     reconcile_payroll_after_income_change(
         operator_ids=payroll_reconcile_operator_ids,
         model_ids=payroll_reconcile_model_ids,
@@ -720,6 +730,7 @@ def reject_notification_payload(
         return shifted
 
     pending_activity_event_ids = []
+    bonus_decided = []
 
     def _record_activity_event(*args, **kwargs):
         row = add_activity_event(*args, **kwargs)
@@ -790,6 +801,13 @@ def reject_notification_payload(
             entry = notifications_repo.lock_income_entry(eid, conn=conn)
             if not entry:
                 return {"ok": False, "error": "entry_not_found"}, 404
+            if not payload.get("cancel") and entry.get("entry_type") == "kpi":
+                # Spec item 9: Tiger events — the chatter's teamlead (or an owner), King events — owners only.
+                from app.services.bonus_service import approver_error
+
+                bonus_err = approver_error(entry, user_id, conn=conn)
+                if bonus_err:
+                    return {"ok": False, "error": bonus_err}, 403
 
             if payload.get("cancel"):
                 previous_status = (payload.get("previous_status") or "approved").strip()
@@ -839,6 +857,7 @@ def reject_notification_payload(
                 )
             else:
                 notifications_repo.reject_income_entry(eid, conn=conn)
+                bonus_decided.append((entry, "rejected"))
                 notifications_repo.set_income_rejection(
                     eid,
                     {**reason, "by_user_id": to_str_fn(user_id), "at": decided_at},
@@ -897,7 +916,18 @@ def reject_notification_payload(
                 notif_id, _resolved_by_patch(user_id, decided_at), conn=conn
             )
             notifications_repo.mark_admin_notification_status(notif_id, "rejected", conn=conn)
+    _bonus_after_decisions(bonus_decided, user_id)
     for event_id in pending_activity_event_ids:
         dispatch_event(event_id)
     return {"ok": True}, 200
+
+
+def _bonus_after_decisions(decided, user_id):
+    """Spec item 9: fixation status, shift KPI recheck and tiger messages after the decision is committed."""
+    if not decided:
+        return
+    from app.services.bonus_service import on_entry_decided
+
+    for entry, decision in decided:
+        on_entry_decided(entry, decision, user_id)
 

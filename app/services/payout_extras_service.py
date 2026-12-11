@@ -15,11 +15,14 @@ Order of the calculation (spec, section "ЗП и выплаты"):
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from uuid import uuid4
 
 from app.db.pg import pg_conn, pg_exec, pg_fetch, pg_one
+
+log = logging.getLogger(__name__)
 
 MAX_COMMISSION_PCT = 50.0
 MAX_EXTRA_AMOUNT = 1_000_000.0
@@ -156,15 +159,35 @@ def extras_of(payload: dict) -> list[dict]:
     return out
 
 
+def kpi_bonus_for(payload: dict, operator_id: str | None, period) -> tuple[float, float]:
+    """Spec item 9: Tiger Bonus and fixation bonus of the payout (frozen when paid)."""
+    payload = payload or {}
+    if "kpi_tiger_bonus" in payload:
+        return money(payload.get("kpi_tiger_bonus")), money(payload.get("kpi_fix_bonus"))
+    if not operator_id or not period or not period[0] or payload.get("period_kind") == "semimonthly_adjustment":
+        return 0.0, 0.0
+    try:
+        from app.services.bonus_service import payroll_bonus
+
+        b = payroll_bonus(str(operator_id), period[0], period[1])
+        return money(b.get("tiger")), money(b.get("fix"))
+    except Exception:
+        log.exception("kpi bonus failed")
+        return 0.0, 0.0
+
+
 def calc_payout(base: float, bonus: float, payload: dict, *, operator_id: str | None,
-                flag: dict | None = None, pct: float | None = None) -> dict:
-    """Amounts of one operator payout. ``bonus`` is the old single bonus (kept as is)."""
+                flag: dict | None = None, pct: float | None = None, period=None) -> dict:
+    """Amounts of one operator payout. ``bonus`` is the old single bonus (kept as is).
+    ``period`` = (period_from, period_to) adds the item-9 bonuses of that period."""
     payload = payload or {}
     extras = extras_of(payload)
     manual_bonus = money(sum(e["amount"] for e in extras if e["kind"] == "bonus"))
     deductions = money(sum(e["amount"] for e in extras if e["kind"] == "deduction"))
+    tiger_bonus, fix_bonus = kpi_bonus_for(payload, operator_id, period)
+    kpi_bonus = money(tiger_bonus + fix_bonus)
     salary = money(base)
-    accrued = money(salary + money(bonus) + manual_bonus)
+    accrued = money(salary + money(bonus) + manual_bonus + kpi_bonus)
     if "commission_pct" in payload:  # frozen when the payout was paid
         try:
             used_pct = float(payload.get("commission_pct") or 0)
@@ -183,7 +206,10 @@ def calc_payout(base: float, bonus: float, payload: dict, *, operator_id: str | 
     return {
         "salary_amount": salary,
         "manual_bonus_amount": manual_bonus,
-        "bonuses_total": money(money(bonus) + manual_bonus),
+        "bonuses_total": money(money(bonus) + manual_bonus + kpi_bonus),
+        "kpi_tiger_bonus": tiger_bonus,
+        "kpi_fix_bonus": fix_bonus,
+        "kpi_bonus": kpi_bonus,
         "accrued_amount": accrued,
         "commission_pct": used_pct,
         "no_commission": no_commission,
@@ -192,6 +218,10 @@ def calc_payout(base: float, bonus: float, payload: dict, *, operator_id: str | 
         "payable_amount": payable,
         "extras": extras,
     }
+
+
+def row_period(row: dict):
+    return (row.get("period_from"), row.get("period_to")) if row else None
 
 
 def freeze_on_pay(payload: dict, calc: dict) -> dict:
@@ -204,6 +234,8 @@ def freeze_on_pay(payload: dict, calc: dict) -> dict:
     payload["manual_bonus_amount"] = calc["manual_bonus_amount"]
     payload["accrued_amount"] = calc["accrued_amount"]
     payload["payable_amount"] = calc["payable_amount"]
+    payload["kpi_tiger_bonus"] = calc.get("kpi_tiger_bonus", 0.0)
+    payload["kpi_fix_bonus"] = calc.get("kpi_fix_bonus", 0.0)
     return payload
 
 
@@ -280,7 +312,7 @@ def remove_extra_payload(operator_id: str, payout_id: str, extra_id: str, user_i
 def _save_payload_and_total(row: dict, payload: dict, conn):
     """Keep total_amount = what is paid out (same rule as the payroll refresh)."""
     calc = calc_payout(float(row.get("base_amount") or 0), float(row.get("bonus_amount") or 0), payload,
-                       operator_id=str(row.get("operator_id") or ""))
+                       operator_id=str(row.get("operator_id") or ""), period=row_period(row))
     pg_exec(
         "UPDATE miniapp_operator_payouts SET payload_json=%s::jsonb, total_amount=%s WHERE id=%s",
         (json.dumps(payload), calc["payable_amount"], str(row["id"])),
@@ -431,6 +463,10 @@ def build_payout_message(*, name: str, period: str, revenue: float, by_source: l
     lines.append(f"Зарплата: {fmt_money(calc['salary_amount'])}")
     if money(old_bonus) > 0:
         lines.append(f"Бонус: +{fmt_money(old_bonus)}")
+    if money(calc.get("kpi_tiger_bonus")) > 0:
+        lines.append(f"Tiger Bonus: +{fmt_money(calc['kpi_tiger_bonus'])}")
+    if money(calc.get("kpi_fix_bonus")) > 0:
+        lines.append(f"Бонус за закрепы: +{fmt_money(calc['kpi_fix_bonus'])}")
     for e in calc["extras"]:
         if e["kind"] == "bonus":
             lines.append(f"Бонус ({e['note']}): +{fmt_money(e['amount'])}")
@@ -473,7 +509,7 @@ def payout_message_payload(operator_id: str, payout_id: str):
     pcalc = operator_period_calc(str(operator_id), period, op)
     decorated = _decorate_payout_row(row, op=op, calc=pcalc)
     calc = calc_payout(float(decorated.get("base_amount") or 0), float(decorated.get("bonus_amount") or 0),
-                       payload, operator_id=str(operator_id))
+                       payload, operator_id=str(operator_id), period=row_period(row))
     old_bonus = float(decorated.get("bonus_amount") or 0)
     calc_from, calc_to = _payroll_calc_bounds(period)
     rows = pg_fetch(
