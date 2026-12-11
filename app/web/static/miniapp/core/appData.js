@@ -202,7 +202,8 @@ function incomeSourceIconHtml(kind){
   const k = String(kind || "").toLowerCase();
   const file = k === "onlyfans" ? "onlyfans" : (k === "fansly" ? "fansly" : (k === "kpi" ? "kpi" : (k === "crypto" ? "crypto" : "")));
   if(!file) return `<span class="src-ico src-ico--text">💵</span>`;
-  return `<img class="src-ico" src="/static/miniapp/assets/income/${file}.svg" alt="" draggable="false">`;
+  const ext = file === "fansly" ? "png" : "svg";  // Fansly: heart cut from the official logo (owner, 2026-12-11)
+  return `<img class="src-ico" src="/static/miniapp/assets/income/${file}.${ext}" alt="" draggable="false">`;
 }
 /** Platform of an income entry: 'standard' entries carry it in subtype, empty = OnlyFans. "" for KPI/Crypto. */
 function platformOfEntry(typeId, subtype){
