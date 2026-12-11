@@ -88,7 +88,6 @@ function renderProject(){
   if(managementTab==="journal" && t==="journal"){
     el.innerHTML=tabs+`<div id="management-journal"></div>
       <button class="addbtn management-shifts-link" onclick="setManagementShifts()">Смены${shiftPendingTotal?` · ${shiftPendingTotal}`:""}</button>
-      ${S.isAdmin && typeof openExpenseCategoriesPage === "function" ? `<button class="addbtn management-shifts-link" onclick="openExpenseCategoriesPage()">Категории расходов</button>` : ""}
       ${S.isAdmin ? `<button class="addbtn management-shifts-link" onclick="openSettingsLogPage()">Лог изменений</button>` : ""}`;
     if(typeof renderProfile==="function") renderProfile("management-journal");
     schedulePersist();

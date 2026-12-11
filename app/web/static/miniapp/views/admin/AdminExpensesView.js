@@ -380,7 +380,7 @@ function bindExpensesChartGestures(){
   scheduleExpensesChartDraw();
 }
 
-// Spec item 6: categories managed in "Управление → Категории расходов". The form shows active ones in the
+// Spec item 6: categories managed in "Расходы → Категории расходов". The form shows active ones in the
 // saved order; archived ones are hidden from the form but stay on old expenses and in reports.
 let __expenseCategoriesManaged = null;
 let __expenseCategoriesLoading = null;
@@ -683,6 +683,7 @@ async function renderExpensesPage(){
     ${_expensesViewChart(__expensesViewRows,{showMode:false})}
     <button type="button" class="expenses-add-button" onclick="showExpensesAddChooser()">＋ Добавить расход</button>
     <button type="button" class="expenses-journal-button" onclick="showExpensesJournal()">Журнал расходов <span>→</span></button>
+    ${S.isAdmin ? `<button type="button" class="expenses-journal-button" onclick="openExpenseCategoriesPage()">Категории расходов <span>→</span></button>` : ""}
   </div>`;
   bindExpensesChartGestures();
 }
@@ -701,7 +702,7 @@ window.showExpensesJournalCalendar = showExpensesJournalCalendar;
 window.toggleExpensesPieGroup = toggleExpensesPieGroup;
 window.confirmDeleteExpensesViewRow = confirmDeleteExpensesViewRow;
 
-// ---- Spec item 6: "Управление → Категории расходов" ----
+// ---- Spec item 6: "Категории расходов" (opened from the expenses page) ----
 const EXPENSE_CATEGORIES_PAGE_KEY = "expense-categories";
 
 function _expenseCategoryById(id){
