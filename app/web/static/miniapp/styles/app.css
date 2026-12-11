@@ -1441,3 +1441,12 @@ canvas{max-width:100%;display:block;}
   .owner-team-mock .team-operators-sheet-side{grid-column:2;text-align:left}
   .salary-page-title{margin-bottom:6px}
 }
+/* Spec item 5: calculator in amount fields (core/amountExpr.js) */
+.amount-expr-wrap{position:relative;display:block}
+.amount-expr-hint{position:absolute;transform:translateY(-50%);color:var(--hint);font-size:13px;font-weight:700;pointer-events:none;white-space:nowrap}
+.amount-expr-hint.is-error{color:var(--red)}
+input.amount-expr-invalid,input.amount-expr-invalid:focus{border-color:var(--red)!important;box-shadow:0 0 0 1px rgba(248,113,113,.35)}
+.amount-expr-ops{display:none;gap:6px;margin:6px 0 10px}
+.amount-expr-wrap.is-focused .amount-expr-ops{display:flex}
+.amount-expr-ops button{flex:1;height:32px;border-radius:9px;border:1px solid var(--wa-120);background:var(--wa-60);color:var(--text);font-size:16px;font-weight:800;cursor:pointer;padding:0}
+.amount-expr-ops button:last-child{color:var(--blue)}

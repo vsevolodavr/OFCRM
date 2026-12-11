@@ -964,7 +964,7 @@ function showAssignBonusSheet(tg, payoutId, salaryBaseAmount=0, currentBonus=0, 
     </div>
     <div class="field">
       <label>${mode==="percent"?"Процент от внесённого (0–100)":"Сумма бонуса ($)"}</label>
-      <input id="bonus-assign-input" type="number" min="0" ${mode==="percent"?"max=\"100\" step=\"1\"":"step=\"0.01\""} value="${rawVal}" oninput="S.bonusAssignValue=parseFloat(this.value)||0;updateBonusPreview()">
+      <input id="bonus-assign-input" type="text" inputmode="decimal" data-amount-expr autocomplete="off" value="${rawVal}" oninput="S.bonusAssignValue=(window.OfAmountExpr?OfAmountExpr.read(this):parseFloat(this.value))||0;updateBonusPreview()">
     </div>
     <div id="bonus-preview-box" style="background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.22);border-radius:12px;padding:12px;margin:12px 0;font-size:13px">
       <div>Внесено за период: <b>${fmtA(percentBase)}</b></div>
@@ -980,7 +980,7 @@ function updateBonusPreview(){
   const salaryBase=Number(S.bonusSalaryBase||0);
   const percentBase=Number(S.bonusRevenueBase||0);
   const mode=S.bonusAssignMode||"percent";
-  const raw=parseFloat(document.getElementById("bonus-assign-input")?.value||"0")||0;
+  const raw=(window.OfAmountExpr?OfAmountExpr.read(document.getElementById("bonus-assign-input")):parseFloat(document.getElementById("bonus-assign-input")?.value||"0"))||0;
   S.bonusAssignValue=raw;
   const bonus=mode==="percent"?percentBase*(raw/100):raw;
   const elB=document.getElementById("bonus-preview-bonus");
@@ -991,7 +991,7 @@ function updateBonusPreview(){
 
 function updateBonusPreview(base){
   const mode=S.bonusAssignMode||"percent";
-  const raw=parseFloat(document.getElementById("bonus-assign-input")?.value||"0")||0;
+  const raw=(window.OfAmountExpr?OfAmountExpr.read(document.getElementById("bonus-assign-input")):parseFloat(document.getElementById("bonus-assign-input")?.value||"0"))||0;
   S.bonusAssignValue=raw;
   const bonus=mode==="percent"?base*(raw/100):raw;
   const elB=document.getElementById("bonus-preview-bonus");
@@ -1004,7 +1004,7 @@ async function savePayoutBonus(tg, payoutId, baseAmount=0){
   const op=OPS.find(o=>o.tg===tg);
   if(!op?._uuid) return;
   const mode=S.bonusAssignMode||"percent";
-  const raw=parseFloat(document.getElementById("bonus-assign-input")?.value||"0");
+  const raw=(window.OfAmountExpr?OfAmountExpr.read(document.getElementById("bonus-assign-input")):parseFloat(document.getElementById("bonus-assign-input")?.value||"0"));
   if(isNaN(raw) || raw<0){ toast("Некорректное значение бонуса"); return; }
   const bonusValue=mode==="percent"?raw/100:raw;
   try{

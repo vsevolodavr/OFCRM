@@ -603,7 +603,7 @@ function showNewExpenseSheet(){
   showSheet(`<h3>Новый расход</h3>
     <div class="field">
       <label>Сумма</label>
-      <input type="number" id="expense-amount" placeholder="0" step="0.01">
+      <input type="text" inputmode="decimal" id="expense-amount" data-amount-expr autocomplete="off" placeholder="0">
     </div>
     <div class="field">
       <label>Тип</label>
@@ -815,7 +815,9 @@ function initSalaryExpensesChart(monthExpenses){
 }
 
 async function saveNewExpense(){
-  const amount=parseFloat(document.getElementById("expense-amount")?.value||"0")||0;
+  const amountEl=document.getElementById("expense-amount");
+  const amount=window.OfAmountExpr ? OfAmountExpr.commit(amountEl) : (parseFloat(amountEl?.value||"0")||0);
+  if(Number.isNaN(amount)){ toast("Ошибка в сумме: проверьте выражение"); return; }
   const type=document.getElementById("expense-type")?.value||"Прочее";
   const social=(document.getElementById("expense-social")?.value||"").trim();
   const model=document.getElementById("expense-model")?.value||"";

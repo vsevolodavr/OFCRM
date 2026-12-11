@@ -219,7 +219,7 @@ function renderIncomeStepBody(){
   }
   if(S.incType.id === "standard"){
     return `<div class="scard"><div class="shead">Сумма</div>
-      <input class="ainput" id="amt-input" type="text" inputmode="decimal" data-amount-input="true" placeholder="0.00" value="${S.incMeta.stdAmt||""}" oninput="setIncomeAmountField('stdAmt', this, true)">
+      <input class="ainput" id="amt-input" type="text" inputmode="decimal" data-amount-input="true" data-amount-expr autocomplete="off" placeholder="0.00" value="${S.incMeta.stdAmt||""}" oninput="setIncomeAmountField('stdAmt', this, true)">
       <div id="amt-warn" class="warn-hint" style="display:none">⚠️ Необычно большая сумма — перепроверьте</div>
       <label style="display:flex;align-items:center;gap:8px;padding:0 14px 8px;font-size:12px;font-weight:700;color:var(--text);cursor:pointer">
         <input type="checkbox" ${S.incSplit?"checked":""} onchange="toggleIncomeSplit(this.checked)" style="width:16px;height:16px">
@@ -263,11 +263,11 @@ function renderIncomeStepBody(){
     const mk = String(S.incSub.match_kind||"").trim();
     const fields = mk === "paypal"
       ? `<div class="field" style="padding:0 14px 10px"><label>Имя отправителя</label><input id="paypal-sender" placeholder="Имя отправителя" value="${S.incMeta.paypalSender||""}" oninput="S.incMeta.paypalSender=this.value"></div>
-        <div class="field" style="padding:0 14px 4px"><label>Сумма</label><input id="paypal-amt" type="text" inputmode="decimal" data-amount-input="true" placeholder="0.00" value="${S.incMeta.paypalAmt||""}" oninput="setIncomeAmountField('paypalAmt', this)"></div>`
+        <div class="field" style="padding:0 14px 4px"><label>Сумма</label><input id="paypal-amt" type="text" inputmode="decimal" data-amount-input="true" data-amount-expr autocomplete="off" placeholder="0.00" value="${S.incMeta.paypalAmt||""}" oninput="setIncomeAmountField('paypalAmt', this)"></div>`
       : mk === "card"
-      ? `<div class="field" style="padding:0 14px 10px"><label>Сумма</label><input id="card-amt" type="text" inputmode="decimal" data-amount-input="true" placeholder="0.00" value="${S.incMeta.cardAmt||""}" oninput="setIncomeAmountField('cardAmt', this)"></div>
+      ? `<div class="field" style="padding:0 14px 10px"><label>Сумма</label><input id="card-amt" type="text" inputmode="decimal" data-amount-input="true" data-amount-expr autocomplete="off" placeholder="0.00" value="${S.incMeta.cardAmt||""}" oninput="setIncomeAmountField('cardAmt', this)"></div>
         <div class="field" style="padding:0 14px 4px"><label>Комментарий</label><input id="card-comment" placeholder="Комментарий" value="${S.incMeta.cardComment||""}" oninput="S.incMeta.cardComment=this.value"></div>`
-      : `<div class="field" style="padding:0 14px 10px"><label>Сумма</label><input id="crypto-amt" type="text" inputmode="decimal" data-amount-input="true" placeholder="0.00" value="${S.incMeta.cryptoAmt||""}" oninput="setIncomeAmountField('cryptoAmt', this)"></div>`;
+      : `<div class="field" style="padding:0 14px 10px"><label>Сумма</label><input id="crypto-amt" type="text" inputmode="decimal" data-amount-input="true" data-amount-expr autocomplete="off" placeholder="0.00" value="${S.incMeta.cryptoAmt||""}" oninput="setIncomeAmountField('cryptoAmt', this)"></div>`;
     return `<div class="scard"><div class="shead">Данные перевода</div>
       ${fields}
       ${renderIncomeRequisitePicker()}
@@ -850,7 +850,7 @@ function renderIncomeForm(el){
 }
 
 function checkAmtWarn(inp){
-  const v=parseFloat(inp.value)||0;
+  const v=window.OfAmountExpr ? (OfAmountExpr.read(inp)||0) : (parseFloat(inp.value)||0);
   const warn=document.getElementById("amt-warn");
   if(v>5000){ inp.classList.add("warn"); warn.style.display="flex"; }
   else { inp.classList.remove("warn"); warn.style.display="none"; }
@@ -1045,6 +1045,8 @@ function setIncomeMeta(key,val){
   renderIncome();
 }
 function sanitizeMoneyValue(raw){
+  // Spec item 5: keep an expression (150+150) as typed; OfAmountExpr turns it into a number.
+  if(window.OfAmountExpr && /[+\-*/()×÷−x:]/i.test(String(raw || "").replace(/^\s*\+/, ""))) return window.OfAmountExpr.sanitize(raw).replace(/\s+/g, "");
   let value = String(raw || "").replace(/,/g, ".").replace(/[^\d.]/g, "");
   const dotIndex = value.indexOf(".");
   if(dotIndex >= 0) value = value.slice(0, dotIndex + 1) + value.slice(dotIndex + 1).replace(/\./g, "");
@@ -1146,8 +1148,12 @@ installIncomePasteHandler();
 async function iSave(submitForReview=false){
   if(S.incSaving) return;
   if(S.incScreenUploading){ toast("Дождитесь загрузки скрина"); return; }
+  // Spec item 5: put calculated results into the amount fields; a broken expression blocks saving.
+  const amountInputs=["amt-input","paypal-amt","card-amt","crypto-amt"].map(id=>document.getElementById(id)).filter(Boolean);
+  if(window.OfAmountExpr && amountInputs.some(el=>Number.isNaN(OfAmountExpr.commit(el)))){ toast("Ошибка в сумме: проверьте выражение"); return; }
   syncIncomeDraftMeta();
-  const amt=parseFloat(S.incMeta.stdAmt||document.getElementById("amt-input")?.value||"0")||0;
+  const readAmt=(v)=>window.OfAmountExpr ? (OfAmountExpr.read(v)||0) : (parseFloat(v)||0);
+  const amt=readAmt(S.incMeta.stdAmt||document.getElementById("amt-input")?.value||"0");
   let historyAmt=amt;
   let subtypeLabel=S.incSub?.label||"";
   const meta={};
@@ -1185,16 +1191,16 @@ async function iSave(submitForReview=false){
     subtypeLabel = S.incSub.label || subtypeLabel;
     if(mk === "paypal" || S.incSub.id === "paypal"){
       const sender=document.getElementById("paypal-sender")?.value?.trim()||"";
-      historyAmt=parseFloat(document.getElementById("paypal-amt")?.value||"0")||0;
+      historyAmt=readAmt(document.getElementById("paypal-amt")?.value||"0");
       if(!sender || historyAmt<=0){ toast("Введите имя отправителя и сумму"); return; }
       meta.note=`paypal_sender:${sender}`;
     } else if(mk === "card" || S.incSub.id === "card"){
-      historyAmt=parseFloat(document.getElementById("card-amt")?.value||"0")||0;
+      historyAmt=readAmt(document.getElementById("card-amt")?.value||"0");
       const comment=document.getElementById("card-comment")?.value?.trim()||"";
       if(historyAmt<=0){ toast("Введите сумму"); return; }
       if(comment) meta.note=`card_comment:${comment}`;
     } else {
-      historyAmt=parseFloat(document.getElementById("crypto-amt")?.value||"0")||0;
+      historyAmt=readAmt(document.getElementById("crypto-amt")?.value||"0");
       if(historyAmt<=0){ toast("Введите сумму"); return; }
       subtypeLabel = S.incMeta.cryptoSub || S.incSub.match_value || S.incSub.label || subtypeLabel;
     }

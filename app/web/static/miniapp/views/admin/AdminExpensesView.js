@@ -414,7 +414,7 @@ function showExpenseForm(kind){
       <input id="expense-type" placeholder="Или создать новую категорию" autocomplete="off">
     </div>
     <div class="field"><label>Название расхода</label><input id="expense-title" placeholder="Краткое описание"></div>
-    <div class="field"><label>Сумма, $</label><input type="number" id="expense-amount" min="0" step="0.01" placeholder="0"></div>
+    <div class="field"><label>Сумма, $</label><input type="text" inputmode="decimal" id="expense-amount" data-amount-expr autocomplete="off" placeholder="0"></div>
     <div class="field"><label>Дата</label><input type="date" id="expense-date" value="${toIsoDate(new Date())}"></div>
     <button class="sheetbtn" onclick="saveExpensesViewExpense('${kind}')">Сохранить расход</button>
     <button class="sheetbtn cancel" onclick="showExpensesAddChooser()">Назад</button>`);
@@ -423,7 +423,9 @@ function showExpenseForm(kind){
 async function saveExpensesViewExpense(kind){
   const type = (document.getElementById("expense-type")?.value || "").trim() || "Прочее";
   const title = (document.getElementById("expense-title")?.value || "").trim();
-  const amount = Number(document.getElementById("expense-amount")?.value || 0);
+  const amountEl = document.getElementById("expense-amount");
+  const amount = window.OfAmountExpr ? OfAmountExpr.commit(amountEl) : Number(amountEl?.value || 0);
+  if(Number.isNaN(amount)){ toast("Ошибка в сумме: проверьте выражение"); return; }
   const occurredAt = document.getElementById("expense-date")?.value || toIsoDate(new Date());
   const model = kind === "model" ? (document.getElementById("expense-model")?.value || "") : "";
   if(amount <= 0){ toast("Введите сумму расхода"); return; }
