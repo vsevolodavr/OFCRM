@@ -16,7 +16,7 @@
       .replace(/\s+/g, "")
       .replace(/[×xхХX]/g, "*")
       .replace(/[÷:]/g, "/")
-      .replace(/[−–—]/g, "-")
+      .replace(/[−–\u2014]/g, "-")
       .replace(/,/g, ".")
       .replace(/\$/g, "")
       .replace(/=+$/, "");
