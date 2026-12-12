@@ -1724,3 +1724,11 @@ input.amount-expr-invalid,input.amount-expr-invalid:focus{border-color:var(--red
 .bt-box-row b{font-weight:800}
 .bt-box-row span{color:var(--hint);margin-left:6px}
 .bt-box-kv{display:flex;justify-content:space-between}
+/* Item 9 (Vlad): per-chatter bonus flags on the percent page; missed shift rows in the bonus card */
+.op-bonus-flags{background:var(--wa-30);border:1px solid var(--wa-60);border-radius:12px;padding:8px 12px;margin:10px 0}
+.op-bonus-flags-cap{font-size:10px;font-weight:900;letter-spacing:.6px;text-transform:uppercase;color:var(--hint);margin-bottom:4px}
+.op-bonus-flag{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;color:var(--text);padding:8px 0;font-size:13px;font-weight:700;text-align:left;cursor:pointer}
+.op-bonus-flag i{width:20px;height:20px;border-radius:6px;border:2px solid var(--wa-120);display:flex;align-items:center;justify-content:center;font-style:normal;font-size:12px;font-weight:900;flex-shrink:0}
+.op-bonus-flag.on i{background:var(--green);border-color:var(--green);color:#fff}
+.bt-missed{margin:0 0 14px;border-color:rgba(245,158,11,.45);background:rgba(245,158,11,.07)}
+.bt-missed .bt-pill{flex-shrink:0}

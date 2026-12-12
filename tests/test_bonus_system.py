@@ -103,3 +103,94 @@ def test_payout_message_lists_the_bonuses():
     assert "Tiger Bonus: +$40" in text
     assert "Бонус за закрепы: +$20" in text
     assert "К выплате: $360" in text
+
+
+# ---- Vlad 2026-12-12: per-chatter «Считать тигриков» / «Считать закрепы» and late payments (долеты)
+
+def test_scheme_from_the_two_checkboxes():
+    assert b.scheme_from_flags(True, True) == "tiger"
+    assert b.scheme_from_flags(False, True) == "king"
+    assert b.scheme_from_flags(True, False) == "tiger_only"
+    assert b.scheme_from_flags(False, False) == "none"
+    for s, flags in b.SCHEME_FLAGS.items():
+        assert b.scheme_from_flags(*flags) == s
+
+
+def test_own_choice_wins_over_the_team_scheme():
+    b.clear_cache()
+    pf = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    with mock.patch.object(b, "operator_override", return_value={"count_tigers": False, "count_fixes": True}), \
+         mock.patch.object(b, "team_scheme", return_value="tiger"), mock.patch.object(b, "operator_team_at", return_value="t1"):
+        assert b.operator_scheme("op-own", pf) == "king"
+    b.clear_cache()
+    with mock.patch.object(b, "operator_override", return_value=None), \
+         mock.patch.object(b, "team_scheme", return_value="tiger"), mock.patch.object(b, "operator_team_at", return_value="t1"):
+        assert b.operator_scheme("op-own", pf) == "tiger"
+    b.clear_cache()
+
+
+def _summary(scheme):
+    """4 shift dates with 250+ (8 tigers) and 3 confirmed fixations (+3 tigers): 11 tigers, 3 fixations."""
+    b.clear_cache()
+    at = datetime(2026, 12, 5, 12, tzinfo=timezone.utc)
+    rows = [{"id": f"s{i}", "entry_subtype": "S250", "status": "approved", "occurred_at": at, "counted_at": at,
+             "meta_json": {"shift_date": f"2026-12-0{i + 1}"}} for i in range(4)]
+    rows += [{"id": f"f{i}", "entry_subtype": "FC", "status": "approved", "occurred_at": at, "counted_at": at, "meta_json": {}}
+             for i in range(3)]
+    period = {"from": datetime(2026, 12, 1, tzinfo=timezone.utc), "to": datetime(2026, 12, 15, tzinfo=timezone.utc), "label": ""}
+    with mock.patch.object(b, "operator_scheme", return_value=scheme), \
+         mock.patch.object(b, "rules", return_value=json_rules()), \
+         mock.patch.object(b, "_kind_map", return_value={"S250": "shift250", "FC": "fix_confirm"}), \
+         mock.patch.object(b, "pg_fetch", return_value=rows), mock.patch.object(b, "pg_one", return_value={"n": 0}), \
+         mock.patch.object(b, "_tz", return_value=timezone.utc):
+        return b.period_summary("op", period)
+
+
+def json_rules():
+    import json
+    return json.loads(json.dumps(b.DEFAULT_RULES))
+
+
+def test_tigers_and_fixations_count_per_checkbox():
+    both = _summary("tiger")
+    assert (both["tigers"], both["confirmed_fixations"], both["tiger_bonus"], both["fix_bonus"]) == (11, 3, 40.0, 20.0)
+    only_fix = _summary("king")
+    assert (only_fix["tiger_bonus"], only_fix["fix_bonus"], only_fix["bonus_total"]) == (0.0, 20.0, 20.0)
+    only_tigers = _summary("tiger_only")
+    assert (only_tigers["tigers"], only_tigers["tiger_bonus"], only_tigers["fix_bonus"], only_tigers["bonus_total"]) == (11, 40.0, 0.0, 40.0)
+    assert only_tigers["tiger_on"] and not only_tigers["fix_on"]
+    nothing = _summary("none")
+    assert nothing["bonus_total"] == 0.0
+
+
+def test_closed_shift_with_late_payments_is_offered_while_recent():
+    now = datetime(2026, 12, 13, 12, tzinfo=timezone.utc)
+    s1 = {"id": "sh1", "ended_at": datetime(2026, 12, 12, 2, tzinfo=timezone.utc)}
+    s2 = {"id": "sh2", "ended_at": datetime(2026, 12, 11, 2, tzinfo=timezone.utc)}
+    states = {"sh1": {"shift_id": "sh1", "can_fix": True, "level": 250}, "sh2": {"shift_id": "sh2", "can_fix": False, "level": 100}}
+    with mock.patch.object(b, "_now", return_value=now), mock.patch.object(b, "rules", return_value=json_rules()), \
+         mock.patch.object(b, "_bonus_released_at", return_value=None), \
+         mock.patch.object(b, "pg_fetch", return_value=[s1, s2]) as q, \
+         mock.patch.object(b, "shift_kpi_state", side_effect=lambda op, sh: states[sh["id"]]):
+        out = b.missed_shift_kpis("op")
+    assert [x["shift_id"] for x in out] == ["sh1"]
+    # only shifts that ended within back_days (3) days are looked at
+    assert q.call_args[0][1][1] == datetime(2026, 12, 10, 12, tzinfo=timezone.utc)
+
+
+def test_old_closed_shift_cannot_be_fixed():
+    now = datetime(2026, 12, 13, 12, tzinfo=timezone.utc)
+    old = {"id": "sh", "status": "closed", "started_at": datetime(2026, 12, 1, 16, tzinfo=timezone.utc),
+           "ended_at": datetime(2026, 12, 2, 2, tzinfo=timezone.utc)}
+    with mock.patch.object(b, "_now", return_value=now), mock.patch.object(b, "rules", return_value=json_rules()), \
+         mock.patch.object(b, "_bonus_released_at", return_value=None), mock.patch.object(b, "pg_one", return_value=old):
+        payload, status = b.fix_shift_kpi_payload("op", "u", "sh")
+    assert status == 409 and payload["error"] == "shift_too_old"
+
+
+def test_shifts_before_the_bonus_release_are_not_offered():
+    now = datetime(2026, 12, 13, 12, tzinfo=timezone.utc)
+    released = datetime(2026, 12, 11, 23, 5, tzinfo=timezone.utc)
+    with mock.patch.object(b, "_now", return_value=now), mock.patch.object(b, "rules", return_value=json_rules()), \
+         mock.patch.object(b, "_bonus_released_at", return_value=released):
+        assert b._shift_fix_window_start() == released

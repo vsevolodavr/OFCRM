@@ -116,24 +116,31 @@
 
   function renderBonusCard(b){
     if(!b || !b.scheme || b.scheme === "none") return "";
-    const tiger = b.scheme === "tiger";
+    const tiger = b.tiger_on != null ? !!b.tiger_on : (b.scheme === "tiger" || b.scheme === "tiger_only");
+    const fixOn = b.fix_on != null ? !!b.fix_on : b.scheme !== "tiger_only";
     const parts = [];
+    const missed = b.shift_missed || [];
+    if(missed.length){
+      parts.push(`<div class="bt-rows bt-missed">${missed.map((st, i)=>`<div class="bt-row">
+        <div><div class="bt-row-t">Смена ${esc(shiftDayLabel(st))} не зафиксирована</div><div class="bt-row-s">${money(st.total)} net · ${st.level}+</div></div>
+        <button class="bt-pill" onclick="showMissedShift(${i})">Зафиксировать</button></div>`).join("")}</div>`);
+    }
     if(tiger){
       const n = b.tigers || 0;
       const br = b.tigers_breakdown || {};
-      parts.push(`<div class="bt-head"><span class="bt-cap">Тигрики за период</span><b class="bt-big">${n} 🐯</b></div>
+      parts.push(`<div class="bt-head ${missed.length ? "bt-gap" : ""}"><span class="bt-cap">Тигрики за период</span><b class="bt-big">${n} 🐯</b></div>
         <div class="bt-sub">смены ${br.shifts || 0} · закрепы ${br.fixes || 0} · развитие ${br.growth || 0}</div>
         ${trackHtml(n, b.tiger_levels)}`);
     }
     const fc = b.confirmed_fixations || 0;
-    parts.push(`<div class="bt-head ${tiger ? "bt-gap" : ""}"><span class="bt-cap">Подтверждённые закрепы</span><b class="bt-mid">${fc}</b></div>
+    if(fixOn) parts.push(`<div class="bt-head ${tiger || missed.length ? "bt-gap" : ""}"><span class="bt-cap">Подтверждённые закрепы</span><b class="bt-mid">${fc}</b></div>
       ${trackHtml(fc, b.fix_levels)}`);
     const pend = b.pending || [];
     const kinds = {};
     pend.forEach(p=>{ const k = KIND[p.kind] || p.subtype || "Событие"; kinds[k] = (kinds[k] || 0) + 1; });
     const pendSub = Object.entries(kinds).map(([k, c])=>`${esc(k)}${c > 1 ? ` ×${c}` : ""}`).join(" · ");
     parts.push(`<div class="bt-rows">
-      <div class="bt-row"><div><div class="bt-row-t">Текущий бонус</div><div class="bt-row-s">${tiger ? `Tiger ${money(b.tiger_bonus)} · закрепы ${money(b.fix_bonus)}` : `за закрепы ${money(b.fix_bonus)}`}</div></div><b class="bt-green">${money(b.bonus_total)}</b></div>
+      <div class="bt-row"><div><div class="bt-row-t">Текущий бонус</div><div class="bt-row-s">${tiger && fixOn ? `Tiger ${money(b.tiger_bonus)} · закрепы ${money(b.fix_bonus)}` : (tiger ? `Tiger ${money(b.tiger_bonus)}` : `за закрепы ${money(b.fix_bonus)}`)}</div></div><b class="bt-green">${money(b.bonus_total)}</b></div>
       ${pend.length ? `<div class="bt-row"><div><div class="bt-row-t">На подтверждении</div><div class="bt-row-s">${pendSub}</div></div><b class="bt-orange">${tiger && b.pending_points ? `+${b.pending_points} 🐯` : pend.length}</b></div>` : ""}
     </div>`);
     const open = (b.fixations || []).filter(f=>["pending_new", "active", "pending_confirm", "overdue"].includes(f.status));
@@ -238,7 +245,7 @@
     fan_date_too_old: "Дата $80 слишком старая", proof_required: "Нужен скрин, где видно фана и $80 net",
     proof_or_link_required: "Нужен скрин или ссылка", reason_required: "Укажите причину", not_closed: "Период не закрыт",
     period_running: "Период ещё идёт", already_closed: "Период уже закрыт", no_chat: "Нет чата с ботом", send_failed: "Не удалось отправить файл",
-    no_shift: "Смена не открыта", no_payments: "В смене нет платежей", invalid_rules: "Проверьте числа", invalid_scheme: "Неверная схема",
+    no_shift: "Смена не открыта", shift_too_old: "Смена слишком давняя", no_payments: "В смене нет платежей", invalid_rules: "Проверьте числа", invalid_scheme: "Неверная схема",
   };
   function bonusError(code){ return ERR[code] || ""; }
 
@@ -250,35 +257,55 @@
       const d = await r.json().catch(()=>({}));
       if(!r.ok || !d.ok) return null;
       const prev = S.shiftKpi || {};
+      const prevMissed = (S.shiftKpiMissed || []).length;
       S.shiftKpi = d;
-      const popKey = `${d.shift_id}:${d.level}`;
-      if(d.can_fix && (opts && opts.popup) && S.__shiftKpiPopped !== popKey){
-        S.__shiftKpiPopped = popKey;
-        showShiftKpiSheet();
+      S.shiftKpiMissed = Array.isArray(d.missed) ? d.missed : [];
+      if(opts && opts.popup){
+        // The current shift first; otherwise a closed shift that a late payment (долет) brought to 100+/250+.
+        const st = d.can_fix ? d : S.shiftKpiMissed[0];
+        const popKey = st ? `${st.shift_id}:${st.level}` : "";
+        if(st && S.__shiftKpiPopped !== popKey){
+          S.__shiftKpiPopped = popKey;
+          showShiftKpiSheet(null, st);
+        }
       }
-      if(prev.can_fix !== d.can_fix && S.page === "income" && typeof renderIncome === "function") renderIncome();
+      if((prev.can_fix !== d.can_fix || prevMissed !== S.shiftKpiMissed.length) && S.page === "income" && typeof renderIncome === "function") renderIncome();
       return d;
     }catch(_e){ return null; }
   }
 
-  function showShiftKpiSheet(onLater){
-    const d = S.shiftKpi || {};
+  function shiftDayLabel(st){
+    const d = new Date(String(st && st.date || "") + "T12:00:00");
+    return isNaN(d.getTime()) ? "" : d.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" });
+  }
+
+  function showMissedShift(i){
+    const st = (S.shiftKpiMissed || [])[i] || ((S.bonusMe || {}).shift_missed || [])[i];
+    if(st) showShiftKpiSheet(null, st);
+  }
+
+  function showShiftKpiSheet(onLater, state){
+    const d = state || S.shiftKpi || {};
+    S.__shiftKpiSheet = d;
     const is250 = d.level === 250;
+    const past = !!d.closed;
     S.__shiftKpiLater = onLater || null;
     // Payments of this shift from the chatter's own list (the server total stays the number that counts).
-    const since = Number(S.shiftStart || 0);
+    const since = past ? new Date(d.started_at || 0).getTime() : Number(S.shiftStart || 0);
+    const until = past ? new Date(d.ended_at || 0).getTime() : Infinity;
     const pays = since ? (typeof INCOME_HISTORY !== "undefined" ? INCOME_HISTORY : []).filter(h=>{
       const t = new Date(h.occurredAt || h.createdAt || 0).getTime();
-      return t >= since && h.status !== "rejected" && h.typeId !== "kpi" && h.rawTypeId !== "kpi" && Number(h.amt) > 0;
+      return t >= since && t <= until && h.status !== "rejected" && h.typeId !== "kpi" && h.rawTypeId !== "kpi" && Number(h.amt) > 0;
     }).slice(0, 8) : [];
     const min = Number(d.shift_min || 100), high = Number(d.shift_high || 250);
     const goal = is250 ? high : min;
     const pct = Math.max(0, Math.min(100, Number(d.total || 0) / (high || 1) * 100));
+    const title = `${is250 ? "Смена 250+" : "Смена 100+"}${past ? ` · ${shiftDayLabel(d)}` : ""}`;
     showSheet(`<div class="sheet-handle"></div>
       <div class="bt-shift">
         <div class="bt-cap bt-green">KPI выполнен</div>
-        <div class="bt-shift-head"><b>${is250 ? "Смена 250+" : "Смена 100+"}</b><span class="bt-chip yellow">+${is250 ? 2 : 1} 🐯</span></div>
-        <div class="bt-row-s">За смену внесено <b class="bt-green">${money(d.total)} net</b> из ${money(goal)}.</div>
+        <div class="bt-shift-head"><b>${title}</b><span class="bt-chip yellow">+${is250 ? 2 : 1} 🐯</span></div>
+        <div class="bt-row-s">${past ? "С долётами за смену" : "За смену"} внесено <b class="bt-green">${money(d.total)} net</b> из ${money(goal)}.</div>
         <div class="bt-line bt-shift-line"><div class="bt-fill" style="width:${pct}%"></div></div>
         ${pays.length ? `<div class="bt-pays">${pays.map(h=>`<div class="bt-pay"><div><b>${esc(h.model || "")} · ${esc(h.platform || h.type || "")}</b><span>${esc(h.time || "")}</span></div><b>${money(h.amt)}</b></div>`).join("")}</div>` : ""}
         <button class="okbtn bt-shift-btn" onclick="fixShiftKpi()">${is250 ? "Зафиксировать 250+" : "Зафиксировать KPI"}</button>
@@ -287,14 +314,17 @@
   }
 
   async function fixShiftKpi(){
+    const st = S.__shiftKpiSheet || S.shiftKpi || {};
     try{
-      const r = await postJson("/api/miniapp/bonus/shift-kpi/fix", { shift_id: (S.shiftKpi || {}).shift_id });
+      const r = await postJson("/api/miniapp/bonus/shift-kpi/fix", { shift_id: st.shift_id });
       const d = await r.json().catch(()=>({}));
       if(!r.ok || !d.ok){ toast(bonusError(d.error) || "Не удалось зафиксировать"); return; }
-      S.shiftKpi = d.state;
+      if(!st.closed) S.shiftKpi = d.state;
+      S.shiftKpiMissed = (S.shiftKpiMissed || []).filter(x=>x.shift_id !== st.shift_id);
       closeSheet();
       toast("KPI смены зафиксирован ✓");
       loadBonusMe(true).then(refreshBonusMounts);
+      checkShiftKpi({ popup: false });
       if(S.page === "income" && typeof renderIncome === "function") renderIncome();
       if(S.__shiftKpiLater){ const f = S.__shiftKpiLater; S.__shiftKpiLater = null; f(); }
     }catch(_e){ toast("Нет связи"); }
@@ -302,8 +332,11 @@
 
   function shiftKpiButtonHtml(){
     const d = S.shiftKpi;
-    if(!d || !d.can_fix) return "";
-    return `<button class="addbtn bonus-shift-btn" onclick="showShiftKpiSheet()">🐯 Зафиксировать KPI · ${d.level === 250 ? "смена 250+" : "смена 100+"}</button>`;
+    const cur = d && d.can_fix
+      ? `<button class="addbtn bonus-shift-btn" onclick="showShiftKpiSheet()">🐯 Зафиксировать KPI · ${d.level === 250 ? "смена 250+" : "смена 100+"}</button>` : "";
+    const missed = (S.shiftKpiMissed || []).map((st, i)=>
+      `<button class="addbtn bonus-shift-btn" onclick="showMissedShift(${i})">🐯 Зафиксировать KPI · смена ${esc(shiftDayLabel(st))} ${st.level}+</button>`).join("");
+    return cur + missed;
   }
 
   /** Called by "Закончить смену": one reminder when the shift KPI is not fixed yet. */
@@ -501,7 +534,7 @@
       <div class="bt-cap">${esc(p.label || "")}${esc(left)}</div></div>`;
     const rows = d.rows || [];
     const multiTeam = new Set(rows.map(r=>r.team_name || "")).size > 1;
-    const right = (r)=>r.scheme === "tiger" ? `${r.tigers} 🐯 · ${money(r.total)}` : money(r.total);
+    const right = (r)=>(r.scheme === "tiger" || r.scheme === "tiger_only") ? `${r.tigers} 🐯 · ${money(r.total)}` : money(r.total);
     const list = rows.length ? `<div class="bt-tn">${rows.map(r=>`<div class="bt-tn-row">
         <div class="bt-fix-main"><b>${esc(r.name)}</b><span>закрепов ${r.confirmed}${r.rate ? ` · ставка ${esc(r.rate)}` : ""}${multiTeam && r.team_name ? ` · ${esc(r.team_name)}` : ""}</span></div>
         <b class="bt-tn-sum">${right(r)}</b></div>`).join("")}
@@ -659,7 +692,7 @@
   Object.assign(global, {
     loadBonusMe, loadBonusOperator, renderBonusCard, bonusMountHtml, mountMyBonus, refreshBonusMounts, operatorBonusMountHtml,
     kpiSubtypesFilter, kpiFormHtml, kpiPayloadExtras, bonusError, isAutoShiftSub,
-    checkShiftKpi, showShiftKpiSheet, fixShiftKpi, shiftKpiButtonHtml, beforeShiftClose,
+    checkShiftKpi, showShiftKpiSheet, showMissedShift, fixShiftKpi, shiftKpiButtonHtml, beforeShiftClose,
     openTeamNowPage, setTeamNow, exportTeamNow, reopenBonusPeriod, doReopenBonusPeriod, closeBonusPeriod,
     openFixationsPage, setFixFilter, showFixFilter, cycleFixSort, sortFixations: sortFix, openFixationCard, decideFixation, paintFixationsKeepFocus,
     showTeamSchemeSheet, saveTeamScheme, teamSchemeOf, bonusRulesHtml, saveBonusRules,

@@ -26,8 +26,10 @@ def register_bonus_routes(bp):
     @require_auth
     def bonus_shift_state_route():
         if not g.operator_id or g.is_admin:
-            return jsonify_safe({"ok": True, "shift_id": None, "can_fix": False}, 200)
-        return jsonify_safe(bonus_service.shift_kpi_state(g.operator_id), 200)
+            return jsonify_safe({"ok": True, "shift_id": None, "can_fix": False, "missed": []}, 200)
+        st = bonus_service.shift_kpi_state(g.operator_id)
+        st["missed"] = bonus_service.missed_shift_kpis(g.operator_id)
+        return jsonify_safe(st, 200)
 
     @bp.route("/bonus/shift-kpi/fix", methods=["POST"])
     @require_auth
@@ -67,6 +69,21 @@ def register_bonus_routes(bp):
     @require_admin_permission("can_manage_payroll")
     def bonus_rules_save_route():
         payload, status = bonus_service.update_rules_payload(request.get_json(silent=True) or {}, g.user_id)
+        if status == 200:
+            _clear_payroll_cache()
+        return jsonify_safe(payload, status)
+
+    @bp.route("/bonus/operators/<operator_id>/scheme", methods=["GET"])
+    @require_admin_permission("can_manage_payroll")
+    def bonus_operator_scheme_get_route(operator_id):
+        payload, status = bonus_service.operator_scheme_payload(operator_id)
+        return jsonify_safe(payload, status)
+
+    @bp.route("/bonus/operators/<operator_id>/scheme", methods=["POST"])
+    @require_admin_permission("can_manage_payroll")
+    def bonus_operator_scheme_set_route(operator_id):
+        d = request.get_json(silent=True) or {}
+        payload, status = bonus_service.set_operator_scheme_payload(operator_id, bool(d.get("tigers")), bool(d.get("fixes")), g.user_id)
         if status == 200:
             _clear_payroll_cache()
         return jsonify_safe(payload, status)

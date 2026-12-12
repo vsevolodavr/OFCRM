@@ -1532,6 +1532,14 @@ async function showOperatorModelPctSheet(tg){
     const d=await r.json().catch(()=>({}));
     if(r.ok && d.ok) settings=d.settings||[];
   }catch(_e){}
+  // Spec item 9 (Vlad): per chatter, what the bonus counts. Default = the scheme of his team.
+  let bs=null;
+  try{
+    const r=await MiniAppApi.request(`/api/miniapp/bonus/operators/${encodeURIComponent(op._uuid)}/scheme`, { cache: "no-store" });
+    const d=await r.json().catch(()=>({}));
+    if(r.ok && d.ok) bs={tigers:!!d.tigers, fixes:!!d.fixes};
+  }catch(_e){}
+  S.__opBonusScheme={ opId: op._uuid, orig: bs, cur: bs ? {...bs} : null };
   const rows=MODELS.filter(m=>m.active).map(m=>{
     const s=settings.find(x=>String(x.model_id)===String(m._uuid))||{};
     const cur=Math.round(Number(s.payout_percent ?? 0)*100);
@@ -1545,11 +1553,38 @@ async function showOperatorModelPctSheet(tg){
       <div style="font-size:14px;font-weight:900">Проценты по моделям: ${escapeHtml(operatorNameOnly(op))}</div>
       <div style="font-size:11px;color:var(--hint);margin-top:6px">Зарплата оператора считается только по этим процентам. 0%: доход по модели не попадает в выплату.</div>
     </div>
+    ${bs ? `<div class="op-bonus-flags" id="op-bonus-flags">${_opBonusFlagsHtml()}</div>` : ""}
     <div class="journal-list">${rows || `<div class="empty">Активных моделей нет</div>`}</div>
     <div class="journal-footer">
       <button class="sheetbtn" onclick="saveOperatorModelPcts('${String(op._uuid).replace(/'/g,"\\'")}')">Сохранить</button>
     </div>
   </div>`);
+}
+
+function _opBonusFlagsHtml(){
+  const c=(S.__opBonusScheme||{}).cur||{};
+  const row=(k,label)=>`<button type="button" class="op-bonus-flag ${c[k]?"on":""}" onclick="toggleOpBonusFlag('${k}')"><i>${c[k]?"✓":""}</i><span>${label}</span></button>`;
+  return `<div class="op-bonus-flags-cap">Бонусы</div>${row("tigers","Считать тигриков")}${row("fixes","Считать закрепы")}`;
+}
+
+function toggleOpBonusFlag(k){
+  const st=S.__opBonusScheme;
+  if(!st || !st.cur) return;
+  st.cur[k]=!st.cur[k];
+  const el=document.getElementById("op-bonus-flags");
+  if(el) el.innerHTML=_opBonusFlagsHtml();
+}
+
+async function _saveOpBonusScheme(operatorId){
+  const st=S.__opBonusScheme;
+  if(!st || st.opId!==operatorId || !st.cur || !st.orig) return true;
+  if(st.cur.tigers===st.orig.tigers && st.cur.fixes===st.orig.fixes) return true;
+  const r=await MiniAppApi.request(`/api/miniapp/bonus/operators/${encodeURIComponent(operatorId)}/scheme`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(st.cur) });
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok || !d.ok){ toast("Бонусы не сохранены"); return false; }
+  st.orig={tigers:!!d.tigers, fixes:!!d.fixes};
+  if(S.bonusByOp) delete S.bonusByOp[operatorId];
+  return true;
 }
 
 async function saveOperatorModelPct(operatorId, modelId){
@@ -1581,6 +1616,7 @@ async function saveOperatorModelPcts(operatorId){
     updates.push([model._uuid, pct]);
   }
   try{
+    if(!(await _saveOpBonusScheme(operatorId))) return;
     for(const [modelId, pct] of updates){
       const r=await PayrollApi.updateOperatorModel(operatorId, modelId, {payout_percent:pct/100});
       const d=await r.json().catch(()=>({}));
@@ -1807,3 +1843,4 @@ async function savePayrollSettings(){
   toast("Сохранено");
   if(typeof loadScreenData === "function") loadScreenData("salary", { force: true, keepStale: true }).then(()=>renderSalary()).catch(()=>{});
 }
+window.toggleOpBonusFlag = toggleOpBonusFlag;

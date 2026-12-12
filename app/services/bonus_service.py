@@ -25,7 +25,13 @@ from app.db.pg import pg_conn, pg_exec, pg_fetch, pg_one
 log = logging.getLogger(__name__)
 
 SCHEMES = ("tiger", "king", "none")
-SCHEME_LABELS = {"tiger": "Тигрики + закрепы", "king": "Только закрепы", "none": "Без бонусов"}
+SCHEME_LABELS = {"tiger": "Тигрики + закрепы", "king": "Только закрепы", "tiger_only": "Только тигрики", "none": "Без бонусов"}
+# What a scheme counts: (tigers, fixations). "tiger_only" exists only as a per-chatter choice.
+SCHEME_FLAGS = {"tiger": (True, True), "king": (False, True), "tiger_only": (True, False), "none": (False, False)}
+
+
+def scheme_from_flags(tigers: bool, fixes: bool) -> str:
+    return {(True, True): "tiger", (False, True): "king", (True, False): "tiger_only"}.get((bool(tigers), bool(fixes)), "none")
 
 DEFAULT_RULES = {
     "tiger_levels": [[7, 20], [10, 40], [14, 70], [18, 100]],
@@ -230,11 +236,59 @@ def operator_team_at(operator_id: str, at: datetime | None = None):
     return (row or {}).get("team_id")
 
 
+def operator_override(operator_id: str) -> dict | None:
+    """Per-chatter «Считать тигриков» / «Считать закрепы» (None = as his team)."""
+    return pg_one("SELECT count_tigers, count_fixes FROM miniapp_operator_bonus_scheme WHERE operator_id::text=%s",
+                  (str(operator_id),))
+
+
 def operator_scheme(operator_id: str, period_from: datetime | None = None) -> str:
-    """Scheme of the team the chatter was in at the start of the period."""
+    """The chatter's own choice if set, otherwise the scheme of the team he was in at the start of the period."""
     pf = period_from or period_for()["from"]
-    return _cached(("scheme", str(operator_id), pf.isoformat()), 10,
-                   lambda: team_scheme(operator_team_at(operator_id, pf)))
+
+    def load():
+        o = operator_override(operator_id)
+        if o:
+            return scheme_from_flags(o["count_tigers"], o["count_fixes"])
+        return team_scheme(operator_team_at(operator_id, pf))
+
+    return _cached(("scheme", str(operator_id), pf.isoformat()), 10, load)
+
+
+def operator_scheme_payload(operator_id: str):
+    op = pg_one("SELECT id, display_name FROM operators WHERE id::text=%s", (str(operator_id),))
+    if not op:
+        return {"ok": False, "error": "operator_not_found"}, 404
+    team = team_scheme(operator_team_at(operator_id))
+    o = operator_override(operator_id)
+    t, f = (o["count_tigers"], o["count_fixes"]) if o else SCHEME_FLAGS[team]
+    return {"ok": True, "tigers": bool(t), "fixes": bool(f), "team_scheme": team, "own": bool(o)}, 200
+
+
+def set_operator_scheme_payload(operator_id: str, tigers, fixes, user_id: str):
+    """Saving the same as the team's scheme removes the chatter's own choice (he follows the team again)."""
+    from app.services.settings_log_service import record
+
+    op = pg_one("SELECT id, display_name FROM operators WHERE id::text=%s", (str(operator_id),))
+    if not op:
+        return {"ok": False, "error": "operator_not_found"}, 404
+    before = operator_scheme(operator_id)
+    team = team_scheme(operator_team_at(operator_id))
+    if SCHEME_FLAGS[team] == (bool(tigers), bool(fixes)):
+        pg_exec("DELETE FROM miniapp_operator_bonus_scheme WHERE operator_id=%s", (op["id"],))
+    else:
+        pg_exec(
+            """INSERT INTO miniapp_operator_bonus_scheme (operator_id, count_tigers, count_fixes, updated_by_user_id, updated_at)
+               VALUES (%s,%s,%s,%s,now())
+               ON CONFLICT (operator_id) DO UPDATE SET count_tigers=EXCLUDED.count_tigers, count_fixes=EXCLUDED.count_fixes,
+                   updated_by_user_id=EXCLUDED.updated_by_user_id, updated_at=now()""",
+            (op["id"], bool(tigers), bool(fixes), user_id or None),
+        )
+    clear_cache()
+    after = operator_scheme(operator_id)
+    if before != after:
+        record("bonus_operator_scheme", op.get("display_name") or "", SCHEME_LABELS[before], SCHEME_LABELS[after], user_id)
+    return operator_scheme_payload(operator_id)
 
 
 def period_for(dt: datetime | None = None) -> dict:
@@ -359,13 +413,14 @@ def period_summary(operator_id: str, period: dict | None = None) -> dict:
             d = row["confirmed_at"].astimezone(tz).date().isoformat()
             per_day[d] = per_day.get(d, 0) + 1
         tigers = sum(min(2, v) for v in per_day.values())
-    tiger_on = scheme == "tiger"
-    fix_on = scheme in ("tiger", "king")
+    tiger_on, fix_on = SCHEME_FLAGS.get(scheme, (False, False))
     tiger_bonus = level_bonus(tigers, r["tiger_levels"]) if tiger_on else 0.0
     fix_bonus = level_bonus(confirmed, r["fix_levels"]) if fix_on else 0.0
     return {
         "scheme": scheme,
         "scheme_label": SCHEME_LABELS[scheme],
+        "tiger_on": tiger_on,
+        "fix_on": fix_on,
         "period_from": pf.isoformat(),
         "period_to": pt.isoformat(),
         "period_label": period.get("label") or "",
@@ -601,6 +656,9 @@ def on_entry_decided(entry: dict, decision: str, user_id: str | None = None, con
         if etype in ("standard", "alt") and decision == "rejected":
             recheck_shift_for_entry(entry)
             return
+        if etype in ("standard", "alt") and decision == "approved":
+            offer_missed_shift(entry)
+            return
         kind = kind_of(entry.get("entry_subtype"))
         if etype != "kpi" or not kind:
             return
@@ -637,7 +695,7 @@ def _after_tiger_event(operator_id: str, title: str):
     clear_cache()
     try:
         s = period_summary(operator_id)
-        if s["scheme"] == "tiger":
+        if s["tiger_on"]:
             _notify_operator(operator_id, title, f"+1 тигрик, всего за период {s['tigers']}.")
         else:
             _notify_operator(operator_id, title, f"Подтверждённых закрепов за период: {s['confirmed_fixations']}.")
@@ -735,13 +793,67 @@ def shift_kpi_state(operator_id: str, shift: dict | None = None) -> dict:
         fixed = 250 if kind_of(existing.get("entry_subtype")) == "shift250" else 100
     return {"ok": True, "shift_id": str(shift["id"]), "total": round(total, 2), "level": level, "fixed": fixed,
             "can_fix": level > fixed, "shift_min": r["shift_min"], "shift_high": r["shift_high"],
-            "label": label_of("shift250" if level == 250 else "shift100") if level else ""}
+            "label": label_of("shift250" if level == 250 else "shift100") if level else "",
+            "closed": bool(shift.get("ended_at")),
+            "date": shift["started_at"].astimezone(_tz()).date().isoformat(),
+            "started_at": shift["started_at"].isoformat(),
+            "ended_at": shift["ended_at"].isoformat() if shift.get("ended_at") else None}
+
+
+def _bonus_released_at() -> datetime | None:
+    """When shift 100+/250+ fixing appeared (the item 9 migration); older shifts are never offered."""
+    def load():
+        row = pg_one("SELECT updated_at FROM miniapp_schema_meta WHERE key='miniapp_bonus_system_v1'") or {}
+        return row.get("updated_at")
+
+    return _cached(("released",), 600, load)
+
+
+def _shift_fix_window_start() -> datetime:
+    """A closed shift can still be fixed for back_days days: late payments (долеты) come after the shift ended."""
+    start = _now() - timedelta(days=int(rules()["back_days"]))
+    released = _bonus_released_at()
+    return max(start, released) if released else start
+
+
+def missed_shift_kpis(operator_id: str) -> list[dict]:
+    """Closed shifts of the last days that reached 100+/250+ (often thanks to late payments) and are not fixed."""
+    out = []
+    for sh in pg_fetch(
+        """SELECT * FROM shift_sessions WHERE operator_id::text=%s AND status <> 'rejected'
+             AND ended_at IS NOT NULL AND ended_at >= %s ORDER BY started_at DESC LIMIT 10""",
+        (str(operator_id), _shift_fix_window_start()),
+    ) or []:
+        st = shift_kpi_state(operator_id, sh)
+        if st["can_fix"]:
+            out.append(st)
+    return out
+
+
+def offer_missed_shift(entry: dict):
+    """A late payment was approved after its shift had ended: tell the chatter once that the shift can be fixed."""
+    occ = entry.get("occurred_at")
+    if not occ or not entry.get("operator_id"):
+        return
+    op_id = str(entry["operator_id"])
+    shift = _shift_for(op_id, occ)
+    if not shift or not shift.get("ended_at") or shift["ended_at"] < _shift_fix_window_start():
+        return
+    st = shift_kpi_state(op_id, shift)
+    if not st["can_fix"]:
+        return
+    if _send_once(f"missed_shift:{st['shift_id']}:{st['level']}", [], ""):
+        day = shift["started_at"].astimezone(_tz())
+        _notify_operator(op_id, f"Смена {day:%d.%m}: {st['level']}+",
+                         "С долётами смена набрала порог. Зафиксируйте KPI смены в приложении.")
 
 
 def fix_shift_kpi_payload(operator_id: str, user_id: str, shift_id: str | None = None):
     shift = pg_one("SELECT * FROM shift_sessions WHERE id::text=%s AND operator_id::text=%s", (str(shift_id), str(operator_id))) if shift_id else _shift_for(operator_id)
-    if not shift:
+    if not shift or shift.get("status") == "rejected":
         return {"ok": False, "error": "no_shift"}, 400
+    if shift.get("ended_at") and shift["ended_at"] < _shift_fix_window_start():
+        return {"ok": False, "error": "shift_too_old"}, 409
     st = shift_kpi_state(operator_id, shift)
     if not st["can_fix"]:
         return {"ok": False, "error": "nothing_to_fix", "state": st}, 409
@@ -810,6 +922,7 @@ def my_payload(operator_id: str):
     for r in s["fixations"]:
         r.pop("lead_uid", None)
     s["shift_kpi"] = shift_kpi_state(operator_id)
+    s["shift_missed"] = missed_shift_kpis(operator_id)
     s["back_days"] = int(rules()["back_days"])
     return {"ok": True, "bonus": s}, 200
 
@@ -1061,12 +1174,12 @@ def notify_levels(operator_id: str):
         clear_cache()
         s = period_summary(operator_id)
         pf = s["period_from"]
-        if s["scheme"] == "tiger" and s["tiger_bonus"] > 0:
+        if s["tiger_on"] and s["tiger_bonus"] > 0:
             if _send_once(f"lvl:{operator_id}:{pf}:t:{s['tiger_bonus']:g}", [], ""):
                 nxt = s.get("tiger_next")
                 tail = f", до следующего порога {nxt['left']} тигр." if nxt else ", это максимум"
                 _notify_operator(operator_id, "Достигнут порог бонуса", f"Tiger Bonus +${s['tiger_bonus']:g}{tail}")
-        if s["scheme"] in ("tiger", "king") and s["fix_bonus"] > 0:
+        if s["fix_on"] and s["fix_bonus"] > 0:
             if _send_once(f"lvl:{operator_id}:{pf}:f:{s['fix_bonus']:g}", [], ""):
                 nxt = s.get("fix_next")
                 tail = f", до следующего порога {nxt['left']} закр." if nxt else ", это максимум"
@@ -1130,12 +1243,13 @@ def snapshot_row(operator_id: str, period_from) -> dict | None:
 
 
 def _bonus_operators(at: datetime | None = None) -> list[dict]:
-    """Active chatters whose team has a bonus scheme."""
+    """Active chatters with a bonus scheme (their team's or their own)."""
     out = []
+    own = {str(x["operator_id"]) for x in pg_fetch("SELECT operator_id FROM miniapp_operator_bonus_scheme") or []}
     for o in pg_fetch("""SELECT o.id::text AS id, o.display_name FROM operators o WHERE o.is_active ORDER BY o.display_name""") or []:
         team_id = operator_team_at(o["id"], at)
-        if team_id and team_scheme(team_id) != "none":
-            o["team_id"] = str(team_id)
+        if (team_id and team_scheme(team_id) != "none") or o["id"] in own:
+            o["team_id"] = str(team_id or "")
             out.append(o)
     return out
 
@@ -1189,6 +1303,8 @@ def send_period_results(period: dict):
         if r_["scheme"] == "tiger":
             body = (f"Тигрики {r_['tigers']}, подтверждённых закрепов {r_['confirmed']}. "
                     f"Tiger Bonus ${r_['tiger_bonus']:g} + закрепы ${r_['fix_bonus']:g} = ${r_['total']:g}.")
+        elif r_["scheme"] == "tiger_only":
+            body = f"Тигрики {r_['tigers']}. Tiger Bonus ${r_['tiger_bonus']:g}."
         else:
             body = f"Подтверждённых закрепов {r_['confirmed']}. Бонус за закрепы ${r_['fix_bonus']:g}."
         _notify_operator(r_["operator_id"], f"Итог периода {period.get('label') or ''}".strip(), body)
@@ -1196,7 +1312,7 @@ def send_period_results(period: dict):
         return
     lines = [f"<b>Итог периода {period.get('label') or ''}</b>"]
     for r_ in rows:
-        lines.append(f"{r_['name']}: тигр. {r_['tigers'] if r_['scheme'] == 'tiger' else '—'}, закр. {r_['confirmed']}, "
+        lines.append(f"{r_['name']}: тигр. {r_['tigers'] if r_['scheme'] in ('tiger', 'tiger_only') else '—'}, закр. {r_['confirmed']}, "
                      f"${r_['tiger_bonus']:g} + ${r_['fix_bonus']:g} = ${r_['total']:g}")
     text = "\n".join(lines)[:3900]
     from app.services.access import OWNER_TELEGRAM_IDS
@@ -1365,7 +1481,7 @@ def period_csv(scope, which: str = "current", mine: bool = False) -> tuple[str, 
     w = csv.writer(buf, delimiter=";")
     w.writerow(["Чатер", "Роль", "Тигрики", "Подтверждённых закрепов", "$ за тигрики", "$ за закрепы", "Ставка"])
     for r_ in data["rows"]:
-        w.writerow([r_["name"], r_["role"], r_["tigers"] if r_["scheme"] == "tiger" else "", r_["confirmed"],
+        w.writerow([r_["name"], r_["role"], r_["tigers"] if r_["scheme"] in ("tiger", "tiger_only") else "", r_["confirmed"],
                     f"{r_['tiger_bonus']:.2f}".replace(".", ","), f"{r_['fix_bonus']:.2f}".replace(".", ","), r_["rate"]])
     label = (data["period"]["label"] or "period").replace(" ", "_").replace(".", "-")
     return "﻿" + buf.getvalue(), f"bonus_{label}.csv"

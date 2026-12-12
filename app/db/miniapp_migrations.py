@@ -1305,6 +1305,17 @@ def _run_migrations_tail():
            )"""
     )
     _try_exec("CREATE INDEX IF NOT EXISTS idx_bonus_snapshots_period ON miniapp_bonus_snapshots (period_from, operator_id)")
+    # Spec item 9 (Vlad, 2026-12-12): per-chatter choice «Считать тигриков» / «Считать закрепы»;
+    # no row = the scheme of the chatter's team.
+    _try_exec(
+        """CREATE TABLE IF NOT EXISTS miniapp_operator_bonus_scheme (
+               operator_id uuid PRIMARY KEY,
+               count_tigers boolean NOT NULL,
+               count_fixes boolean NOT NULL,
+               updated_by_user_id uuid,
+               updated_at timestamptz NOT NULL DEFAULT now()
+           )"""
+    )
     if not pg_one("SELECT 1 AS ok FROM miniapp_schema_meta WHERE key='miniapp_bonus_system_v1'"):
         # Bonuses go into payroll from the NEXT payroll period (the running one stays as it was agreed);
         # teams get their scheme by name once.
