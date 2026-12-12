@@ -18,6 +18,5 @@ AppBackground.register("classic", {
   },
 
   unmount() {},
-
-  onScroll() {},
+  // No onScroll: a static gradient needs no animation loop.
 });

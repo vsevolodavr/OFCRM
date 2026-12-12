@@ -46,21 +46,25 @@ const AppBackground = (function () {
     }
   }
 
+  // The loop runs only while the page scrolls and stops after ~0.3 s without movement: reading scrollTop on
+  // every frame forced a layout of the whole page 60 times a second and made taps and page switches lag.
+  let idleFrames = 0;
   function tick(now) {
+    rafId = 0;
+    if (!activePreset || typeof activePreset.onScroll !== "function") return;
     const scroll = getScrollTop();
     const dt = Math.max(now - lastTime, 1);
     const velocity = ((scroll - lastScroll) / dt) * 16;
+    idleFrames = scroll === lastScroll ? idleFrames + 1 : 0;
     lastScroll = scroll;
     lastTime = now;
-    if (activePreset && typeof activePreset.onScroll === "function") {
-      activePreset.onScroll({ scroll, velocity });
-    }
-    rafId = requestAnimationFrame(tick);
+    activePreset.onScroll({ scroll, velocity });
+    if (idleFrames < 20) rafId = requestAnimationFrame(tick);
   }
 
   function startLoop() {
-    stopLoop();
-    lastScroll = getScrollTop();
+    if (rafId) return;
+    idleFrames = 0;
     lastTime = performance.now();
     rafId = requestAnimationFrame(tick);
   }
@@ -75,13 +79,7 @@ const AppBackground = (function () {
 
   function onNativeScroll() {
     if (!activePreset || typeof activePreset.onScroll !== "function") return;
-    const scroll = getScrollTop();
-    const now = performance.now();
-    const dt = Math.max(now - lastTime, 1);
-    const velocity = ((scroll - lastScroll) / dt) * 16;
-    lastScroll = scroll;
-    lastTime = now;
-    activePreset.onScroll({ scroll, velocity });
+    startLoop();
   }
 
   function apply(id) {
@@ -112,8 +110,11 @@ const AppBackground = (function () {
     activeId = id;
     activePreset = preset;
 
-    if (typeof preset.onScroll === "function") startLoop();
-    else stopLoop();
+    stopLoop();
+    if (typeof preset.onScroll === "function") {
+      lastScroll = getScrollTop();
+      preset.onScroll({ scroll: lastScroll, velocity: 0 });
+    }
 
     return true;
   }
