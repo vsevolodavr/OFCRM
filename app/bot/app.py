@@ -9,6 +9,7 @@ from app.bot.handlers.app_open import cmd_app
 from app.bot.handlers.broadcast import broadcast_handler
 from app.bot.handlers.view_as import start_view_as, view_as_callback_handler
 from app.bot.handlers.web_login import cmd_weblogin, web_login_callback
+from app.bot.handlers.bonus_fix import bonus_fix_callback_handler
 from app.bot.handlers.misc import unknown_msg
 from app.bot.keyboards import BROWSER_LOGIN_BTN, NEW_PROJECT_BTN, VIEW_AS_BTN
 from app.services.project_request import make_link
@@ -50,6 +51,7 @@ def build_app() -> Application:
     add(CommandHandler("app", cmd_app))
     add(CommandHandler("weblogin", cmd_weblogin))
     add(CallbackQueryHandler(web_login_callback, pattern=r"^wl:(approve|deny):"))
+    add(bonus_fix_callback_handler())
     add(broadcast_handler())
     add(MessageHandler(filters.ChatType.PRIVATE & filters.Regex(f"^{NEW_PROJECT_BTN}$"), request_project))
     add(MessageHandler(filters.Regex(f"^{BROWSER_LOGIN_BTN}$"), cmd_weblogin))

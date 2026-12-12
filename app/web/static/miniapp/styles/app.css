@@ -1610,3 +1610,6 @@ input.amount-expr-invalid,input.amount-expr-invalid:focus{border-color:var(--red
 .bonus-scheme-opt span{font-size:11px;color:var(--hint);font-weight:600}
 .bonus-scheme-opt.active{border-color:var(--green);background:rgba(34,197,94,.12)}
 .tgrid>*{min-width:0;overflow-wrap:break-word}
+.bonus-head-btn{width:auto;margin:0;padding:6px 10px;font-size:12px}
+.bonus-scope{width:100%;box-sizing:border-box;background:var(--wa-50);border:1px solid var(--wa-80);border-radius:10px;color:var(--text);font:inherit;font-size:12px;padding:8px 10px;margin-bottom:8px}
+.bonus-rules-grid{align-items:end}

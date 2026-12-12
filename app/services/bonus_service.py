@@ -33,6 +33,12 @@ DEFAULT_RULES = {
     "shift_min": 100,
     "shift_high": 250,
     "fix_days": 7,
+    "fix_min": 80,          # $ net that gives the right to a fixation
+    "fix_target": 150,      # $ net that confirms a fixation
+    "growth_amount": 150,   # $ net on top for a growth event
+    "remind_days": [3, 6],  # reminders to the chatter (and the approver on the last one)
+    "back_days": 3,         # how old the "$80 net" date may be
+    "day_limit": False,     # max 2 tigers per calendar day (off in SYNDICATE rules)
 }
 
 # KPI subtype external ids (miniapp_kpi_subtypes.external_id) -> kind
@@ -151,12 +157,21 @@ def update_rules_payload(data: dict, user_id: str):
             new["tiger_levels"] = parse_levels(data["tiger_levels"]) if isinstance(data["tiger_levels"], str) else data["tiger_levels"]
         if "fix_levels" in data:
             new["fix_levels"] = parse_levels(data["fix_levels"]) if isinstance(data["fix_levels"], str) else data["fix_levels"]
-        for k in ("shift_min", "shift_high", "fix_days"):
+        for k in ("shift_min", "shift_high", "fix_days", "fix_min", "fix_target", "growth_amount", "back_days"):
             if k in data and str(data[k]).strip() != "":
                 new[k] = int(float(str(data[k]).replace(",", ".")))
+        if "remind_days" in data:
+            raw = data["remind_days"]
+            items = raw if isinstance(raw, list) else re.split(r"[,;\s]+", str(raw or "").strip())
+            new["remind_days"] = sorted({int(x) for x in items if str(x).strip() != ""})
+        if "day_limit" in data:
+            new["day_limit"] = bool(data["day_limit"]) and str(data["day_limit"]).lower() not in ("0", "false", "")
     except (ValueError, TypeError):
         return {"ok": False, "error": "invalid_rules"}, 400
-    if new["shift_min"] <= 0 or new["shift_high"] <= new["shift_min"] or not (1 <= new["fix_days"] <= 60):
+    if (new["shift_min"] <= 0 or new["shift_high"] <= new["shift_min"] or not (1 <= new["fix_days"] <= 60)
+            or new["fix_min"] <= 0 or new["fix_target"] <= new["fix_min"] or new["growth_amount"] <= 0
+            or not (0 <= new["back_days"] <= 60)
+            or any(d < 1 or d >= new["fix_days"] for d in new["remind_days"])):
         return {"ok": False, "error": "invalid_rules"}, 400
     set_setting("bonus_rules", json.dumps(new), user_id)
     clear_cache()
@@ -295,6 +310,7 @@ def period_summary(operator_id: str, period: dict | None = None) -> dict:
     shift_groups: dict = {}
     fixes = 0
     growth_keys = set()
+    day_points: list = []
     pending_points = 0
     pending = []
     for e in rows:
@@ -308,14 +324,20 @@ def period_summary(operator_id: str, period: dict | None = None) -> dict:
             pending.append({"id": e["id"], "kind": kind, "subtype": e.get("entry_subtype"), "points": pts,
                             "at": e["occurred_at"].isoformat() if e.get("occurred_at") else None})
             continue
+        counted_day = e["counted_at"].astimezone(tz).date().isoformat() if e.get("counted_at") else ""
         if kind in SHIFT_POINTS:
+            # Spec antifraud: one shift per date, at most 2 tigers for it.
             occ = e.get("occurred_at")
-            key = meta.get("shift_id") or (occ.astimezone(tz).date().isoformat() if occ else e["id"])
+            key = meta.get("shift_date") or (occ.astimezone(tz).date().isoformat() if occ else e["id"])
             shift_groups[key] = max(shift_groups.get(key, 0), SHIFT_POINTS[kind])
         elif kind == "fix_confirm":
             fixes += 1
+            day_points.append((counted_day, 1))
         elif kind == "fix_growth":
-            growth_keys.add(meta.get("fixation_id") or fan_from_note(meta.get("note")) or e["id"])
+            gkey = meta.get("fixation_id") or fan_from_note(meta.get("note")) or e["id"]
+            if gkey not in growth_keys and not meta.get("over_limit"):
+                growth_keys.add(gkey)
+                day_points.append((counted_day, 1))
     decided = pg_one(
         """SELECT COUNT(*) AS n FROM miniapp_fixations
            WHERE operator_id::text=%s AND confirmed_by_decision AND confirmed_at BETWEEN %s AND %s""",
@@ -325,6 +347,18 @@ def period_summary(operator_id: str, period: dict | None = None) -> dict:
     shift_points = sum(min(2, v) for v in shift_groups.values())
     confirmed = fixes + decided_n
     tigers = shift_points + confirmed + len(growth_keys)
+    if r.get("day_limit"):
+        # Optional setting: at most 2 tigers per calendar day (Kyiv).
+        per_day: dict = {}
+        for d, v in shift_groups.items():
+            per_day[d] = per_day.get(d, 0) + min(2, v)
+        for d, v in day_points:
+            per_day[d] = per_day.get(d, 0) + v
+        for row in pg_fetch("""SELECT confirmed_at FROM miniapp_fixations WHERE operator_id::text=%s AND confirmed_by_decision
+                               AND confirmed_at BETWEEN %s AND %s""", (str(operator_id), pf, pt)) or []:
+            d = row["confirmed_at"].astimezone(tz).date().isoformat()
+            per_day[d] = per_day.get(d, 0) + 1
+        tigers = sum(min(2, v) for v in per_day.values())
     tiger_on = scheme == "tiger"
     fix_on = scheme in ("tiger", "king")
     tiger_bonus = level_bonus(tigers, r["tiger_levels"]) if tiger_on else 0.0
@@ -352,12 +386,17 @@ def period_summary(operator_id: str, period: dict | None = None) -> dict:
 
 
 def payroll_bonus(operator_id: str, period_from, period_to) -> dict:
-    """Bonuses that go into the payout of this period (0 before item 9 was released or without a scheme)."""
+    """Bonuses that go into the payout of this period (0 before item 9 was released or without a scheme).
+    A closed period uses its snapshot: figures do not change afterwards."""
     start = bonus_from()
     if not period_from or not start or period_from < start:
         return {"tiger": 0.0, "fix": 0.0}
 
     def load():
+        snap = snapshot_row(operator_id, period_from)
+        if snap:
+            return {"tiger": float(snap["tiger_bonus"]), "fix": float(snap["fix_bonus"]), "tigers": int(snap["tigers"]),
+                    "fixations": int(snap["confirmed"])}
         s = period_summary(operator_id, {"from": period_from, "to": period_to, "label": ""})
         return {"tiger": float(s["tiger_bonus"]), "fix": float(s["fix_bonus"]), "tigers": s["tigers"],
                 "fixations": s["confirmed_fixations"]}
@@ -475,8 +514,13 @@ def validate_kpi_create(entry_subtype: str, data: dict, operator_id: str):
             day = date.fromisoformat(raw_day) if raw_day else _now().astimezone(_tz()).date()
         except ValueError:
             return "invalid_fan_date", {}
-        if day > _now().astimezone(_tz()).date():
+        today = _now().astimezone(_tz()).date()
+        if day > today:
             return "invalid_fan_date", {}
+        if (today - day).days > int(rules()["back_days"]):
+            return "fan_date_too_old", {}
+        if not str(data.get("screen_token") or "").strip():
+            return "proof_required", {}
         taken = pg_one(
             """SELECT f.operator_id::text AS operator_id FROM miniapp_fixations f
                WHERE f.fan=%s AND f.status = ANY(%s) LIMIT 1""",
@@ -496,7 +540,14 @@ def validate_kpi_create(entry_subtype: str, data: dict, operator_id: str):
         need = ("active", "overdue") if kind == "fix_confirm" else ("confirmed",)
         if f["status"] not in need:
             return "fixation_wrong_status", {}
-        return None, {"fixation_id": str(f["id"]), "fan": f["fan"]}
+        if not str(data.get("screen_token") or "").strip() and "OF:" not in str(data.get("note") or ""):
+            return "proof_or_link_required", {}
+        extra = {"fixation_id": str(f["id"]), "fan": f["fan"]}
+        if kind == "fix_growth" and growth_used(str(f["id"])):
+            # Spec: one counted growth per fixation per period; extra ones are accepted with no points.
+            extra["over_limit"] = True
+            extra["note"] = (str(data.get("note") or "") + " | сверх лимита").strip(" |")
+        return None, extra
     return None, {}
 
 
@@ -592,6 +643,7 @@ def _after_tiger_event(operator_id: str, title: str):
             _notify_operator(operator_id, title, f"Подтверждённых закрепов за период: {s['confirmed_fixations']}.")
     except Exception:
         log.exception("tiger notify failed")
+    notify_levels(operator_id)
 
 
 def decide_fixation_payload(fix_id: str, decision: str, comment: str, user_id: str):
@@ -698,6 +750,7 @@ def fix_shift_kpi_payload(operator_id: str, user_id: str, shift_id: str | None =
     total, model_id = shift_total(operator_id, shift)
     existing = _shift_kpi_entry(operator_id, str(shift["id"]))
     meta = {"auto_shift": True, "shift_id": str(shift["id"]), "shift_total": round(total, 2),
+            "shift_date": shift["started_at"].astimezone(_tz()).date().isoformat(),
             "note": f"Смена {shift['started_at'].astimezone(_tz()):%d.%m %H:%M}: ${total:.2f} net"}
     with pg_conn() as conn:
         if existing:
@@ -718,6 +771,7 @@ def fix_shift_kpi_payload(operator_id: str, user_id: str, shift_id: str | None =
             pg_exec("INSERT INTO income_entry_events (income_entry_id, actor_user_id, event_type, comment) VALUES (%s,%s,'approved',%s)",
                     (entry["id"], user_id, "auto shift KPI"), conn=conn)
     clear_cache()
+    notify_levels(str(operator_id))
     return {"ok": True, "entry_id": str(entry["id"]), "state": shift_kpi_state(operator_id, shift)}, 200
 
 
@@ -756,6 +810,7 @@ def my_payload(operator_id: str):
     for r in s["fixations"]:
         r.pop("lead_uid", None)
     s["shift_kpi"] = shift_kpi_state(operator_id)
+    s["back_days"] = int(rules()["back_days"])
     return {"ok": True, "bonus": s}, 200
 
 
@@ -903,6 +958,7 @@ def run_reminders() -> int:
     from app.services.access import OWNER_TELEGRAM_IDS
 
     sent = 0
+    r = rules()
     mark_overdue()
     tz = _tz()
     today = _now().astimezone(tz).date()
@@ -910,17 +966,21 @@ def run_reminders() -> int:
     for f in pg_fetch("SELECT * FROM miniapp_fixations WHERE status IN ('active','overdue') AND created_at > %s", (released,)) or []:
         op = str(f["operator_id"])
         day_no = (today - f["reached80_on"]).days
-        if f["status"] == "active" and day_no >= 3:
-            if _send_once(f"fix:{f['id']}:d3", [], ""):
-                _notify_operator(op, "Закреп: напоминание", f"Фан {f['fan']}: осталось {max(7 - day_no, 0) + 1} дн. до $150 net.")
-                sent += 1
-        if f["status"] == "active" and day_no >= 6:
-            if _send_once(f"fix:{f['id']}:d6", _approver_chat_ids(op), f"Закреп {f['fan']}: остался 1 день до дедлайна."):
-                _notify_operator(op, "Закреп: остался 1 день", f"Фан {f['fan']}: последний день, чтобы дойти до $150 net.")
+        days_total = int(r["fix_days"])
+        target = int(r["fix_target"])
+        reminders = sorted(int(x) for x in r.get("remind_days") or [])
+        for i, rd in enumerate(reminders):
+            if f["status"] != "active" or day_no < rd:
+                continue
+            last = i == len(reminders) - 1
+            left = max(days_total - rd, 0) + (0 if last else 1)
+            if _send_once(f"fix:{f['id']}:d{rd}", _approver_chat_ids(op) if last else [],
+                          f"Закреп {f['fan']}: осталось {left} дн. до дедлайна."):
+                _notify_operator(op, "Закреп: напоминание", f"Фан {f['fan']}: осталось {left} дн. до ${target} net.")
                 sent += 1
         if f["status"] == "overdue":
-            if _send_once(f"fix:{f['id']}:overdue", _approver_chat_ids(op),
-                          f"<b>Закреп просрочен</b>\nФан {f['fan']}: 7 дней прошли без подтверждения. Решение в приложении: «Подтверждаю» или «Снимаю»."):
+            if _send_once(f"fix:{f['id']}:overdue", [], ""):
+                _send_overdue_card(f, _approver_chat_ids(op))
                 _notify_operator(op, "Дедлайн закрепа истёк", f"Фан {f['fan']}: решение за тимлидом.")
                 sent += 1
             age = _now() - f["deadline_at"]
@@ -940,6 +1000,11 @@ def run_reminders() -> int:
             if age > timedelta(hours=48) and _send_once(f"ev:{e['id']}:48", list(OWNER_TELEGRAM_IDS),
                                                          f"KPI «{e['entry_subtype']}» ждёт подтверждения больше 48 часов."):
                 sent += 1
+    try:
+        sent += release_fired_operators()
+        sent += close_finished_periods()
+    except Exception:
+        log.exception("bonus period close failed")
     return sent
 
 
@@ -969,3 +1034,404 @@ def start_reminder_worker(interval_sec: int = 1800):
             time.sleep(interval_sec)
 
     threading.Thread(target=loop, name="bonus-reminders", daemon=True).start()
+
+
+# ---------------------------------------------------------------- limits / notifications (spec item 9, part 2)
+
+def growth_used(fix_id: str, period: dict | None = None) -> bool:
+    """A growth for this fixation is already approved or waiting in the current period."""
+    period = period or period_for()
+    labels = [lbl for lbl, k in _kind_map().items() if k == "fix_growth"]
+    if not labels:
+        return False
+    row = pg_one(
+        """SELECT 1 AS ok FROM income_entries
+           WHERE entry_type='kpi' AND entry_subtype = ANY(%s) AND meta_json->>'fixation_id'=%s
+             AND COALESCE((meta_json->>'over_limit')::boolean, false) = false
+             AND (status='pending_admin' OR (status='approved' AND COALESCE(approved_at, occurred_at) BETWEEN %s AND %s))
+           LIMIT 1""",
+        (labels, str(fix_id), period["from"], period["to"]),
+    )
+    return bool(row)
+
+
+def notify_levels(operator_id: str):
+    """«Достигнут порог бонуса»: once per threshold per period."""
+    try:
+        clear_cache()
+        s = period_summary(operator_id)
+        pf = s["period_from"]
+        if s["scheme"] == "tiger" and s["tiger_bonus"] > 0:
+            if _send_once(f"lvl:{operator_id}:{pf}:t:{s['tiger_bonus']:g}", [], ""):
+                nxt = s.get("tiger_next")
+                tail = f", до следующего порога {nxt['left']} тигр." if nxt else ", это максимум"
+                _notify_operator(operator_id, "Достигнут порог бонуса", f"Tiger Bonus +${s['tiger_bonus']:g}{tail}")
+        if s["scheme"] in ("tiger", "king") and s["fix_bonus"] > 0:
+            if _send_once(f"lvl:{operator_id}:{pf}:f:{s['fix_bonus']:g}", [], ""):
+                nxt = s.get("fix_next")
+                tail = f", до следующего порога {nxt['left']} закр." if nxt else ", это максимум"
+                _notify_operator(operator_id, "Достигнут порог бонуса", f"Бонус за закрепы +${s['fix_bonus']:g}{tail}")
+    except Exception:
+        log.exception("bonus level notify failed")
+
+
+def _tg_send(chat_id, text: str, markup: dict | None = None) -> bool:
+    import urllib.parse
+    import urllib.request
+    from app.config import BOT_TOKEN
+
+    if not BOT_TOKEN or not chat_id:
+        return False
+    body = {"chat_id": chat_id, "text": text, "parse_mode": "HTML", "disable_web_page_preview": "true"}
+    if markup:
+        body["reply_markup"] = json.dumps(markup)
+    try:
+        req = urllib.request.Request(f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage",
+                                     data=urllib.parse.urlencode(body).encode(), method="POST")
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return bool(json.loads(resp.read().decode("utf-8")).get("ok"))
+    except Exception:
+        return False
+
+
+def _send_overdue_card(f: dict, chat_ids):
+    """Spec: overdue fixation -> card to the approver with «Подтверждаю» and «Снимаю».
+    «Снимаю» works right in the bot; «Подтверждаю» needs a comment, so it opens the app."""
+    try:
+        from app.services.runtime_support_service import _miniapp_url
+        url = _miniapp_url()
+    except Exception:
+        url = ""
+    op = pg_one("SELECT display_name FROM operators WHERE id=%s", (f["operator_id"],)) or {}
+    text = (f"<b>Закреп просрочен</b>\nЧатер: {op.get('display_name') or ''}\nФан: {f['fan']}\n"
+            f"$80 net: {f['reached80_on']:%d.%m}, дедлайн {f['deadline_at'].astimezone(_tz()):%d.%m} прошёл.")
+    row = [{"text": "Снимаю", "callback_data": f"fx:release:{f['id']}"}]
+    if url:
+        row.insert(0, {"text": "Подтверждаю", "web_app": {"url": url}})
+    for cid in chat_ids or []:
+        _tg_send(cid, text, {"inline_keyboard": [row]})
+
+
+def decide_from_telegram(fix_id: str, decision: str, telegram_id: int):
+    u = pg_one("SELECT id::text AS id FROM app_users WHERE telegram_id=%s", (int(telegram_id),))
+    if not u:
+        return {"ok": False, "error": "forbidden"}, 403
+    return decide_fixation_payload(fix_id, decision, "снят из Telegram", u["id"])
+
+
+# ---------------------------------------------------------------- period snapshot
+
+def snapshot_row(operator_id: str, period_from) -> dict | None:
+    return pg_one(
+        """SELECT * FROM miniapp_bonus_snapshots
+           WHERE operator_id::text=%s AND period_from=%s AND reopened_at IS NULL""",
+        (str(operator_id), period_from),
+    )
+
+
+def _bonus_operators(at: datetime | None = None) -> list[dict]:
+    """Active chatters whose team has a bonus scheme."""
+    out = []
+    for o in pg_fetch("""SELECT o.id::text AS id, o.display_name FROM operators o WHERE o.is_active ORDER BY o.display_name""") or []:
+        team_id = operator_team_at(o["id"], at)
+        if team_id and team_scheme(team_id) != "none":
+            o["team_id"] = str(team_id)
+            out.append(o)
+    return out
+
+
+def snapshot_period(period: dict, user_id: str | None = None) -> int:
+    """Fix the results of a finished period (rate is in payroll; here tigers, fixations and both bonuses)."""
+    n = 0
+    for o in _bonus_operators(period["from"]):
+        s = period_summary(o["id"], period)
+        if s["scheme"] == "none":
+            continue
+        pg_exec(
+            """INSERT INTO miniapp_bonus_snapshots (operator_id, period_from, period_to, scheme, tigers, confirmed,
+                   tiger_bonus, fix_bonus, total, data, created_by_user_id)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s)""",
+            (o["id"], period["from"], period["to"], s["scheme"], s["tigers"], s["confirmed_fixations"],
+             s["tiger_bonus"], s["fix_bonus"], s["bonus_total"],
+             json.dumps({"breakdown": s.get("tigers_breakdown") or {}, "team_id": o["team_id"]}), user_id),
+        )
+        n += 1
+    clear_cache()
+    return n
+
+
+def _period_closed(period_from) -> bool:
+    return bool(pg_one("SELECT 1 AS ok FROM miniapp_bonus_snapshots WHERE period_from=%s AND reopened_at IS NULL LIMIT 1",
+                       (period_from,))) or bool(pg_one("SELECT 1 AS ok FROM miniapp_bonus_reminders WHERE key=%s",
+                                                       (f"closed:{period_from.isoformat()}",)))
+
+
+def close_finished_periods() -> int:
+    """After 23:59 of the last day (Kyiv): snapshot the period and send the period results."""
+    start = bonus_from()
+    if not start:
+        return 0
+    prev = period_for(period_for()["from"] - timedelta(seconds=1))
+    if prev["from"] < start or _period_closed(prev["from"]):
+        return 0
+    if pg_one("SELECT 1 AS ok FROM miniapp_bonus_snapshots WHERE period_from=%s LIMIT 1", (prev["from"],)):
+        return 0  # reopened by the owner: stays open until he closes it again
+    if not _send_once(f"closed:{prev['from'].isoformat()}", [], ""):
+        return 0
+    snapshot_period(prev)
+    send_period_results(prev)
+    return 1
+
+
+def send_period_results(period: dict):
+    rows = period_rows(period)
+    for r_ in rows:
+        if r_["scheme"] == "tiger":
+            body = (f"Тигрики {r_['tigers']}, подтверждённых закрепов {r_['confirmed']}. "
+                    f"Tiger Bonus ${r_['tiger_bonus']:g} + закрепы ${r_['fix_bonus']:g} = ${r_['total']:g}.")
+        else:
+            body = f"Подтверждённых закрепов {r_['confirmed']}. Бонус за закрепы ${r_['fix_bonus']:g}."
+        _notify_operator(r_["operator_id"], f"Итог периода {period.get('label') or ''}".strip(), body)
+    if not rows:
+        return
+    lines = [f"<b>Итог периода {period.get('label') or ''}</b>"]
+    for r_ in rows:
+        lines.append(f"{r_['name']}: тигр. {r_['tigers'] if r_['scheme'] == 'tiger' else '—'}, закр. {r_['confirmed']}, "
+                     f"${r_['tiger_bonus']:g} + ${r_['fix_bonus']:g} = ${r_['total']:g}")
+    text = "\n".join(lines)[:3900]
+    from app.services.access import OWNER_TELEGRAM_IDS
+
+    ids = set(OWNER_TELEGRAM_IDS)
+    for t in pg_fetch("""SELECT DISTINCT u.telegram_id FROM miniapp_teams t
+                         JOIN app_users u ON u.id::text = t.payload_json->>'teamlead_user_id'
+                         WHERE t.is_active AND u.telegram_id IS NOT NULL""") or []:
+        ids.add(t["telegram_id"])
+    for cid in ids:
+        _tg_send(cid, text)
+
+
+def reopen_period_payload(period_from_iso: str, reason: str, scope):
+    if not getattr(scope, "is_owner", False):
+        return {"ok": False, "error": "forbidden"}, 403
+    reason = " ".join(str(reason or "").split())[:300]
+    if not reason:
+        return {"ok": False, "error": "reason_required"}, 400
+    try:
+        pf = datetime.fromisoformat(period_from_iso)
+    except (TypeError, ValueError):
+        return {"ok": False, "error": "invalid_period"}, 400
+    rows = pg_fetch("""UPDATE miniapp_bonus_snapshots SET reopened_at=now(), reopen_reason=%s, reopened_by_user_id=%s
+                       WHERE period_from=%s AND reopened_at IS NULL RETURNING id""", (reason, scope.user_id, pf)) or []
+    if not rows:
+        return {"ok": False, "error": "not_closed"}, 409
+    _log_period(pf, "закрыт", f"переоткрыт: {reason}", scope.user_id)
+    clear_cache()
+    return {"ok": True}, 200
+
+
+def close_period_payload(period_from_iso: str, scope):
+    if not getattr(scope, "is_owner", False):
+        return {"ok": False, "error": "forbidden"}, 403
+    try:
+        pf = datetime.fromisoformat(period_from_iso)
+    except (TypeError, ValueError):
+        return {"ok": False, "error": "invalid_period"}, 400
+    period = period_for(pf + timedelta(hours=12))
+    if period["to"] >= _now():
+        return {"ok": False, "error": "period_running"}, 409
+    if snapshot_row_any(pf):
+        return {"ok": False, "error": "already_closed"}, 409
+    snapshot_period(period, scope.user_id)
+    _log_period(pf, "переоткрыт", "закрыт", scope.user_id)
+    return {"ok": True}, 200
+
+
+def snapshot_row_any(period_from) -> bool:
+    return bool(pg_one("SELECT 1 AS ok FROM miniapp_bonus_snapshots WHERE period_from=%s AND reopened_at IS NULL LIMIT 1",
+                       (period_from,)))
+
+
+def _log_period(pf, before, after, user_id):
+    try:
+        from app.services.settings_log_service import record
+
+        record("bonus_period", period_for(pf + timedelta(hours=12)).get("label") or str(pf), before, after, user_id)
+    except Exception:
+        pass
+
+
+# ---------------------------------------------------------------- reports: «Команда сейчас», итог периода
+
+def _operator_rate(operator_id: str) -> str:
+    try:
+        from app.repositories import payroll_repo
+
+        pcts = sorted({round(float(x.get("payout_percent") or 0) * 100, 1)
+                       for x in payroll_repo.list_operator_model_payout_settings(operator_id) or []
+                       if float(x.get("payout_percent") or 0) > 0})
+    except Exception:
+        pcts = []
+    if not pcts:
+        return ""
+    f = lambda v: f"{v:g}%"
+    return f(pcts[0]) if len(pcts) == 1 else f"{f(pcts[0])}–{f(pcts[-1])}"
+
+
+def period_rows(period: dict, team_ids=None) -> list[dict]:
+    """One row per chatter with a scheme: closed periods from the snapshot, the running one live."""
+    out = []
+    team_names = {str(t["id"]): t["name"] for t in pg_fetch("SELECT id, name FROM miniapp_teams") or []}
+    snaps = {str(x["operator_id"]): x for x in pg_fetch(
+        "SELECT * FROM miniapp_bonus_snapshots WHERE period_from=%s AND reopened_at IS NULL", (period["from"],)) or []}
+    names = {str(o["id"]): o["display_name"] for o in pg_fetch("SELECT id, display_name FROM operators") or []}
+    if snaps:
+        items = []
+        for op_id, x in snaps.items():
+            data = _payload(x.get("data"))
+            items.append((op_id, str(data.get("team_id") or ""), x))
+    else:
+        items = [(o["id"], o["team_id"], None) for o in _bonus_operators(period["from"])]
+    for op_id, team_id, x in items:
+        if team_ids is not None and team_id not in team_ids:
+            continue
+        if x:
+            row = {"scheme": x["scheme"], "tigers": int(x["tigers"]), "confirmed": int(x["confirmed"]),
+                   "tiger_bonus": float(x["tiger_bonus"]), "fix_bonus": float(x["fix_bonus"]), "total": float(x["total"]),
+                   "pending": 0, "closed": True}
+        else:
+            s = period_summary(op_id, period)
+            if s["scheme"] == "none":
+                continue
+            row = {"scheme": s["scheme"], "tigers": s["tigers"], "confirmed": s["confirmed_fixations"],
+                   "tiger_bonus": s["tiger_bonus"], "fix_bonus": s["fix_bonus"], "total": s["bonus_total"],
+                   "pending": len(s.get("pending") or []), "closed": False}
+        row.update({"operator_id": op_id, "name": names.get(op_id, ""), "team_id": team_id,
+                    "team_name": team_names.get(team_id, ""), "role": SCHEME_LABELS.get(row["scheme"], ""),
+                    "rate": _operator_rate(op_id)})
+        out.append(row)
+    out.sort(key=lambda r_: (-r_["total"], -r_["tigers"], r_["name"]))
+    return out
+
+
+def _report_scope(scope, mine: bool):
+    own = [str(x) for x in (getattr(scope, "own_team_ids", ()) or ()) if x]
+    if mine and own and not getattr(scope, "is_owner", False):
+        return own
+    return None
+
+
+def team_now_payload(scope, which: str = "current", mine: bool = True):
+    cur = period_for()
+    period = cur if which != "previous" else period_for(cur["from"] - timedelta(seconds=1))
+    team_ids = _report_scope(scope, mine)
+    rows = period_rows(period, team_ids)
+    fixes = list_fixations(team_ids=team_ids, statuses=["active", "overdue", "pending_new", "pending_confirm"])
+    hot = [f for f in fixes if f["status"] == "overdue" or (f["status"] == "active" and (f.get("days_left") or 0) <= 1)]
+    pending_by = {}
+    for r_ in rows:
+        if r_["pending"]:
+            pending_by[r_["name"]] = r_["pending"]
+    days_left = max(0, (period["to"].astimezone(_tz()).date() - _now().astimezone(_tz()).date()).days)
+    own = [str(x) for x in (getattr(scope, "own_team_ids", ()) or ()) if x]
+    snap = pg_one("""SELECT MIN(created_at) AS closed_at, BOOL_OR(reopened_at IS NOT NULL) AS any_reopened
+                     FROM miniapp_bonus_snapshots WHERE period_from=%s""", (period["from"],)) or {}
+    return {
+        "ok": True,
+        "period": {"from": period["from"].isoformat(), "to": period["to"].isoformat(), "label": period.get("label") or "",
+                   "days_left": days_left if which != "previous" else 0, "which": which},
+        "closed": snapshot_row_any(period["from"]),
+        "reopened": bool(snap.get("any_reopened")) and not snapshot_row_any(period["from"]),
+        "can_reopen": bool(getattr(scope, "is_owner", False)) and which == "previous"
+                      and bool(bonus_from()) and period["from"] >= bonus_from(),
+        "rows": rows,
+        "total": {"tigers": sum(r_["tigers"] for r_ in rows), "confirmed": sum(r_["confirmed"] for r_ in rows),
+                  "tiger_bonus": round(sum(r_["tiger_bonus"] for r_ in rows), 2),
+                  "fix_bonus": round(sum(r_["fix_bonus"] for r_ in rows), 2),
+                  "total": round(sum(r_["total"] for r_ in rows), 2)},
+        "hot": [{"fan": f["fan"], "operator_name": f["operator_name"], "days_left": f.get("days_left"), "status": f["status"]}
+                for f in hot],
+        "pending_by": [{"name": k, "count": v} for k, v in sorted(pending_by.items(), key=lambda kv: -kv[1])],
+        "mine": team_ids is not None,
+        "can_switch": bool(own) and not getattr(scope, "is_owner", False),
+    }, 200
+
+
+def period_csv(scope, which: str = "current", mine: bool = False) -> tuple[str, str]:
+    data, _ = team_now_payload(scope, which, mine)
+    import csv
+    import io
+
+    buf = io.StringIO()
+    w = csv.writer(buf, delimiter=";")
+    w.writerow(["Чатер", "Роль", "Тигрики", "Подтверждённых закрепов", "$ за тигрики", "$ за закрепы", "Ставка"])
+    for r_ in data["rows"]:
+        w.writerow([r_["name"], r_["role"], r_["tigers"] if r_["scheme"] == "tiger" else "", r_["confirmed"],
+                    f"{r_['tiger_bonus']:.2f}".replace(".", ","), f"{r_['fix_bonus']:.2f}".replace(".", ","), r_["rate"]])
+    label = (data["period"]["label"] or "period").replace(" ", "_").replace(".", "-")
+    return "﻿" + buf.getvalue(), f"bonus_{label}.csv"
+
+
+# ---------------------------------------------------------------- edge cases
+
+def release_fired_operators() -> int:
+    """Spec: a chatter left the agency -> his open fixations are released, the fans go back to the pool."""
+    rows = pg_fetch(
+        """UPDATE miniapp_fixations f SET status='released', released_at=now(), decision_comment='чатер больше не в агентстве',
+                  updated_at=now()
+           FROM operators o
+           WHERE o.id=f.operator_id AND NOT o.is_active AND f.status IN ('pending_new','active','pending_confirm','overdue')
+           RETURNING f.id"""
+    ) or []
+    if rows:
+        clear_cache()
+    return len(rows)
+
+
+def on_entry_cancelled(entry: dict):
+    """An approved KPI event was cancelled (chargeback / mistake): undo its effect on the fixation."""
+    try:
+        kind = kind_of(entry.get("entry_subtype"))
+        if entry.get("entry_type") != "kpi" or not kind:
+            return
+        eid = str(entry["id"])
+        if kind == "fix_new":
+            pg_exec("""UPDATE miniapp_fixations SET status='released', released_at=now(),
+                       decision_comment='заявка отменена', updated_at=now()
+                       WHERE new_entry_id::text=%s AND status NOT IN ('released','rejected')""", (eid,))
+        elif kind == "fix_confirm":
+            pg_exec("""UPDATE miniapp_fixations SET status=CASE WHEN deadline_at < now() THEN 'overdue' ELSE 'active' END,
+                       confirmed_at=NULL, confirm_entry_id=NULL, confirm_submitted_at=NULL, updated_at=now()
+                       WHERE confirm_entry_id::text=%s""", (eid,))
+            f = pg_one("SELECT fan FROM miniapp_fixations WHERE id::text=%s", (str(_payload(entry.get("meta_json")).get("fixation_id")),)) or {}
+            _notify_operator(str(entry["operator_id"]), "Подтверждение закрепа отменено",
+                             f"Фан {f.get('fan') or ''}: событие отменено, тигрик и бонус пересчитаны.")
+        clear_cache()
+    except Exception:
+        log.exception("bonus on_entry_cancelled failed")
+
+
+def send_csv_to_chat(scope, user_id: str, which: str, mine: bool):
+    """In Telegram a file cannot be downloaded from the mini app: the bot sends it to the person's chat."""
+    import urllib.request
+    from uuid import uuid4 as _u
+    from app.config import BOT_TOKEN
+
+    u = pg_one("SELECT telegram_id FROM app_users WHERE id::text=%s", (str(user_id),)) or {}
+    if not BOT_TOKEN or not u.get("telegram_id"):
+        return {"ok": False, "error": "no_chat"}, 400
+    body, name = period_csv(scope, which, mine)
+    boundary = "----b" + _u().hex
+    parts = []
+    for k, v in (("chat_id", str(u["telegram_id"])), ("caption", "Итог периода: тигрики и бонусы")):
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+    parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="document"; filename="{name}"\r\n'
+                 f'Content-Type: text/csv\r\n\r\n'.encode() + body.encode("utf-8") + b"\r\n")
+    parts.append(f"--{boundary}--\r\n".encode())
+    try:
+        req = urllib.request.Request(f"https://api.telegram.org/bot{BOT_TOKEN}/sendDocument", data=b"".join(parts),
+                                     method="POST", headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            ok = bool(json.loads(resp.read().decode("utf-8")).get("ok"))
+    except Exception:
+        ok = False
+    return ({"ok": True}, 200) if ok else ({"ok": False, "error": "send_failed"}, 502)

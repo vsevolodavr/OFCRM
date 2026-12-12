@@ -1186,6 +1186,8 @@ async function showPayrollHistory(kind, entityId){
       const deductions = Number(p.deductions_amount || 0);
       const parts = [`начислено ${fmtPay(accrued + commission + deductions)}`];
       if(bonus > 0) parts.push(`бонус ${fmtPay(bonus)}`);
+      if(Number(p.kpi_tiger_bonus || 0) > 0) parts.push(`Tiger Bonus ${fmtPay(Number(p.kpi_tiger_bonus))}`);
+      if(Number(p.kpi_fix_bonus || 0) > 0) parts.push(`за закрепы ${fmtPay(Number(p.kpi_fix_bonus))}`);
       if(commission > 0) parts.push(`комиссия ${fmtPay(commission)}`);
       if(deductions > 0) parts.push(`вычеты ${fmtPay(deductions)}`);
       const paidLine = [fmtDay(p.paid_at), p.paid_by_name ? escapeHtml(p.paid_by_name) : ""].filter(Boolean).join(" · ");

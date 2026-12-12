@@ -83,6 +83,52 @@ def register_bonus_routes(bp):
             _clear_payroll_cache()
         return jsonify_safe(payload, status)
 
+    @bp.route("/bonus/team-now", methods=["GET"])
+    @require_admin
+    def bonus_team_now_route():
+        which = "previous" if request.args.get("period") == "previous" else "current"
+        mine = (request.args.get("scope") or "mine").strip() != "all"
+        payload, status = bonus_service.team_now_payload(g.scope, which, mine)
+        return jsonify_safe(payload, status)
+
+    @bp.route("/bonus/team-now.csv", methods=["GET"])
+    @require_admin
+    def bonus_team_now_csv_route():
+        from flask import Response
+
+        which = "previous" if request.args.get("period") == "previous" else "current"
+        mine = (request.args.get("scope") or "all").strip() != "all"
+        body, name = bonus_service.period_csv(g.scope, which, mine)
+        return Response(body, mimetype="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    @bp.route("/bonus/team-now/send-csv", methods=["POST"])
+    @require_admin
+    def bonus_team_now_send_csv_route():
+        d = request.get_json(silent=True) or {}
+        which = "previous" if d.get("period") == "previous" else "current"
+        mine = (d.get("scope") or "all") != "all"
+        payload, status = bonus_service.send_csv_to_chat(g.scope, g.user_id, which, mine)
+        return jsonify_safe(payload, status)
+
+    @bp.route("/bonus/periods/reopen", methods=["POST"])
+    @require_admin
+    def bonus_period_reopen_route():
+        d = request.get_json(silent=True) or {}
+        payload, status = bonus_service.reopen_period_payload(d.get("period_from"), d.get("reason"), g.scope)
+        if status == 200:
+            _clear_payroll_cache()
+        return jsonify_safe(payload, status)
+
+    @bp.route("/bonus/periods/close", methods=["POST"])
+    @require_admin
+    def bonus_period_close_route():
+        d = request.get_json(silent=True) or {}
+        payload, status = bonus_service.close_period_payload(d.get("period_from"), g.scope)
+        if status == 200:
+            _clear_payroll_cache()
+        return jsonify_safe(payload, status)
+
     bonus_service.start_reminder_worker()
 
 

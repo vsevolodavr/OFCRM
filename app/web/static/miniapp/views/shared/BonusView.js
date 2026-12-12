@@ -162,10 +162,12 @@
     if(id === "80"){
       const today = new Date().toISOString().slice(0, 10);
       if(!S.incMeta.fanDate) S.incMeta.fanDate = today;
+      const back = Number((S.bonusMe && S.bonusMe.back_days) ?? 3);
+      const minDay = new Date(Date.now() - back * 86400000).toISOString().slice(0, 10);
       return `<div class="field" style="padding:0 14px 10px"><label>Фан (username или ID)</label>
           <input id="fan-input" placeholder="username" autocapitalize="off" value="${esc(S.incMeta.fan || "")}" oninput="S.incMeta.fan=this.value"></div>
         <div class="field" style="padding:0 14px 10px"><label>Когда фан занёс $80 net</label>
-          <input id="fan-date" type="date" max="${today}" value="${esc(S.incMeta.fanDate)}" onchange="S.incMeta.fanDate=this.value"></div>`;
+          <input id="fan-date" type="date" max="${today}" min="${minDay}" value="${esc(S.incMeta.fanDate)}" onchange="S.incMeta.fanDate=this.value"></div>`;
     }
     if(id === "80_150" || id === "150"){
       const need = id === "80_150" ? ["active", "overdue"] : ["confirmed"];
@@ -208,6 +210,9 @@
     fixation_wrong_status: "Закреп уже в другом статусе", shift_kpi_is_automatic: "Смены 100+ и 250+ засчитываются сами по платежам",
     king_events_owner_only: "В этой команде бонусные события подтверждает только владелец", not_your_chatter: "Это чатер другого тимлида",
     comment_required: "Нужен комментарий", wrong_status: "Закреп уже в другом статусе", nothing_to_fix: "Порог смены ещё не достигнут",
+    fan_date_too_old: "Дата $80 слишком старая", proof_required: "Нужен скрин, где видно фана и $80 net",
+    proof_or_link_required: "Нужен скрин или ссылка", reason_required: "Укажите причину", not_closed: "Период не закрыт",
+    period_running: "Период ещё идёт", already_closed: "Период уже закрыт", no_chat: "Нет чата с ботом", send_failed: "Не удалось отправить файл",
     no_shift: "Смена не открыта", no_payments: "В смене нет платежей", invalid_rules: "Проверьте числа", invalid_scheme: "Неверная схема",
   };
   function bonusError(code){ return ERR[code] || ""; }
@@ -311,7 +316,7 @@
   function renderFixationsPage(){
     const st = fixState();
     const d = st.data;
-    const head = `<div class="journal-header"><div style="font-size:14px;font-weight:900;margin-bottom:8px">Закрепы</div>`;
+    const head = `<div class="journal-header"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px"><div style="font-size:14px;font-weight:900">Закрепы</div><button class="sbtn bonus-head-btn" onclick="openTeamNowPage()">Сводка за период</button></div>`;
     if(!d) return head + `</div><div class="card"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div></div>`;
     if(d.error) return head + `</div><div class="card" style="color:var(--red)">Не удалось загрузить</div>`;
     let rows = (d.fixations || []).filter(f=>!["released", "rejected"].includes(f.status) || st.status === f.status);
@@ -374,12 +379,29 @@
       <div class="bonus-kv"><span>Net по фану</span><b>${money(f.fan_net)}</b></div>
       <div class="bonus-kv"><span>Закреплялся</span><b>${f.times_fixed} раз</b></div>
       ${f.decision_comment ? `<div class="bonus-fix-sub" style="margin-top:6px">${esc(f.decision_comment)}</div>` : ""}
+      <div id="fix-history" class="bonus-fix-list"></div>
       ${canAct ? `<div class="field" style="margin-top:12px"><label>Комментарий (для «Подтверждаю» обязателен)</label><input id="fix-comment"></div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
           <button class="okbtn" style="margin:0" onclick="decideFixation('${f.id}','confirm')">Подтверждаю</button>
           <button class="sbtn" onclick="decideFixation('${f.id}','release')">Снимаю</button>
         </div>` : ""}
     </div>`);
+    loadFanHistory(f.fan);
+  }
+
+  // Spec: in the fan card — how many times and by whom the fan was fixed.
+  async function loadFanHistory(fan){
+    try{
+      const r = await api(`/api/miniapp/bonus/fans/${encodeURIComponent(fan)}`);
+      const d = await r.json().catch(()=>({}));
+      const el = document.getElementById("fix-history");
+      if(!el || !r.ok || !d.ok || !(d.history || []).length) return;
+      el.innerHTML = `<div style="font-size:12px;font-weight:800;margin:12px 0 2px">История фана</div>` + d.history.map(h=>{
+        const s = STATUS[h.status] || [h.status, "var(--hint)"];
+        return `<div class="bonus-fix-row"><div><b>${esc(h.operator_name)}</b><div class="bonus-fix-sub">$80: ${esc((h.reached80_on || "").split("-").reverse().join("."))}</div></div>
+          <div class="bonus-fix-side" style="color:${s[1]};font-weight:800">${s[0]}</div></div>`;
+      }).join("");
+    }catch(_e){}
   }
 
   async function decideFixation(id, decision){
@@ -392,6 +414,101 @@
       closeSheet();
       toast(decision === "confirm" ? "Закреп подтверждён ✓" : "Закреп снят");
       openFixationsPage();
+    }catch(_e){ toast("Нет связи"); }
+  }
+
+  // ---------------------------------------------------------------- «Команда сейчас» / итог периода
+  function tnState(){ S.teamNow = S.teamNow || { period: "current", scope: "mine", data: null }; return S.teamNow; }
+
+  async function openTeamNowPage(){
+    const st = tnState();
+    st.data = null;
+    paintTeamNow();
+    try{
+      const r = await api(`/api/miniapp/bonus/team-now?period=${st.period}&scope=${st.scope}`);
+      const d = await r.json().catch(()=>({}));
+      st.data = r.ok && d.ok ? d : { error: true };
+    }catch(_e){ st.data = { error: true }; }
+    paintTeamNow();
+  }
+  function paintTeamNow(){ if(typeof openJournalSubpage === "function") openJournalSubpage("bonus-team-now", renderTeamNow, { replace: true }); }
+  function setTeamNow(k, v){ const st = tnState(); st[k] = v; openTeamNowPage(); }
+
+  function renderTeamNow(){
+    const st = tnState();
+    const d = st.data;
+    const tab = (k, l)=>`<button class="tab ${st.period === k ? "active" : ""}" onclick="setTeamNow('period','${k}')">${l}</button>`;
+    let head = `<div class="journal-header"><div style="font-size:14px;font-weight:900;margin-bottom:8px">Сводка за период</div>
+      <div class="tabs" style="margin-bottom:8px">${tab("current", "Текущий")}${tab("previous", "Прошлый")}</div>`;
+    if(!d) return head + `</div><div class="card"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div></div>`;
+    if(d.error) return head + `</div><div class="card" style="color:var(--red)">Не удалось загрузить</div>`;
+    const p = d.period || {};
+    head += `${d.can_switch ? `<select class="bonus-scope" onchange="setTeamNow('scope',this.value)"><option value="mine" ${st.scope === "mine" ? "selected" : ""}>Моя команда</option><option value="all" ${st.scope === "all" ? "selected" : ""}>Всё агентство</option></select>` : ""}
+      <div class="bonus-kv"><span>Период</span><b>${esc(p.label)}${p.which === "current" ? ` · до закрытия ${p.days_left} дн.` : (d.closed ? " · закрыт" : (d.reopened ? " · переоткрыт" : ""))}</b></div></div>`;
+    const rows = d.rows || [];
+    const table = rows.length ? `<div class="bonus-table-wrap"><table class="bonus-table">
+      <thead><tr><th>Чатер</th><th>Тигрики</th><th>Закрепы</th><th>Tiger Bonus</th><th>За закрепы</th><th>Итого</th><th>Ставка</th></tr></thead>
+      <tbody>${rows.map(r=>`<tr style="cursor:default"><td><b>${esc(r.name)}</b><div class="bonus-fix-sub">${esc(r.team_name || "")}</div></td>
+        <td>${r.scheme === "tiger" ? r.tigers : "—"}</td><td>${r.confirmed}</td><td>${money(r.tiger_bonus)}</td><td>${money(r.fix_bonus)}</td>
+        <td><b>${money(r.total)}</b></td><td>${esc(r.rate || "—")}</td></tr>`).join("")}
+        <tr style="cursor:default"><td><b>Итого</b></td><td><b>${d.total.tigers}</b></td><td><b>${d.total.confirmed}</b></td><td><b>${money(d.total.tiger_bonus)}</b></td><td><b>${money(d.total.fix_bonus)}</b></td><td><b>${money(d.total.total)}</b></td><td></td></tr>
+      </tbody></table></div>` : `<div class="card" style="color:var(--hint);font-size:12px">Нет чатеров с бонусной схемой</div>`;
+    const hot = p.which === "current" ? `<div class="card" style="margin-top:10px"><div class="bonus-head"><span>🔥 Горит</span><b>${(d.hot || []).length}</b></div>
+      ${(d.hot || []).map(h=>`<div class="bonus-fix-row"><div><b>${esc(h.fan)}</b><div class="bonus-fix-sub">${esc(h.operator_name)}</div></div>
+        <div class="bonus-fix-side" style="color:${h.status === "overdue" ? "#ef4444" : "#f59e0b"};font-weight:800">${h.status === "overdue" ? "просрочен" : "последний день"}</div></div>`).join("") || `<div class="bonus-sub">Нет</div>`}</div>
+      <div class="card" style="margin-top:10px"><div class="bonus-head"><span>На подтверждении</span><b>${(d.pending_by || []).reduce((a, x)=>a + x.count, 0)}</b></div>
+      ${(d.pending_by || []).map(x=>`<div class="bonus-kv"><span>${esc(x.name)}</span><b>${x.count}</b></div>`).join("") || `<div class="bonus-sub">Нет</div>`}</div>` : "";
+    const owner = d.can_reopen ? (d.closed
+      ? `<button class="sbtn" style="width:100%;margin-top:8px" onclick="reopenBonusPeriod('${esc(p.from)}')">Переоткрыть период</button>`
+      : `<button class="sbtn" style="width:100%;margin-top:8px" onclick="closeBonusPeriod('${esc(p.from)}')">Закрыть период</button>`) : "";
+    return head + table + hot + `<button class="okbtn" style="width:100%;margin-top:12px" onclick="exportTeamNow()">Выгрузить CSV</button>` + owner;
+  }
+
+  async function exportTeamNow(){
+    const st = tnState();
+    const scope = (st.data && st.data.mine) ? "mine" : "all";
+    if(window.Telegram && Telegram.WebApp && Telegram.WebApp.initData){
+      // A mini app cannot save files: the bot sends the CSV to the chat.
+      try{
+        const r = await postJson("/api/miniapp/bonus/team-now/send-csv", { period: st.period, scope });
+        const d = await r.json().catch(()=>({}));
+        toast(r.ok && d.ok ? "Файл отправлен в чат с ботом" : (bonusError(d.error) || "Ошибка"));
+      }catch(_e){ toast("Нет связи"); }
+      return;
+    }
+    try{
+      const r = await api(`/api/miniapp/bonus/team-now.csv?period=${st.period}&scope=${scope}`);
+      if(!r.ok){ toast("Ошибка"); return; }
+      const blob = await r.blob();
+      const name = ((r.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/) || [])[1] || "bonus.csv";
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
+      setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    }catch(_e){ toast("Нет связи"); }
+  }
+
+  function reopenBonusPeriod(from){
+    showSheet(`<div class="sheet-handle"></div><div style="padding:4px 16px 16px">
+      <div style="font-size:16px;font-weight:900;margin-bottom:10px">Переоткрыть период</div>
+      <div class="field"><label>Причина</label><input id="bp-reason"></div>
+      <button class="okbtn" onclick="doReopenBonusPeriod('${esc(from)}')">Переоткрыть</button></div>`);
+  }
+  async function doReopenBonusPeriod(from){
+    const reason = String(document.getElementById("bp-reason")?.value || "").trim();
+    if(!reason){ toast("Укажите причину"); return; }
+    try{
+      const r = await postJson("/api/miniapp/bonus/periods/reopen", { period_from: from, reason });
+      const d = await r.json().catch(()=>({}));
+      if(!r.ok || !d.ok){ toast(bonusError(d.error) || "Ошибка"); return; }
+      closeSheet(); toast("Период переоткрыт"); openTeamNowPage();
+    }catch(_e){ toast("Нет связи"); }
+  }
+  async function closeBonusPeriod(from){
+    try{
+      const r = await postJson("/api/miniapp/bonus/periods/close", { period_from: from });
+      const d = await r.json().catch(()=>({}));
+      if(!r.ok || !d.ok){ toast(bonusError(d.error) || "Ошибка"); return; }
+      toast("Период закрыт"); openTeamNowPage();
     }catch(_e){ toast("Нет связи"); }
   }
 
@@ -440,11 +557,21 @@
       <div style="font-size:13px;font-weight:900;margin:14px 0 8px">Бонусы KPI</div>
       <div class="field"><label>Tiger Bonus: тигрики:сумма</label><input id="br-tiger" value="${esc(levelsText(rules.tiger_levels))}"></div>
       <div class="field"><label>Бонус за закрепы: закрепы:сумма</label><input id="br-fix" value="${esc(levelsText(rules.fix_levels))}"></div>
-      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
+      <div class="bonus-rules-grid" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
         <div class="field"><label>Смена, $</label><input id="br-min" inputmode="numeric" value="${esc(rules.shift_min)}"></div>
         <div class="field"><label>Смена x2, $</label><input id="br-high" inputmode="numeric" value="${esc(rules.shift_high)}"></div>
         <div class="field"><label>Дней на закреп</label><input id="br-days" inputmode="numeric" value="${esc(rules.fix_days)}"></div>
       </div>
+      <div class="bonus-rules-grid" style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px">
+        <div class="field"><label>Право на закреп, $</label><input id="br-fmin" inputmode="numeric" value="${esc(rules.fix_min)}"></div>
+        <div class="field"><label>Подтверждение, $</label><input id="br-ftarget" inputmode="numeric" value="${esc(rules.fix_target)}"></div>
+        <div class="field"><label>Развитие, $</label><input id="br-growth" inputmode="numeric" value="${esc(rules.growth_amount)}"></div>
+      </div>
+      <div class="bonus-rules-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <div class="field"><label>Дни напоминаний</label><input id="br-remind" value="${esc((rules.remind_days || []).join(", "))}"></div>
+        <div class="field"><label>Дата назад, дней</label><input id="br-back" inputmode="numeric" value="${esc(rules.back_days)}"></div>
+      </div>
+      <label class="payout-person-toggle"><input type="checkbox" id="br-daylimit" ${rules.day_limit ? "checked" : ""}><span>Не больше 2 тигриков за день</span></label>
     </div>`;
   }
 
@@ -456,6 +583,12 @@
       shift_min: document.getElementById("br-min").value,
       shift_high: document.getElementById("br-high").value,
       fix_days: document.getElementById("br-days").value,
+      fix_min: document.getElementById("br-fmin").value,
+      fix_target: document.getElementById("br-ftarget").value,
+      growth_amount: document.getElementById("br-growth").value,
+      remind_days: document.getElementById("br-remind").value,
+      back_days: document.getElementById("br-back").value,
+      day_limit: !!document.getElementById("br-daylimit").checked,
     };
     try{
       const r = await postJson("/api/miniapp/bonus/rules", body);
@@ -470,6 +603,7 @@
     loadBonusMe, loadBonusOperator, renderBonusCard, bonusMountHtml, mountMyBonus, refreshBonusMounts, operatorBonusMountHtml,
     kpiSubtypesFilter, kpiFormHtml, kpiPayloadExtras, bonusError, isAutoShiftSub,
     checkShiftKpi, showShiftKpiSheet, fixShiftKpi, shiftKpiButtonHtml, beforeShiftClose,
+    openTeamNowPage, setTeamNow, exportTeamNow, reopenBonusPeriod, doReopenBonusPeriod, closeBonusPeriod,
     openFixationsPage, setFixFilter, sortFixations: sortFix, openFixationCard, decideFixation, paintFixationsKeepFocus,
     showTeamSchemeSheet, saveTeamScheme, teamSchemeOf, bonusRulesHtml, saveBonusRules,
   });

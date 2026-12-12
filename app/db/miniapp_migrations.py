@@ -1283,6 +1283,28 @@ def _run_migrations_tail():
                created_at timestamptz NOT NULL DEFAULT now()
            )"""
     )
+    # Spec item 9: results of a closed period (basis for the payout; reopened only by the owner).
+    _try_exec(
+        """CREATE TABLE IF NOT EXISTS miniapp_bonus_snapshots (
+               id bigserial PRIMARY KEY,
+               operator_id uuid NOT NULL,
+               period_from timestamptz NOT NULL,
+               period_to timestamptz NOT NULL,
+               scheme text NOT NULL,
+               tigers integer NOT NULL DEFAULT 0,
+               confirmed integer NOT NULL DEFAULT 0,
+               tiger_bonus numeric(12,2) NOT NULL DEFAULT 0,
+               fix_bonus numeric(12,2) NOT NULL DEFAULT 0,
+               total numeric(12,2) NOT NULL DEFAULT 0,
+               data jsonb NOT NULL DEFAULT '{}'::jsonb,
+               created_by_user_id uuid,
+               created_at timestamptz NOT NULL DEFAULT now(),
+               reopened_at timestamptz,
+               reopen_reason text,
+               reopened_by_user_id uuid
+           )"""
+    )
+    _try_exec("CREATE INDEX IF NOT EXISTS idx_bonus_snapshots_period ON miniapp_bonus_snapshots (period_from, operator_id)")
     if not pg_one("SELECT 1 AS ok FROM miniapp_schema_meta WHERE key='miniapp_bonus_system_v1'"):
         # Bonuses go into payroll from the NEXT payroll period (the running one stays as it was agreed);
         # teams get their scheme by name once.

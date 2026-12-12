@@ -550,6 +550,7 @@ def approve_notification_payload(
                 )
                 if not result.get("ok"):
                     return result, status
+                bonus_decided.append((entry, "cancelled"))
                 _collect_payroll_reconcile_targets(
                     result,
                     payroll_reconcile_operator_ids,
@@ -926,8 +927,15 @@ def _bonus_after_decisions(decided, user_id):
     """Spec item 9: fixation status, shift KPI recheck and tiger messages after the decision is committed."""
     if not decided:
         return
-    from app.services.bonus_service import on_entry_decided
+    from app.services.bonus_service import on_entry_cancelled, on_entry_decided
 
     for entry, decision in decided:
-        on_entry_decided(entry, decision, user_id)
+        if decision == "cancelled":
+            # The entry is deleted: fixation goes back, a lower shift total may lower the shift KPI.
+            if entry.get("entry_type") == "kpi":
+                on_entry_cancelled(entry)
+            else:
+                on_entry_decided(entry, "rejected", user_id)
+        else:
+            on_entry_decided(entry, decision, user_id)
 
