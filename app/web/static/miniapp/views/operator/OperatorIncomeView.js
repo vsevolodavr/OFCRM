@@ -1015,26 +1015,58 @@ function toggleIncomeSplit(on){
   if(!S.incSplit){ S.incSplitWith=""; S.incSplitWithName=""; }
   renderIncome();
 }
+// Spec item 11: compact list grouped by team (own team first). Each team shows 5 people, the rest open with
+// "Ещё N"; with many people a search field filters the whole agency.
+const SPLIT_TEAM_VISIBLE = 5;
 function showIncomeSplitPartnerSheet(){
   const rows = getIncomeSplitCandidates();
   if(!rows.length){ toast("В команде нет других операторов"); return; }
-  const btn = (o)=>`<button class="sheetbtn" onclick="selectIncomeSplitPartner('${String(o.operator_id).replace(/'/g,"&#39;")}','${String(o.name||o.display_name||"Оператор").replace(/'/g,"&#39;")}')">${escapeHtml(o.name||o.display_name||"Оператор")}</button>`;
-  const grouped = rows.some(o=>o.team_name !== undefined);
-  let list = "";
-  if(grouped){
-    const teams = [];
-    rows.forEach(o=>{
-      const key = String(o.team_id || "") || "-";
-      let g = teams.find(x=>x.key === key);
-      if(!g){ g = { key, name: o.team_name || "Без команды", own: !!o.own_team, rows: [] }; teams.push(g); }
-      g.rows.push(o);
-    });
-    list = teams.map(g=>`<div class="split-team-head">${escapeHtml(g.name)}${g.own ? " · моя команда" : ""}</div>${g.rows.map(btn).join("")}`).join("");
-  }else{
-    list = rows.map(btn).join("");
-  }
-  showSheet(`<h3>Разделить чек с</h3><div style="display:grid;gap:8px">${list}</div><button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
+  S.__splitQ = "";
+  S.__splitOpen = {};
+  showSheet(`<h3>Разделить платёж</h3>
+    ${rows.length > 8 ? `<input class="split-search" type="text" placeholder="Поиск по имени" oninput="S.__splitQ=this.value;_paintSplitList()">` : ""}
+    <div id="split-list"></div>
+    <button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
+  _paintSplitList();
 }
+function _splitGroups(rows){
+  const teams = [];
+  rows.forEach(o=>{
+    const key = String(o.team_id || "") || "-";
+    let g = teams.find(x=>x.key === key);
+    if(!g){ g = { key, name: o.team_name || (o.team_name === undefined ? "Моя команда" : "Без команды"), own: o.team_name === undefined || !!o.own_team, rows: [] }; teams.push(g); }
+    g.rows.push(o);
+  });
+  return teams;
+}
+function _paintSplitList(){
+  const box = document.getElementById("split-list");
+  if(!box) return;
+  const q = String(S.__splitQ || "").trim().toLowerCase();
+  const all = getIncomeSplitCandidates();
+  const rows = q ? all.filter(o=>String(o.name || o.display_name || "").toLowerCase().includes(q)) : all;
+  if(!rows.length){ box.innerHTML = `<div class="split-empty">Никого не найдено</div>`; return; }
+  const row = (o)=>{
+    const id = String(o.operator_id || "");
+    const name = String(o.name || o.display_name || "Оператор");
+    const on = id && id === String(S.incSplitWith || "");
+    return `<button type="button" class="split-row${on ? " on" : ""}" onclick="selectIncomeSplitPartner('${id.replace(/'/g,"&#39;")}','${name.replace(/\\/g,"").replace(/'/g,"&#39;")}')">
+      ${typeof personAva === "function" ? personAva({ name: name.replace(/^[^\p{L}\p{N}]+/u, "") || name, color: o.avatar_color }, 26) : ""}
+      <span class="split-name">${escapeHtml(name)}</span>
+      <span class="split-pick">${on ? "✓" : ""}</span>
+    </button>`;
+  };
+  box.innerHTML = _splitGroups(rows).map(g=>{
+    const open = q || S.__splitOpen[g.key];
+    const shown = open ? g.rows : g.rows.slice(0, SPLIT_TEAM_VISIBLE);
+    const more = g.rows.length - shown.length;
+    return `<div class="split-team-head">${escapeHtml(g.name)}${g.own ? " · моя" : ""} <span>${g.rows.length}</span></div>
+      <div class="split-team">${shown.map(row).join("")}
+        ${more > 0 ? `<button type="button" class="split-more" onclick="S.__splitOpen['${g.key.replace(/'/g,"&#39;")}']=1;_paintSplitList()">Ещё ${more}</button>` : ""}
+      </div>`;
+  }).join("");
+}
+window._paintSplitList = _paintSplitList;
 function selectIncomeSplitPartner(id, name){
   S.incSplitWith = id;
   S.incSplitWithName = name;
