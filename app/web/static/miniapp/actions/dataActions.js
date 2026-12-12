@@ -2220,11 +2220,27 @@ function toIncomeTypeLabel(t, subtype){
   return t || "OnlyFans";
 }
 
+// Operators by id, rebuilt only when the OPS list changes (was a linear search for every entry).
+let __opsByIdSig = null, __opsById = new Map();
+function _opByUuid(id){
+  const sig = [OPS, OPS.length, OPS[0], OPS[OPS.length-1]];
+  if(!__opsByIdSig || sig.some((x,i)=>x !== __opsByIdSig[i])){
+    __opsById = new Map();
+    OPS.forEach(o=>{ if(!__opsById.has(String(o._uuid))) __opsById.set(String(o._uuid), o); });
+    __opsByIdSig = sig;
+  }
+  const k = String(id);
+  if(__opsById.has(k)) return __opsById.get(k) || undefined;
+  __opsById.set(k, null);
+  return undefined;
+}
+let __entryTimeFormatter = null;
 function mapIncomeEntryFromApi(e){
-  const op = OPS.find(o=>String(o._uuid)===String(e.operator_id));
+  const op = _opByUuid(e.operator_id);
   const created = e.created_at ? new Date(e.created_at) : null;
+  if(!__entryTimeFormatter) __entryTimeFormatter = new Intl.DateTimeFormat("ru-RU", {hour:"2-digit", minute:"2-digit"});
   const time = created && !isNaN(created.getTime())
-    ? created.toLocaleTimeString("ru-RU", {hour:"2-digit", minute:"2-digit"})
+    ? __entryTimeFormatter.format(created)
     : "сейчас";
   const meta = e.meta_json || {};
   const splitMeta = meta.split || null;
@@ -2449,14 +2465,25 @@ function _businessDayFormatter(){
   }
   return __businessDayFormatter;
 }
+// Called for every income entry on every recalculation: the result per timestamp is remembered
+// (Intl formatting is slow and with thousands of entries it froze page switches for about a second).
+const __businessDateKeyCache = new Map();
 function _businessDateKeyFromTimestamp(value){
-  const d = new Date(value || "");
-  if(isNaN(d.getTime())) return "";
-  const parts = _businessDayFormatter().formatToParts(d);
-  const year = parts.find((p)=>p.type === "year")?.value || "";
-  const month = parts.find((p)=>p.type === "month")?.value || "";
-  const day = parts.find((p)=>p.type === "day")?.value || "";
-  return year && month && day ? `${year}-${month}-${day}` : "";
+  const raw = value instanceof Date ? value.toISOString() : String(value || "");
+  const hit = __businessDateKeyCache.get(raw);
+  if(hit !== undefined) return hit;
+  const d = new Date(raw);
+  let key = "";
+  if(!isNaN(d.getTime())){
+    const parts = _businessDayFormatter().formatToParts(d);
+    const year = parts.find((p)=>p.type === "year")?.value || "";
+    const month = parts.find((p)=>p.type === "month")?.value || "";
+    const day = parts.find((p)=>p.type === "day")?.value || "";
+    key = year && month && day ? `${year}-${month}-${day}` : "";
+  }
+  if(__businessDateKeyCache.size > 50000) __businessDateKeyCache.clear();
+  __businessDateKeyCache.set(raw, key);
+  return key;
 }
 function getAnalyticsRange(){
   const p = S.analyticsPeriod;
