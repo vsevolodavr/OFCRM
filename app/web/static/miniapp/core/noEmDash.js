@@ -2,20 +2,20 @@
    this catches what comes from elsewhere (server texts, old saved records, names): ranges and numbers get
    " - ", a lone placeholder gets "-", a phrase gets ": ". Inputs keep what the person typed. */
 (function(){
-  const D = "—";
+  const D = "\u2014";
   const SKIP = { SCRIPT: 1, STYLE: 1, TEXTAREA: 1, NOSCRIPT: 1 };
   const ATTRS = ["placeholder", "title", "aria-label"];
 
   function fix(t){
     if(!t || t.indexOf(D) < 0) return t;
     return t
-      .replace(/^(\s*)—(\s*)$/, "$1-$2")
-      .replace(/(\d)\s*—\s*(?=\d)/g, "$1 - ")
-      .replace(/\s+—\s+(?=\d)/g, " - ")
-      .replace(/([^\p{L}\p{N})»"'\s]\s*)—/gu, "$1-")
-      .replace(/\s+—\s+/g, ": ")
-      .replace(/^(\s*)—\s+/, "$1")
-      .replace(/—/g, "-");
+      .replace(/^(\s*)\u2014(\s*)$/, "$1-$2")
+      .replace(/(\d)\s*\u2014\s*(?=\d)/g, "$1 - ")
+      .replace(/\s+\u2014\s+(?=\d)/g, " - ")
+      .replace(/([^\p{L}\p{N})»"'\s]\s*)\u2014/gu, "$1-")
+      .replace(/\s+\u2014\s+/g, ": ")
+      .replace(/^(\s*)\u2014\s+/, "$1")
+      .replace(/\u2014/g, "-");
   }
 
   function fixText(n){
@@ -43,7 +43,7 @@
       while((n = w.nextNode())) fixText(n);
     }
     if(root.querySelectorAll){
-      root.querySelectorAll("[placeholder*='—'],[title*='—'],[aria-label*='—']").forEach(fixAttrs);
+      root.querySelectorAll("[placeholder*='\u2014'],[title*='\u2014'],[aria-label*='\u2014']").forEach(fixAttrs);
     }
   }
 
