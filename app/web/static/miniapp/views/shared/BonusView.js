@@ -83,43 +83,68 @@
     </div>`;
   }
 
+  // Spec item 9 mockup: a line with the thresholds (done ✓, next with "ещё N"), the current bonus as rows,
+  // open fixations as short rows with a coloured term chip.
+  function trackHtml(count, levels){
+    const lv = (levels || []).filter(x=>Array.isArray(x) && x.length >= 2);
+    if(!lv.length) return "";
+    const max = Number(lv[lv.length - 1][0]) || 1;
+    const pct = Math.max(0, Math.min(100, count / max * 100));
+    const nextNeed = (lv.find(([n])=>count < n) || [])[0];
+    const marks = lv.map(([need, amount], i)=>{
+      const left = Math.max(0, Math.min(100, need / max * 100));
+      const done = count >= need;
+      const next = need === nextNeed;
+      const edge = i === lv.length - 1 ? "end" : (left < 8 ? "start" : "");
+      return `<div class="bt-mark ${done ? "done" : ""} ${next ? "next" : ""} ${edge}" style="left:${left}%">
+        <i></i><b>${need}</b><span>+${money(amount)}${done ? " ✓" : ""}</span>${next ? `<em>ещё ${need - count}</em>` : ""}
+      </div>`;
+    }).join("");
+    return `<div class="bt-track"><div class="bt-line"><div class="bt-fill" style="width:${pct}%"></div></div>${marks}</div>`;
+  }
+
+  function termChip(f){
+    const open = ["pending_new", "active", "pending_confirm", "overdue"].includes(f.status);
+    if(!open) return "";
+    const d = f.days_left;
+    if(f.status === "overdue" || (d != null && d < 0)) return `<span class="bt-chip red">просрочен</span>`;
+    if(d == null) return "";
+    if(d === 0) return `<span class="bt-chip red">последний день</span>`;
+    const cls = d <= 1 ? "red" : (d <= 3 ? "yellow" : "green");
+    return `<span class="bt-chip ${cls}">${d} ${plural(d, "день", "дня", "дн.")}</span>`;
+  }
+
   function renderBonusCard(b){
     if(!b || !b.scheme || b.scheme === "none") return "";
     const tiger = b.scheme === "tiger";
     const parts = [];
     if(tiger){
-      const n = b.tigers || 0, nx = b.tiger_next, max = b.tiger_max || 0;
-      const line = [`${n} ${plural(n, "тигрик", "тигрика", "тигриков")}`];
-      if(nx) line.push(`до +${money(nx.amount)} осталось ${nx.left}`);
-      if(max && n < max){
-        const top = (b.tiger_levels || []).slice(-1)[0];
-        if(top && (!nx || nx.need !== top[0])) line.push(`до максимума +${money(top[1])} осталось ${max - n}`);
-      }
+      const n = b.tigers || 0;
       const br = b.tigers_breakdown || {};
-      parts.push(`<div class="bonus-head"><span>🐯 Тигрики за период</span><b>${n}</b></div>
-        <div class="bonus-line">${line.join(" · ")}</div>
-        ${ladderHtml(n, b.tiger_levels)}
-        <div class="bonus-sub">смены ${br.shifts || 0} · закрепы ${br.fixes || 0} · развитие ${br.growth || 0}${b.pending_points ? ` · <span style="color:var(--orange)">ожидает подтверждения: +${b.pending_points}</span>` : ""}</div>`);
+      parts.push(`<div class="bt-head"><span class="bt-cap">Тигрики за период</span><b class="bt-big">${n} 🐯</b></div>
+        <div class="bt-sub">смены ${br.shifts || 0} · закрепы ${br.fixes || 0} · развитие ${br.growth || 0}</div>
+        ${trackHtml(n, b.tiger_levels)}`);
     }
     const fc = b.confirmed_fixations || 0;
-    parts.push(`<div class="bonus-head" style="margin-top:${tiger ? 12 : 0}px"><span>✊ Подтверждённые закрепы</span><b>${fc}</b></div>
-      ${ladderHtml(fc, b.fix_levels)}`);
-    const bonusLine = tiger
-      ? `Tiger Bonus ${money(b.tiger_bonus)} + закрепы ${money(b.fix_bonus)}`
-      : `Бонус за закрепы ${money(b.fix_bonus)}`;
-    parts.push(`<div class="bonus-total"><span>Текущий бонус</span><b>${money(b.bonus_total)}</b></div>
-      <div class="bonus-sub">${bonusLine}</div>`);
+    parts.push(`<div class="bt-head ${tiger ? "bt-gap" : ""}"><span class="bt-cap">Подтверждённые закрепы</span><b class="bt-mid">${fc}</b></div>
+      ${trackHtml(fc, b.fix_levels)}`);
+    const pend = b.pending || [];
+    const kinds = {};
+    pend.forEach(p=>{ const k = KIND[p.kind] || p.subtype || "Событие"; kinds[k] = (kinds[k] || 0) + 1; });
+    const pendSub = Object.entries(kinds).map(([k, c])=>`${esc(k)}${c > 1 ? ` ×${c}` : ""}`).join(" · ");
+    parts.push(`<div class="bt-rows">
+      <div class="bt-row"><div><div class="bt-row-t">Текущий бонус</div><div class="bt-row-s">${tiger ? `Tiger ${money(b.tiger_bonus)} · закрепы ${money(b.fix_bonus)}` : `за закрепы ${money(b.fix_bonus)}`}</div></div><b class="bt-green">${money(b.bonus_total)}</b></div>
+      ${pend.length ? `<div class="bt-row"><div><div class="bt-row-t">На подтверждении</div><div class="bt-row-s">${pendSub}</div></div><b class="bt-orange">${tiger && b.pending_points ? `+${b.pending_points} 🐯` : pend.length}</b></div>` : ""}
+    </div>`);
     const open = (b.fixations || []).filter(f=>["pending_new", "active", "pending_confirm", "overdue"].includes(f.status));
     if(open.length){
-      parts.push(`<div class="bonus-head" style="margin-top:12px"><span>Активные закрепы</span><b>${open.length}</b></div>
-        <div class="bonus-fix-list">${open.map(f=>fixRowHtml(f)).join("")}</div>`);
+      parts.push(`<div class="bt-head bt-gap"><span class="bt-cap">Активные закрепы</span><b class="bt-mid">${open.length}</b></div>
+        <div class="bt-fixes">${open.map(f=>`<div class="bt-fix">
+          <div class="bt-fix-main"><b>${esc(f.fan)}</b><span>${esc(f.model_name || "")}${f.status === "pending_new" ? " · на подтверждении" : ""}</span></div>
+          ${termChip(f)}
+        </div>`).join("")}</div>`);
     }
-    const pend = b.pending || [];
-    if(pend.length){
-      parts.push(`<div class="bonus-head" style="margin-top:12px"><span>На подтверждении</span><b>${pend.length}</b></div>
-        <div class="bonus-sub">${pend.slice(0, 8).map(p=>`${esc(KIND[p.kind] || p.subtype || "")}${p.points ? ` (+${p.points})` : ""}`).join(" · ")}</div>`);
-    }
-    return `<div class="card bonus-card">${parts.join("")}</div>`;
+    return `<div class="card bonus-card bt-card">${parts.join("")}</div>`;
   }
 
   function bonusMountHtml(id){ return `<div id="${id}" class="bonus-mount">${renderBonusCard(S.bonusMe)}</div>`; }
@@ -238,15 +263,26 @@
 
   function showShiftKpiSheet(onLater){
     const d = S.shiftKpi || {};
-    const title = d.level === 250 ? "Смена 250+, нажми, чтобы зафиксировать" : "Ты выполнил KPI: смена 100+. Нажми, чтобы зафиксировать";
+    const is250 = d.level === 250;
     S.__shiftKpiLater = onLater || null;
+    // Payments of this shift from the chatter's own list (the server total stays the number that counts).
+    const since = Number(S.shiftStart || 0);
+    const pays = since ? (typeof INCOME_HISTORY !== "undefined" ? INCOME_HISTORY : []).filter(h=>{
+      const t = new Date(h.occurredAt || h.createdAt || 0).getTime();
+      return t >= since && h.status !== "rejected" && h.typeId !== "kpi" && h.rawTypeId !== "kpi" && Number(h.amt) > 0;
+    }).slice(0, 8) : [];
+    const min = Number(d.shift_min || 100), high = Number(d.shift_high || 250);
+    const goal = is250 ? high : min;
+    const pct = Math.max(0, Math.min(100, Number(d.total || 0) / (high || 1) * 100));
     showSheet(`<div class="sheet-handle"></div>
-      <div style="padding:6px 16px 16px;text-align:center">
-        <div style="font-size:34px">🐯</div>
-        <div style="font-size:16px;font-weight:900;margin:6px 0 4px">${esc(title)}</div>
-        <div style="font-size:12px;color:var(--hint);margin-bottom:14px">Сумма смены ${money(d.total)} net</div>
-        <button class="okbtn" style="margin:0 0 8px" onclick="fixShiftKpi()">Зафиксировать KPI</button>
-        <button class="sbtn" style="width:100%" onclick="closeSheet();if(S.__shiftKpiLater){const f=S.__shiftKpiLater;S.__shiftKpiLater=null;f();}">Позже</button>
+      <div class="bt-shift">
+        <div class="bt-cap bt-green">KPI выполнен</div>
+        <div class="bt-shift-head"><b>${is250 ? "Смена 250+" : "Смена 100+"}</b><span class="bt-chip yellow">+${is250 ? 2 : 1} 🐯</span></div>
+        <div class="bt-row-s">За смену внесено <b class="bt-green">${money(d.total)} net</b> из ${money(goal)}.</div>
+        <div class="bt-line bt-shift-line"><div class="bt-fill" style="width:${pct}%"></div></div>
+        ${pays.length ? `<div class="bt-pays">${pays.map(h=>`<div class="bt-pay"><div><b>${esc(h.model || "")} · ${esc(h.platform || h.type || "")}</b><span>${esc(h.time || "")}</span></div><b>${money(h.amt)}</b></div>`).join("")}</div>` : ""}
+        <button class="okbtn bt-shift-btn" onclick="fixShiftKpi()">${is250 ? "Зафиксировать 250+" : "Зафиксировать KPI"}</button>
+        <button class="sbtn bt-later" onclick="closeSheet();if(S.__shiftKpiLater){const f=S.__shiftKpiLater;S.__shiftKpiLater=null;f();}">Позже</button>
       </div>`);
   }
 
@@ -313,48 +349,65 @@
     return "3+";
   }
 
+  // Spec item 9 mockup «Закрепы · все»: search, filter chips in one row, a count line, two-line rows with a term chip.
+  const FIX_TERMS = [["today", "Сегодня истекает"], ["1-3", "1–3 дня"], ["3+", "Больше 3 дней"], ["overdue", "Просрочен"]];
+  const FIX_SORTS = [["days", "по сроку"], ["date", "по дате $80"], ["net", "по net"]];
+  function fixFilterOptions(k){
+    const st = fixState(); const d = st.data || {};
+    if(k === "team") return [["", "Все команды"]].concat((d.teams || []).map(t=>[t.id, t.name]));
+    if(k === "model") return [["", "Все модели"]].concat(Array.from(new Set((d.fixations || []).map(f=>f.model_name).filter(Boolean))).sort().map(m=>[m, m]));
+    if(k === "op") return [["", "Все чатеры"]].concat(Array.from(new Set((d.fixations || []).map(f=>f.operator_name).filter(Boolean))).sort().map(m=>[m, m]));
+    if(k === "status") return [["", "Все статусы"]].concat(Object.entries(STATUS).map(([s, v])=>[s, v[0]]));
+    if(k === "term") return [["", "Любой срок"]].concat(FIX_TERMS);
+    if(k === "scope") return [["mine", "Моя команда"], ["all", "Всё агентство"]];
+    return [];
+  }
+  const FIX_CHIP_TITLE = { op: "Чатер", model: "Модель", team: "Команда", status: "Статус", term: "Срок", scope: "Показать" };
+  function showFixFilter(k){
+    const st = fixState();
+    const cur = String(st[k] || "");
+    showSheet(`<h3>${FIX_CHIP_TITLE[k] || ""}</h3><div class="bt-opts">${fixFilterOptions(k).map(([v, l])=>
+      `<button type="button" class="bt-opt ${cur === String(v) ? "on" : ""}" onclick="closeSheet();setFixFilter('${k}', ${esc(JSON.stringify(String(v)))})"><span>${esc(l)}</span>${cur === String(v) ? "<b>✓</b>" : ""}</button>`).join("")}</div>
+      <button class="sheetbtn cancel" onclick="closeSheet()">Закрыть</button>`);
+  }
+  function cycleFixSort(){
+    const st = fixState();
+    const i = FIX_SORTS.findIndex(([k])=>k === st.sort);
+    st.sort = FIX_SORTS[(i + 1) % FIX_SORTS.length][0]; st.dir = 1;
+    paintFixations();
+  }
+
   function renderFixationsPage(){
     const st = fixState();
     const d = st.data;
-    const head = `<div class="journal-header"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px"><div style="font-size:14px;font-weight:900">Закрепы</div><button class="sbtn bonus-head-btn" onclick="openTeamNowPage()">Сводка за период</button></div>`;
+    const head = `<div class="journal-header"><div class="bt-page-head"><div class="bt-page-title">Закрепы</div><button class="bt-pill" onclick="openTeamNowPage()">Сводка за период</button></div>`;
     if(!d) return head + `</div><div class="card"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div></div>`;
     if(d.error) return head + `</div><div class="card" style="color:var(--red)">Не удалось загрузить</div>`;
     let rows = (d.fixations || []).filter(f=>!["released", "rejected"].includes(f.status) || st.status === f.status);
     const q = String(st.q || "").trim().toLowerCase().replace(/^@/, "");
-    if(q) rows = rows.filter(f=>(f.fan || "").includes(q) || (f.operator_name || "").toLowerCase().includes(q));
+    if(q) rows = rows.filter(f=>(f.fan || "").toLowerCase().includes(q) || (f.operator_name || "").toLowerCase().includes(q));
     if(st.team) rows = rows.filter(f=>f.team_id === st.team);
+    if(st.op) rows = rows.filter(f=>(f.operator_name || "") === st.op);
     if(st.status) rows = rows.filter(f=>f.status === st.status);
     if(st.model) rows = rows.filter(f=>(f.model_name || "") === st.model);
     if(st.term) rows = rows.filter(f=>termOf(f) === st.term);
-    const key = { days: f=>f.days_left == null ? 9999 : f.days_left, op: f=>f.operator_name || "", fan: f=>f.fan || "",
-      model: f=>f.model_name || "", date: f=>f.reached80_on || "", status: f=>f.status || "", net: f=>f.fan_net || 0 }[st.sort] || (f=>f.days_left);
+    const key = { days: f=>f.days_left == null ? 9999 : f.days_left, date: f=>f.reached80_on || "", net: f=>-(f.fan_net || 0) }[st.sort] || (f=>f.days_left);
     rows.sort((a, b)=>{ const x = key(a), y = key(b); return (x > y ? 1 : x < y ? -1 : 0) * st.dir; });
-    const models = Array.from(new Set((d.fixations || []).map(f=>f.model_name).filter(Boolean))).sort();
-    const opt = (v, l, cur)=>`<option value="${esc(v)}" ${cur === v ? "selected" : ""}>${esc(l)}</option>`;
+    const label = (k)=>{ const v = String(st[k] || ""); const o = fixFilterOptions(k).find(([x])=>String(x) === v); return v && o ? o[1] : FIX_CHIP_TITLE[k]; };
+    const chip = (k)=>`<button type="button" class="bt-fchip ${st[k] && k !== "scope" ? "on" : ""}" onclick="showFixFilter('${k}')">${esc(label(k))} ▾</button>`;
+    const today = rows.filter(f=>termOf(f) === "today").length;
     const filters = `<input class="bonus-search" placeholder="Поиск по фану или чатеру" value="${esc(st.q)}" oninput="S.fixTable.q=this.value;clearTimeout(window.__fixQ);window.__fixQ=setTimeout(()=>{paintFixationsKeepFocus()},250)">
-      <div class="bonus-filters">
-        ${d.can_switch ? `<select onchange="setFixFilter('scope',this.value)">${opt("mine", "Моя команда", st.scope)}${opt("all", "Всё агентство", st.scope)}</select>` : ""}
-        <select onchange="setFixFilter('team',this.value)">${opt("", "Все команды", st.team)}${(d.teams || []).map(t=>opt(t.id, t.name, st.team)).join("")}</select>
-        <select onchange="setFixFilter('model',this.value)">${opt("", "Все модели", st.model)}${models.map(m=>opt(m, m, st.model)).join("")}</select>
-        <select onchange="setFixFilter('status',this.value)">${opt("", "Все статусы", st.status)}${Object.entries(STATUS).map(([k, v])=>opt(k, v[0], st.status)).join("")}</select>
-        <select onchange="setFixFilter('term',this.value)">${opt("", "Любой срок", st.term)}${opt("today", "Сегодня истекает", st.term)}${opt("1-3", "1–3 дня", st.term)}${opt("3+", "Больше 3 дней", st.term)}${opt("overdue", "Просрочен", st.term)}</select>
-      </div>`;
-    const th = (col, label)=>`<th onclick="sortFixations('${col}')">${label}${st.sort === col ? (st.dir > 0 ? " ▲" : " ▼") : ""}</th>`;
-    const table = rows.length ? `<div class="bonus-table-wrap"><table class="bonus-table">
-        <thead><tr>${th("fan", "Фан · чатер")}${th("days", "Осталось")}${th("status", "Статус")}${th("model", "Модель")}${th("date", "$80")}${th("net", "Net")}</tr></thead>
-        <tbody>${rows.map(f=>{
-          const s = STATUS[f.status] || [f.status, "var(--hint)"];
-          const open = ["pending_new", "active", "overdue"].includes(f.status);
-          const days = !open || f.days_left == null ? "—" : (f.days_left < 0 ? "просрочен" : `${f.days_left} дн`);
-          return `<tr onclick="openFixationCard('${f.id}')">
-            <td><b>${esc(f.fan)}</b><div class="bonus-fix-sub">${esc(f.operator_name)}${f.team_name ? ` · ${esc(f.team_name)}` : ""}</div>${f.times_fixed > 1 ? `<div class="bonus-fix-sub">закреплялся ${f.times_fixed} раз</div>` : ""}</td>
-            <td style="white-space:nowrap">${open && f.color ? `<span class="bonus-dot" style="background:${COLOR[f.color]}"></span>` : ""}${days}</td>
-            <td style="color:${s[1]};font-weight:800">${s[0]}</td>
-            <td>${esc(f.model_name || "")}</td>
-            <td>${f.reached80_on ? esc(f.reached80_on.split("-").reverse().slice(0, 2).join(".")) : ""}</td>
-            <td>${money(f.fan_net)}</td></tr>`;
-        }).join("")}</tbody></table></div>` : `<div class="card" style="color:var(--hint);font-size:12px">Закрепов нет</div>`;
-    return head + filters + `</div>` + table;
+      <div class="bt-fchips">${d.can_switch ? chip("scope") : ""}${chip("op")}${chip("model")}${chip("team")}${chip("status")}${chip("term")}</div>
+      <div class="bt-count"><span>Всего ${rows.length}${today ? ` · истекают сегодня ${today}` : ""}</span><button type="button" onclick="cycleFixSort()">↑ ${esc((FIX_SORTS.find(([k])=>k === st.sort) || FIX_SORTS[0])[1])}</button></div>`;
+    const list = rows.length ? `<div class="bt-fixlist">${rows.map(f=>{
+        const s = STATUS[f.status] || [f.status, "var(--hint)"];
+        return `<div class="bt-fixrow" onclick="openFixationCard('${f.id}')">
+          <div class="bt-fix-main"><b>${esc(f.fan)}${f.model_name ? ` <i>· ${esc(f.model_name)}</i>` : ""}</b>
+            <span>${esc(f.operator_name || "")}${f.team_name ? ` · ${esc(f.team_name)}` : ""} · ${money(f.fan_net)} net${f.times_fixed > 1 ? ` · ${f.times_fixed}-й раз` : ""}</span></div>
+          <div class="bt-fix-side">${termChip(f)}<span style="color:${s[1]}">${s[0]}</span></div>
+        </div>`;
+      }).join("")}</div>` : `<div class="card" style="color:var(--hint);font-size:12px">Закрепов нет</div>`;
+    return head + filters + `</div>` + list;
   }
 
   function paintFixationsKeepFocus(){
@@ -438,30 +491,34 @@
     const st = tnState();
     const d = st.data;
     const tab = (k, l)=>`<button class="tab ${st.period === k ? "active" : ""}" onclick="setTeamNow('period','${k}')">${l}</button>`;
-    let head = `<div class="journal-header"><div style="font-size:14px;font-weight:900;margin-bottom:8px">Сводка за период</div>
+    let head = `<div class="journal-header"><div class="bt-page-head"><div class="bt-page-title">Сводка за период</div>${d && !d.error && (d.rows || []).length ? `<button class="bt-pill" onclick="exportTeamNow()">CSV</button>` : ""}</div>
       <div class="tabs" style="margin-bottom:8px">${tab("current", "Текущий")}${tab("previous", "Прошлый")}</div>`;
     if(!d) return head + `</div><div class="card"><div class="spin" style="width:22px;height:22px;border-width:2px;margin:8px auto"></div></div>`;
     if(d.error) return head + `</div><div class="card" style="color:var(--red)">Не удалось загрузить</div>`;
     const p = d.period || {};
+    const left = p.which === "current" && p.days_left != null ? ` · ${p.days_left} ${plural(p.days_left, "день", "дня", "дней")} до закрытия` : (d.closed ? " · закрыт" : (d.reopened ? " · переоткрыт" : ""));
     head += `${d.can_switch ? `<select class="bonus-scope" onchange="setTeamNow('scope',this.value)"><option value="mine" ${st.scope === "mine" ? "selected" : ""}>Моя команда</option><option value="all" ${st.scope === "all" ? "selected" : ""}>Всё агентство</option></select>` : ""}
-      <div class="bonus-kv"><span>Период</span><b>${esc(p.label)}${p.which === "current" ? ` · до закрытия ${p.days_left} дн.` : (d.closed ? " · закрыт" : (d.reopened ? " · переоткрыт" : ""))}</b></div></div>`;
+      <div class="bt-cap">${esc(p.label || "")}${esc(left)}</div></div>`;
     const rows = d.rows || [];
-    const table = rows.length ? `<div class="bonus-table-wrap"><table class="bonus-table">
-      <thead><tr><th>Чатер</th><th>Тигрики</th><th>Закрепы</th><th>Tiger Bonus</th><th>За закрепы</th><th>Итого</th><th>Ставка</th></tr></thead>
-      <tbody>${rows.map(r=>`<tr style="cursor:default"><td><b>${esc(r.name)}</b><div class="bonus-fix-sub">${esc(r.team_name || "")}</div></td>
-        <td>${r.scheme === "tiger" ? r.tigers : "—"}</td><td>${r.confirmed}</td><td>${money(r.tiger_bonus)}</td><td>${money(r.fix_bonus)}</td>
-        <td><b>${money(r.total)}</b></td><td>${esc(r.rate || "—")}</td></tr>`).join("")}
-        <tr style="cursor:default"><td><b>Итого</b></td><td><b>${d.total.tigers}</b></td><td><b>${d.total.confirmed}</b></td><td><b>${money(d.total.tiger_bonus)}</b></td><td><b>${money(d.total.fix_bonus)}</b></td><td><b>${money(d.total.total)}</b></td><td></td></tr>
-      </tbody></table></div>` : `<div class="card" style="color:var(--hint);font-size:12px">Нет чатеров с бонусной схемой</div>`;
-    const hot = p.which === "current" ? `<div class="card" style="margin-top:10px"><div class="bonus-head"><span>🔥 Горит</span><b>${(d.hot || []).length}</b></div>
-      ${(d.hot || []).map(h=>`<div class="bonus-fix-row"><div><b>${esc(h.fan)}</b><div class="bonus-fix-sub">${esc(h.operator_name)}</div></div>
-        <div class="bonus-fix-side" style="color:${h.status === "overdue" ? "#ef4444" : "#f59e0b"};font-weight:800">${h.status === "overdue" ? "просрочен" : "последний день"}</div></div>`).join("") || `<div class="bonus-sub">Нет</div>`}</div>
-      <div class="card" style="margin-top:10px"><div class="bonus-head"><span>На подтверждении</span><b>${(d.pending_by || []).reduce((a, x)=>a + x.count, 0)}</b></div>
-      ${(d.pending_by || []).map(x=>`<div class="bonus-kv"><span>${esc(x.name)}</span><b>${x.count}</b></div>`).join("") || `<div class="bonus-sub">Нет</div>`}</div>` : "";
+    const multiTeam = new Set(rows.map(r=>r.team_name || "")).size > 1;
+    const right = (r)=>r.scheme === "tiger" ? `${r.tigers} 🐯 · ${money(r.total)}` : money(r.total);
+    const list = rows.length ? `<div class="bt-tn">${rows.map(r=>`<div class="bt-tn-row">
+        <div class="bt-fix-main"><b>${esc(r.name)}</b><span>закрепов ${r.confirmed}${r.rate ? ` · ставка ${esc(r.rate)}` : ""}${multiTeam && r.team_name ? ` · ${esc(r.team_name)}` : ""}</span></div>
+        <b class="bt-tn-sum">${right(r)}</b></div>`).join("")}
+      <div class="bt-tn-row bt-tn-total"><div class="bt-fix-main"><b>Итого</b><span>закрепов ${d.total.confirmed}</span></div><b class="bt-tn-sum">${d.total.tigers} 🐯 · ${money(d.total.total)}</b></div>
+    </div>` : `<div class="card" style="color:var(--hint);font-size:12px">Нет чатеров с бонусной схемой</div>`;
+    let extra = "";
+    if(p.which === "current"){
+      const hot = d.hot || [];
+      const pend = d.pending_by || [];
+      const pendN = pend.reduce((a, x)=>a + x.count, 0);
+      if(hot.length) extra += `<div class="bt-box red"><div class="bt-cap">Горит</div>${hot.map(h=>`<div class="bt-box-row"><b>${esc(h.fan)}</b><span>${esc(h.operator_name || "")} · ${h.status === "overdue" ? "просрочен" : "последний день"}</span></div>`).join("")}</div>`;
+      if(pendN) extra += `<div class="bt-box yellow"><div class="bt-box-head"><span class="bt-cap">На подтверждении</span><b>${pendN} ${plural(pendN, "событие", "события", "событий")}</b></div>${pend.map(x=>`<div class="bt-box-row bt-box-kv"><span>${esc(x.name)}</span><b>${x.count}</b></div>`).join("")}</div>`;
+    }
     const owner = d.can_reopen ? (d.closed
-      ? `<button class="sbtn" style="width:100%;margin-top:8px" onclick="reopenBonusPeriod('${esc(p.from)}')">Переоткрыть период</button>`
-      : `<button class="sbtn" style="width:100%;margin-top:8px" onclick="closeBonusPeriod('${esc(p.from)}')">Закрыть период</button>`) : "";
-    return head + table + hot + `<button class="okbtn" style="width:100%;margin-top:12px" onclick="exportTeamNow()">Выгрузить CSV</button>` + owner;
+      ? `<button class="sbtn" style="width:100%;margin-top:10px" onclick="reopenBonusPeriod('${esc(p.from)}')">Переоткрыть период</button>`
+      : `<button class="sbtn" style="width:100%;margin-top:10px" onclick="closeBonusPeriod('${esc(p.from)}')">Закрыть период</button>`) : "";
+    return head + list + extra + owner;
   }
 
   async function exportTeamNow(){
@@ -604,7 +661,7 @@
     kpiSubtypesFilter, kpiFormHtml, kpiPayloadExtras, bonusError, isAutoShiftSub,
     checkShiftKpi, showShiftKpiSheet, fixShiftKpi, shiftKpiButtonHtml, beforeShiftClose,
     openTeamNowPage, setTeamNow, exportTeamNow, reopenBonusPeriod, doReopenBonusPeriod, closeBonusPeriod,
-    openFixationsPage, setFixFilter, sortFixations: sortFix, openFixationCard, decideFixation, paintFixationsKeepFocus,
+    openFixationsPage, setFixFilter, showFixFilter, cycleFixSort, sortFixations: sortFix, openFixationCard, decideFixation, paintFixationsKeepFocus,
     showTeamSchemeSheet, saveTeamScheme, teamSchemeOf, bonusRulesHtml, saveBonusRules,
   });
 })(window);
