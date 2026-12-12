@@ -1090,6 +1090,7 @@ function showOpProfileSheet(tg){
 
     ${typeof canManagePayroll !== "function" || canManagePayroll() ? `<button class="sheetbtn" onclick="closeSheet();showPayrollHistory('operator', ${escapeHtml(jsArg(op._uuid))})" style="background:rgba(74,222,128,.10);border:1px solid rgba(74,222,128,.28);color:var(--green)">История ЗП</button>` : ""}
     <button class="sheetbtn" onclick="closeSheet();showEditOpSheet(${tg})" style="background:rgba(37,99,235,.15);border:1px solid rgba(37,99,235,.3);color:var(--blue)">Редактировать</button>
+    ${canPromoteOperator(op) ? `<button class="sheetbtn" onclick="showPromoteOperatorSheet(${tg})" style="background:rgba(251,146,60,.12);border:1px solid rgba(251,146,60,.32);color:var(--orange)">Повысить до тимлида</button>` : ""}
     <button class="sheetbtn" onclick="closeSheet();showDeleteOperatorSheet(${escapeHtml(jsArg(op._uuid))})" style="background:rgba(248,113,113,.1);border:1px solid rgba(248,113,113,.3);color:var(--red)">Удалить оператора</button>
     <button class="sheetbtn cancel" onclick="closeSheet()">Закрыть</button>`);
 }
@@ -1751,3 +1752,52 @@ async function toggleLeadOperator(adminId, enabled, input){
   }finally{ if(input) input.disabled = false; }
 }
 window.toggleLeadOperator = toggleLeadOperator;
+
+// "Повысить до тимлида": the same as adding a teamlead by this operator's Telegram ID (the operator
+// keeps his operator profile, income and payroll), plus, if asked, his operator role is taken away.
+function canPromoteOperator(op){
+  if(!op || !op.tg || typeof canManageAdmins !== "function" || !canManageAdmins()) return false;
+  return !(ADMINS || []).some(a => Number(a.tg) === Number(op.tg) || (a.lead_operator_id && String(a.lead_operator_id) === String(op._uuid)));
+}
+function showPromoteOperatorSheet(tg){
+  const op = OPS.find(o=>o.tg===tg) || DB_OPS.find(o=>o.tg===tg);
+  if(!canPromoteOperator(op)){ toast("Уже тимлид"); return; }
+  showSheet(`<h3>Повысить до тимлида</h3>
+    <div style="text-align:center;padding:6px 0 14px">
+      <div style="font-size:16px;font-weight:700">${escapeHtml(op.name || op.tg_contact || "Оператор")}</div>
+    </div>
+    <label style="display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--wa-40);border-radius:12px;padding:12px 14px;margin-bottom:12px;cursor:pointer">
+      <span style="font-size:14px;font-weight:600">Оставить оператором</span>
+      <input type="checkbox" id="promote-keep-op" checked style="width:20px;height:20px;accent-color:var(--orange)">
+    </label>
+    <button class="sheetbtn" id="promote-op-btn" onclick="confirmPromoteOperator(${tg})" style="background:rgba(251,146,60,.18);border:1px solid rgba(251,146,60,.4);color:var(--orange)">Повысить</button>
+    <button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
+}
+async function confirmPromoteOperator(tg){
+  const op = OPS.find(o=>o.tg===tg) || DB_OPS.find(o=>o.tg===tg);
+  if(!canPromoteOperator(op)){ toast("Уже тимлид"); return; }
+  const keep = document.getElementById("promote-keep-op")?.checked !== false;
+  const btn = document.getElementById("promote-op-btn");
+  if(btn){ if(btn.disabled) return; btn.disabled = true; }
+  try{
+    const r = await TeamApi.createAdminUser({ telegram_id: Number(op.tg), role: "admin", display_name: op.name || null });
+    const d = await r.json().catch(()=>({}));
+    if(!r.ok || !d.ok){ toast("Ошибка: "+humanizeApiError(d.error, d.message)); return; }
+    const uid = (d.user && d.user.id) || d.user_id;
+    let opRemoved = false;
+    if(!keep && uid){
+      const r2 = await TeamApi.setLeadOperator(uid, false);
+      const d2 = await r2.json().catch(()=>({}));
+      if(!r2.ok || !d2.ok){ toast("Тимлид добавлен, но роль оператора не снята: "+humanizeApiError(d2.error, d2.message)); }
+      else opRemoved = true;
+    }
+    closeSheet();
+    await (typeof loadPeopleDomain === "function" ? loadPeopleDomain(true) : loadRealData()).catch(()=>null);
+    renderProject();
+    if(keep || opRemoved) toast(opRemoved ? "Теперь тимлид, больше не оператор ✓" : "Теперь тимлид и остаётся оператором ✓");
+  }catch(_e){ toast("Нет связи"); }
+  finally{ if(btn) btn.disabled = false; }
+}
+window.canPromoteOperator = canPromoteOperator;
+window.showPromoteOperatorSheet = showPromoteOperatorSheet;
+window.confirmPromoteOperator = confirmPromoteOperator;
