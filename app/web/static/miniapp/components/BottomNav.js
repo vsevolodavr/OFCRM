@@ -32,10 +32,13 @@ function leadOperatorNav(){
     try{ leadIds=JSON.parse(localStorage.getItem(LEAD_OP_NAV_KEY)||"[]"); }catch(_e){ leadIds=[]; }
     if(!Array.isArray(leadIds) || !leadIds.length) leadIds=["stats","project"];
   }
+  // Every button names its role ("lead:" / "op:"): the tap itself switches the role when needed, so a menu
+  // built a moment before a role change can never send a teamlead page with the operator role.
+  const opNow=!!S.__opCtx;
   const items=leadIds.filter(id=>byId[id]).map(id=>({...byId[id], leadItem:true,
-    go: S.isAdmin ? id : "lead:"+id, active: S.isAdmin && S.page===id}));
-  items.push({...byId.income, leadItem:true, label:"Доход", go: S.isAdmin ? "op:income" : "income", active: !S.isAdmin && S.page==="income"});
-  items.push({...byId.profile, leadItem:true, label:"Профиль", go: S.isAdmin ? "op:profile" : "profile", active: !S.isAdmin && S.page==="profile"});
+    go: "lead:"+id, active: !opNow && S.page===id}));
+  items.push({...byId.income, leadItem:true, label:"Доход", go: "op:income", active: opNow && S.page==="income"});
+  items.push({...byId.profile, leadItem:true, label:"Профиль", go: "op:profile", active: opNow && S.page==="profile"});
   return items;
 }
 function buildNav(){
@@ -124,7 +127,9 @@ function _swapLeadOpScreens(fromOp, toOp){
 async function setLeadOpContext(op, page){
   op = !!op;
   if(!S.canOperatorMode) return goPage(page);
-  if(op === !!S.__opCtx){ return goPage(page); }
+  // Same role and the app really runs with it: just open the page.
+  if(op === !!S.__opCtx && S.isAdmin === !op){ return goPage(page); }
+  const fromOp = !!S.__opCtx;
   if(op && !S.__opAuth){
     S.__opCtx = true;
     try{
@@ -138,7 +143,7 @@ async function setLeadOpContext(op, page){
       return;
     }
   }
-  _swapLeadOpScreens(S.isAdmin === false, op);
+  if(fromOp !== op) _swapLeadOpScreens(fromOp, op);
   S.__opCtx = op;
   const auth = op ? S.__opAuth : S.__leadAuth;
   if(auth) applyAuthPayload(auth);
