@@ -68,8 +68,16 @@ function renderProfile(targetId=(S.isAdmin && S.page==="project" && S.management
   // Spec item 1: the queue holds only what the admin decides. Platform late income (OnlyFans) is counted at once
   // (require_action=false) and stays visible in the journal ("Тип записи: Долеты"), not here.
   const visibleApprovalRows = profileNotifRows.filter(x=>x.a.requireAction || S.adminCanApprove===false);
+  // The queue shows the 5 latest; the rest open with "Показать ещё N". A decided card leaves the list and the
+  // next one moves up at once, so the frame always holds 5 while there are 5.
+  const QUEUE_VISIBLE = 5;
+  const queueHidden = Math.max(0, visibleApprovalRows.length - QUEUE_VISIBLE);
+  const queueRows = S.adminQueueExpanded ? visibleApprovalRows : visibleApprovalRows.slice(0, QUEUE_VISIBLE);
+  const queueMoreHtml = queueHidden
+    ? `<button class="queue-more-btn" onclick="toggleAdminQueueExpanded()">${S.adminQueueExpanded ? "Свернуть" : `Показать ещё ${queueHidden}`}</button>`
+    : "";
   const approvalsHtml=visibleApprovalRows.length
-      ?visibleApprovalRows.map(({a,idx})=>{
+      ?queueRows.map(({a,idx})=>{
         const status=a.status||"new";
         const isAction=a.requireAction;
         const isKpi=a.kind==="kpi_info" || a.typeId==="kpi";
@@ -153,6 +161,7 @@ function renderProfile(targetId=(S.isAdmin && S.page==="project" && S.management
         </div>
       </div>
       ${approvalsHtml}
+      ${queueMoreHtml}
       ${shiftPendingCount?`
         <button onclick="setManagementShifts();goPage('project')" style="width:100%;margin-top:8px;background:rgba(37,99,235,.12);border:1px solid rgba(37,99,235,.28);color:var(--blue);border-radius:10px;padding:10px 12px;font-size:12px;font-weight:800;cursor:pointer">
           ${shiftPendingCount} заявк${shiftPendingCount===1?"а":"и"} на смены — открыть вкладку "Смены"
@@ -1728,3 +1737,9 @@ function _financeForecast(totalCurrentMonth, daysPassed, daysInMon){
 window.openAdminJournal = openAdminJournal;
 window.openOperatorJournal = openOperatorJournal;
 window._repaintAdminJournalList = _repaintAdminJournalList;
+
+function toggleAdminQueueExpanded(){
+  S.adminQueueExpanded = !S.adminQueueExpanded;
+  renderProfile();
+}
+window.toggleAdminQueueExpanded = toggleAdminQueueExpanded;

@@ -546,6 +546,13 @@ function confirmAdminNotificationAction(idx, action){
     <button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
 }
 
+// The decided card leaves the queue at once (the next one moves up); the full reload follows.
+function _dropDecidedFromQueue(item){
+  if(!item) return;
+  item.requireAction = false;
+  item.status = "resolved";
+  if(item.kind !== "shift" && S.isAdmin && typeof renderProfile === "function") renderProfile();
+}
 async function approveAdminPayment(idx){
   const item=S.adminPaymentApprovals[idx];
   if(!item) return;
@@ -561,6 +568,7 @@ async function approveAdminPayment(idx){
       return;
     }
     closeSheet();
+    _dropDecidedFromQueue(item);
     if(item.kind==="shift") pushNotif(`Расписание утверждено: ${item.operator} (${(item.shiftDates||[]).length} дн.)`, "success", "✅");
     else if(item.kind==="cancel") pushNotif(`Отмена подтверждена: запись ${item.operator} удалена`, "error", "✕");
     else if(item.kind==="split") pushNotif(`Разделение подтверждено: ${item.model} · ${fmtPay(item.amt)}`, "success", "➗");
@@ -618,6 +626,7 @@ async function rejectAdminPayment(idx){
       return;
     }
     closeSheet();
+    _dropDecidedFromQueue(item);
     if(item.kind==="shift") pushNotif(`Расписание возвращено на правку: ${item.operator}`, "error", "↩");
     else if(item.kind==="cancel") pushNotif(`Отмена отклонена: платеж ${item.operator} оставлен`, "success", "✅");
     else pushNotif(`Оплата отклонена: ${item.model} · ${item.subtype||item.type}`, "error", "✕");
