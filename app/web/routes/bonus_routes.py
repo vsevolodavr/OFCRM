@@ -26,10 +26,8 @@ def register_bonus_routes(bp):
     @require_auth
     def bonus_shift_state_route():
         if not g.operator_id or g.is_admin:
-            return jsonify_safe({"ok": True, "shift_id": None, "can_fix": False, "missed": []}, 200)
-        st = bonus_service.shift_kpi_state(g.operator_id)
-        st["missed"] = bonus_service.missed_shift_kpis(g.operator_id)
-        return jsonify_safe(st, 200)
+            return jsonify_safe({"ok": True, "shift_id": None, "can_fix": False}, 200)
+        return jsonify_safe(bonus_service.shift_kpi_state(g.operator_id), 200)
 
     @bp.route("/bonus/shift-kpi/fix", methods=["POST"])
     @require_auth

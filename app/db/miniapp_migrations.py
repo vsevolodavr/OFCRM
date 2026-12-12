@@ -1316,6 +1316,19 @@ def _run_migrations_tail():
                updated_at timestamptz NOT NULL DEFAULT now()
            )"""
     )
+    if not pg_one("SELECT 1 AS ok FROM miniapp_schema_meta WHERE key='miniapp_late_shift_autofix_v1'"):
+        # Owner, 2026-12-12: late payments count everywhere once approved. Shifts since the bonus release that
+        # reached 100+/250+ only with them get their shift KPI once (the code does it by itself from now on).
+        try:
+            from app.services.bonus_service import autofix_late_shifts_once
+
+            print(f"late shift autofix: {autofix_late_shifts_once()} shift(s)")
+        except Exception as exc:
+            print(f"late shift autofix failed: {exc}")
+        _try_exec(
+            """INSERT INTO miniapp_schema_meta(key, value) VALUES ('miniapp_late_shift_autofix_v1', '1')
+               ON CONFLICT (key) DO NOTHING"""
+        )
     if not pg_one("SELECT 1 AS ok FROM miniapp_schema_meta WHERE key='miniapp_bonus_system_v1'"):
         # Bonuses go into payroll from the NEXT payroll period (the running one stays as it was agreed);
         # teams get their scheme by name once.

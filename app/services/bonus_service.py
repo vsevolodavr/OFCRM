@@ -657,7 +657,7 @@ def on_entry_decided(entry: dict, decision: str, user_id: str | None = None, con
             recheck_shift_for_entry(entry)
             return
         if etype in ("standard", "alt") and decision == "approved":
-            offer_missed_shift(entry)
+            auto_fix_shift_at(str(entry.get("operator_id") or ""), entry.get("occurred_at"))
             return
         kind = kind_of(entry.get("entry_subtype"))
         if etype != "kpi" or not kind:
@@ -753,20 +753,25 @@ def _shift_for(operator_id: str, at: datetime | None = None):
     )
 
 
+_LATE_ONLY_APPROVED = """
+             AND (NOT COALESCE((meta_json->>'late_income')::boolean, false) OR status IN ('approved','cancel_requested'))"""
+
+
 def shift_total(operator_id: str, shift: dict) -> tuple[float, str | None]:
-    """Net of the shift: platform payments count at once, Crypto/TG Wallet/PayPal/card when approved."""
+    """Net of the shift: platform payments count at once, Crypto/TG Wallet/PayPal/card when approved.
+    Late payments (долеты) count by the time the money came, and only once they are approved."""
     end = shift.get("ended_at") or _now()
     row = pg_one(
         """SELECT COALESCE(SUM(amount) FILTER (WHERE entry_type='standard' AND status IN ('approved','pending_admin','cancel_requested')),0)
                 + COALESCE(SUM(amount) FILTER (WHERE entry_type='alt' AND status='approved'),0) AS total
            FROM income_entries WHERE operator_id::text=%s AND entry_type IN ('standard','alt')
-             AND occurred_at BETWEEN %s AND %s""",
+             AND occurred_at BETWEEN %s AND %s""" + _LATE_ONLY_APPROVED,
         (str(operator_id), shift["started_at"], end),
     ) or {}
     top = pg_one(
         """SELECT model_id::text AS model_id FROM income_entries
            WHERE operator_id::text=%s AND entry_type IN ('standard','alt') AND status IN ('approved','pending_admin','cancel_requested')
-             AND occurred_at BETWEEN %s AND %s GROUP BY model_id ORDER BY SUM(amount) DESC LIMIT 1""",
+             AND occurred_at BETWEEN %s AND %s""" + _LATE_ONLY_APPROVED + """ GROUP BY model_id ORDER BY SUM(amount) DESC LIMIT 1""",
         (str(operator_id), shift["started_at"], end),
     ) or {}
     return float(row.get("total") or 0), top.get("model_id")
@@ -816,36 +821,56 @@ def _shift_fix_window_start() -> datetime:
     return max(start, released) if released else start
 
 
-def missed_shift_kpis(operator_id: str) -> list[dict]:
-    """Closed shifts of the last days that reached 100+/250+ (often thanks to late payments) and are not fixed."""
-    out = []
+def auto_fix_shift_at(operator_id: str, at: datetime | None):
+    """A payment landed in a shift that is already closed (a late payment / долет, or Crypto approved after the
+    shift ended): the shift 100+/250+ counts by itself, the chatter has nothing to press."""
+    try:
+        if not at or not operator_id:
+            return None
+        op_id = str(operator_id)
+        shift = _shift_for(op_id, at)
+        if not shift or not shift.get("ended_at"):
+            return None  # the open shift keeps its own «Зафиксировать KPI» window
+        released = _bonus_released_at()
+        if released and shift["ended_at"] < released:
+            return None
+        st = shift_kpi_state(op_id, shift)
+        if not st["can_fix"]:
+            return None
+        before = SHIFT_POINTS.get("shift250" if st["fixed"] == 250 else ("shift100" if st["fixed"] == 100 else ""), 0)
+        user = pg_one("SELECT user_id::text AS uid FROM operators WHERE id::text=%s", (op_id,)) or {}
+        payload, status = _fix_shift(op_id, user.get("uid"), shift, st)
+        if status == 200:
+            day = shift["started_at"].astimezone(_tz())
+            added = SHIFT_POINTS["shift250" if st["level"] == 250 else "shift100"] - before
+            _notify_operator(op_id, f"Смена {day:%d.%m} засчитана: {st['level']}+",
+                             f"С долётами за смену ${st['total']:.2f} net, +{added} 🐯.")
+        return payload
+    except Exception:
+        log.exception("auto shift KPI failed")
+        return None
+
+
+def autofix_late_shifts_once() -> int:
+    """One-time: closed shifts since the release that reached 100+/250+ only with late payments or with
+    payments approved after the shift ended."""
+    released = _bonus_released_at()
+    if not released:
+        return 0
+    n = 0
     for sh in pg_fetch(
-        """SELECT * FROM shift_sessions WHERE operator_id::text=%s AND status <> 'rejected'
-             AND ended_at IS NOT NULL AND ended_at >= %s ORDER BY started_at DESC LIMIT 10""",
-        (str(operator_id), _shift_fix_window_start()),
+        """SELECT DISTINCT s.id, s.operator_id::text AS operator_id, s.started_at FROM shift_sessions s
+           JOIN income_entries i ON i.operator_id=s.operator_id AND i.entry_type IN ('standard','alt')
+                AND i.occurred_at BETWEEN s.started_at AND s.ended_at
+                AND (COALESCE((i.meta_json->>'late_income')::boolean, false) OR i.created_at > s.ended_at
+                     OR i.approved_at > s.ended_at)
+           WHERE s.status <> 'rejected' AND s.ended_at IS NOT NULL AND s.ended_at >= %s
+           ORDER BY s.started_at""",
+        (released,),
     ) or []:
-        st = shift_kpi_state(operator_id, sh)
-        if st["can_fix"]:
-            out.append(st)
-    return out
-
-
-def offer_missed_shift(entry: dict):
-    """A late payment was approved after its shift had ended: tell the chatter once that the shift can be fixed."""
-    occ = entry.get("occurred_at")
-    if not occ or not entry.get("operator_id"):
-        return
-    op_id = str(entry["operator_id"])
-    shift = _shift_for(op_id, occ)
-    if not shift or not shift.get("ended_at") or shift["ended_at"] < _shift_fix_window_start():
-        return
-    st = shift_kpi_state(op_id, shift)
-    if not st["can_fix"]:
-        return
-    if _send_once(f"missed_shift:{st['shift_id']}:{st['level']}", [], ""):
-        day = shift["started_at"].astimezone(_tz())
-        _notify_operator(op_id, f"Смена {day:%d.%m}: {st['level']}+",
-                         "С долётами смена набрала порог. Зафиксируйте KPI смены в приложении.")
+        if auto_fix_shift_at(sh["operator_id"], sh["started_at"] + timedelta(seconds=1)):
+            n += 1
+    return n
 
 
 def fix_shift_kpi_payload(operator_id: str, user_id: str, shift_id: str | None = None):
@@ -857,6 +882,10 @@ def fix_shift_kpi_payload(operator_id: str, user_id: str, shift_id: str | None =
     st = shift_kpi_state(operator_id, shift)
     if not st["can_fix"]:
         return {"ok": False, "error": "nothing_to_fix", "state": st}, 409
+    return _fix_shift(operator_id, user_id, shift, st)
+
+
+def _fix_shift(operator_id: str, user_id: str | None, shift: dict, st: dict):
     kind = "shift250" if st["level"] == 250 else "shift100"
     label = label_of(kind)
     total, model_id = shift_total(operator_id, shift)
@@ -922,7 +951,6 @@ def my_payload(operator_id: str):
     for r in s["fixations"]:
         r.pop("lead_uid", None)
     s["shift_kpi"] = shift_kpi_state(operator_id)
-    s["shift_missed"] = missed_shift_kpis(operator_id)
     s["back_days"] = int(rules()["back_days"])
     return {"ok": True, "bonus": s}, 200
 

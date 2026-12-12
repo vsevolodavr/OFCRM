@@ -2138,6 +2138,9 @@ def create_income():
         # Spec item 9: fixations (закрепы) and automatic shift KPI.
         from app.services import bonus_service
 
+        if late_income and occurred_at_override and not str(d.get("fan_reached_at") or "").strip():
+            # A fixation entered as a late payment: the $80 day is the day the money came, not today.
+            d["fan_reached_at"] = occurred_at_override.astimezone(bonus_service._tz()).date().isoformat()
         bonus_err, bonus_meta = bonus_service.validate_kpi_create(entry_subtype, d, operator_id)
         if bonus_err:
             return _jsonify({"ok": False, "error": bonus_err}, 400 if bonus_err not in ("fan_taken", "fan_already_yours") else 409)
@@ -2203,6 +2206,11 @@ def create_income():
             notify_admins_bot_fn=_notify_admins_bot,
             operator_telegram_info_fn=_operator_telegram_info,
         )
+        if late_income and status == 200:
+            from app.services import bonus_service
+
+            for op in (_str(operator_id), split_with):
+                bonus_service.auto_fix_shift_at(op, occurred_at_override)
         return _jsonify(result, status)
 
     target_status = (
@@ -2338,6 +2346,11 @@ def create_income():
     entry_id = _str(entry["id"])
 
     income_repo.insert_income_event(entry_id, g.user_id, "created")
+    if late_income and entry_type in ("standard", "alt"):
+        # Spec item 9: a late payment that brings its (closed) shift to 100+/250+ counts by itself.
+        from app.services import bonus_service
+
+        bonus_service.auto_fix_shift_at(_str(operator_id), occurred_at_override)
     if entry_type == "kpi":
         try:
             from app.services import bonus_service

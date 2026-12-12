@@ -163,19 +163,45 @@ def test_tigers_and_fixations_count_per_checkbox():
     assert nothing["bonus_total"] == 0.0
 
 
-def test_closed_shift_with_late_payments_is_offered_while_recent():
-    now = datetime(2026, 12, 13, 12, tzinfo=timezone.utc)
-    s1 = {"id": "sh1", "ended_at": datetime(2026, 12, 12, 2, tzinfo=timezone.utc)}
-    s2 = {"id": "sh2", "ended_at": datetime(2026, 12, 11, 2, tzinfo=timezone.utc)}
-    states = {"sh1": {"shift_id": "sh1", "can_fix": True, "level": 250}, "sh2": {"shift_id": "sh2", "can_fix": False, "level": 100}}
-    with mock.patch.object(b, "_now", return_value=now), mock.patch.object(b, "rules", return_value=json_rules()), \
-         mock.patch.object(b, "_bonus_released_at", return_value=None), \
-         mock.patch.object(b, "pg_fetch", return_value=[s1, s2]) as q, \
-         mock.patch.object(b, "shift_kpi_state", side_effect=lambda op, sh: states[sh["id"]]):
-        out = b.missed_shift_kpis("op")
-    assert [x["shift_id"] for x in out] == ["sh1"]
-    # only shifts that ended within back_days (3) days are looked at
-    assert q.call_args[0][1][1] == datetime(2026, 12, 10, 12, tzinfo=timezone.utc)
+def _auto(shift, state, released=None):
+    calls = []
+    with mock.patch.object(b, "_shift_for", return_value=shift), mock.patch.object(b, "shift_kpi_state", return_value=state), \
+         mock.patch.object(b, "_bonus_released_at", return_value=released), mock.patch.object(b, "pg_one", return_value={"uid": "u1"}), \
+         mock.patch.object(b, "_fix_shift", side_effect=lambda *a: (calls.append(a) or ({"ok": True}, 200))), \
+         mock.patch.object(b, "_notify_operator") as note, mock.patch.object(b, "_tz", return_value=timezone.utc):
+        b.auto_fix_shift_at("op", datetime(2026, 12, 11, 21, tzinfo=timezone.utc))
+    return calls, note
+
+
+def test_late_payment_counts_its_closed_shift_by_itself():
+    shift = {"id": "sh", "started_at": datetime(2026, 12, 11, 14, tzinfo=timezone.utc),
+             "ended_at": datetime(2026, 12, 12, 2, tzinfo=timezone.utc)}
+    calls, note = _auto(shift, {"can_fix": True, "level": 250, "fixed": 0, "total": 312.06},
+                        released=datetime(2026, 12, 11, 23, tzinfo=timezone.utc))
+    assert len(calls) == 1 and calls[0][1] == "u1"
+    assert note.call_args[0][1] == "Смена 11.12 засчитана: 250+" and "+2 🐯" in note.call_args[0][2]
+    # 100+ was fixed already: 250+ adds one tiger
+    _, note = _auto(shift, {"can_fix": True, "level": 250, "fixed": 100, "total": 260.0})
+    assert "+1 🐯" in note.call_args[0][2]
+
+
+def test_auto_count_leaves_open_old_and_unreached_shifts_alone():
+    open_shift = {"id": "sh", "started_at": datetime(2026, 12, 12, 14, tzinfo=timezone.utc), "ended_at": None}
+    assert _auto(open_shift, {"can_fix": True, "level": 100, "fixed": 0, "total": 120})[0] == []
+    before_release = {"id": "sh", "started_at": datetime(2026, 12, 10, 14, tzinfo=timezone.utc),
+                      "ended_at": datetime(2026, 12, 11, 2, tzinfo=timezone.utc)}
+    assert _auto(before_release, {"can_fix": True, "level": 100, "fixed": 0, "total": 120},
+                 released=datetime(2026, 12, 11, 23, tzinfo=timezone.utc))[0] == []
+    closed = {"id": "sh", "started_at": datetime(2026, 12, 11, 14, tzinfo=timezone.utc),
+              "ended_at": datetime(2026, 12, 12, 2, tzinfo=timezone.utc)}
+    assert _auto(closed, {"can_fix": False, "level": 0, "fixed": 0, "total": 80})[0] == []
+
+
+def test_late_payments_count_in_the_shift_only_when_approved():
+    with mock.patch.object(b, "pg_one", return_value={"total": 0}) as q:
+        b.shift_total("op", {"started_at": datetime(2026, 12, 11, tzinfo=timezone.utc), "ended_at": datetime(2026, 12, 12, tzinfo=timezone.utc)})
+    sql = q.call_args_list[0][0][0]
+    assert "late_income" in sql and "status IN ('approved','cancel_requested')" in sql
 
 
 def test_old_closed_shift_cannot_be_fixed():
