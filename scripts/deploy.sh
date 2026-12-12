@@ -49,6 +49,10 @@ else
   NEW=$(git_p rev-parse --verify --quiet "$REF^{commit}") || die "unknown ref $REF"
   [ "$NEW" != "$OLD" ] || { echo "nothing to deploy: main is already at ${OLD:0:7}"; exit 0; }
   git_p merge-base --is-ancestor "$OLD" "$NEW" || die "$REF does not build on current main (rebase it on main first)"
+  # Owner's rule: no long dash (U+2014) in texts people see in the app. Comments are fine.
+  DASH=$(git_p grep -n -I -F "—" "$NEW" -- 'app/web/static/miniapp/*.js' 'app/web/static/miniapp/*.css' 'templates/*.html' \
+    | grep -vE '^[^:]+:[^:]+:[0-9]+:[[:space:]]*(//|/?\*)' || true)
+  [ -z "$DASH" ] || { echo "$DASH" | cut -d: -f2- | cut -c1-160; die "long dash in app texts: replace it with ':' or '-'"; }
 fi
 
 CHANGED=$(git_p diff --name-only "$OLD" "$NEW")
