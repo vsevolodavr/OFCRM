@@ -151,7 +151,7 @@ function _renderReqGroupCard(g, opts={}){
   const path = opts.showPath ? _reqGroupPath(g.id).join(" → ") : "";
   return `<button type="button" class="req-admin-type-card ${inactive?"is-inactive":""}" onclick='openReqGroupDetailSubpage(${escapeHtml(jsArg(g.id))}, false)'>
     <div class="req-admin-type-main">
-      <div class="req-admin-type-title">${escapeHtml(g.name||"—")}${inactive?" · удалён":""}</div>
+      <div class="req-admin-type-title">${escapeHtml(g.name||"-")}${inactive?" · удалён":""}</div>
       ${path?`<div class="req-admin-type-path">${escapeHtml(path)}</div>`:""}
       <div class="req-admin-type-meta">${escapeHtml(_reqGroupMetaLine(g))}</div>
     </div>
@@ -193,8 +193,8 @@ async function loadReqPlatforms(){
 }
 function _platformErrorText(d){
   const e = String((d && d.error) || "");
-  if(e === "name_taken") return d.archived ? "Такая площадка есть среди удалённых — включите «Показать удалённые» и верните её" : "Такая площадка уже есть";
-  if(e === "system_platform") return "OnlyFans — основная площадка, её нельзя переименовать или удалить";
+  if(e === "name_taken") return d.archived ? "Такая площадка есть среди удалённых: включите «Показать удалённые» и верните её" : "Такая площадка уже есть";
+  if(e === "system_platform") return "OnlyFans: основная площадка, её нельзя переименовать или удалить";
   if(e === "name_required") return "Введите название";
   return humanizeApiError(e, d && d.message);
 }
@@ -230,8 +230,8 @@ function _renderOnlyfansAdmin(){
     </div>`;
   }).join("");
   return `<div>
-    <div style="font-size:11px;color:var(--hint);line-height:1.45;margin-bottom:10px">В форме дохода оператор сначала выбирает площадку, потом страницу: показываются только страницы этой площадки (у KPI и Crypto — все). Новая страница попадает на OnlyFans, перенести её можно кнопкой «Страницы».</div>
-    <div style="font-size:11px;color:var(--hint);line-height:1.45;margin-bottom:10px">Площадка — кнопка в форме дохода рядом с KPI и Crypto. Оператор вносит сумму и скрин, как для OnlyFans; долеты засчитываются сразу. В журнале и аналитике каждая площадка отдельно.</div>
+    <div style="font-size:11px;color:var(--hint);line-height:1.45;margin-bottom:10px">В форме дохода оператор сначала выбирает площадку, потом страницу: показываются только страницы этой площадки (у KPI и Crypto: все). Новая страница попадает на OnlyFans, перенести её можно кнопкой «Страницы».</div>
+    <div style="font-size:11px;color:var(--hint);line-height:1.45;margin-bottom:10px">Площадка: кнопка в форме дохода рядом с KPI и Crypto. Оператор вносит сумму и скрин, как для OnlyFans; долеты засчитываются сразу. В журнале и аналитике каждая площадка отдельно.</div>
     ${list}
     <button class="addbtn" onclick="showReqPlatformSheet('')">+ Добавить площадку</button>
   </div>`;
@@ -295,7 +295,7 @@ function _renderKpiAdmin(){
     <div style="background:var(--wa-30);border:1px solid var(--wa-80);border-radius:12px;padding:10px;margin-bottom:8px;display:flex;justify-content:space-between;gap:8px;align-items:center">
       <div>
         <div style="font-size:13px;font-weight:900">${escapeHtml(s.icon||"🎯")} ${escapeHtml(s.label)}${s.is_active?"":" · выкл"}</div>
-        <div style="font-size:10px;color:var(--hint);margin-top:2px">id: ${escapeHtml(s.external_id||"—")}</div>
+        <div style="font-size:10px;color:var(--hint);margin-top:2px">id: ${escapeHtml(s.external_id||"-")}</div>
       </div>
       <div style="display:flex;flex-direction:column;gap:4px">
         <button type="button" onclick='showEditKpiSubtypeSheet(${escapeHtml(jsArg(s.id))})' style="background:rgba(37,99,235,.14);border:1px solid rgba(37,99,235,.28);color:var(--blue);border-radius:8px;padding:5px 7px;font-size:10px;font-weight:800;cursor:pointer">Изм.</button>
@@ -333,7 +333,7 @@ function _renderReqGroupDetailSubpage(groupId){
   return `<div class="journal-shell req-admin-detail">
     <div class="journal-header">
       <div class="req-admin-detail-kicker">Crypto</div>
-      <div class="req-admin-detail-title">${escapeHtml(g.name||"—")}${g.is_active===false?" · удалён":""}</div>
+      <div class="req-admin-detail-title">${escapeHtml(g.name||"-")}${g.is_active===false?" · удалён":""}</div>
       <div class="req-admin-detail-path">${escapeHtml(path.join(" → ") || "Crypto")}</div>
       ${protectedGroup?`<div class="req-admin-detail-path" style="margin-top:6px">Системный тип · только кошельки</div>`:""}
       <div class="req-admin-actions">

@@ -59,10 +59,10 @@
 
   function formatAchievementDetail(item) {
     const t = String(item.event_type || "");
-    const op = item.operator_name || "—";
-    const team = item.team_name || "—";
+    const op = item.operator_name || "-";
+    const team = item.team_name || "-";
     const amt = Number(item.amount || 0);
-    const when = item.created_at ? new Date(item.created_at).toLocaleString("ru-RU") : "—";
+    const when = item.created_at ? new Date(item.created_at).toLocaleString("ru-RU") : "-";
     let body = `<div class="card" style="margin-bottom:10px">
       <div style="font-size:11px;color:var(--hint);text-transform:uppercase;font-weight:900;margin-bottom:8px">${escapeHtml(achievementTypeLabel(t))}</div>
       <div style="font-size:15px;font-weight:900;margin-bottom:6px">${escapeHtml(op)}</div>
@@ -97,7 +97,7 @@
 
   function formatAchievementDetailText(item) {
     const sub = global.formatAchievementSlideText ? global.formatAchievementSlideText(item) : "";
-    return `${item.operator_name || item.team_name || "—"}: ${sub}`;
+    return `${item.operator_name || item.team_name || "-"}: ${sub}`;
   }
 
   function handleInsightSlideAction(slide) {

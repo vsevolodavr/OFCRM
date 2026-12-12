@@ -156,7 +156,7 @@ function renderProject(){
     function weekLabel(week){
       const a=week[0], b=week[6];
       const fmt=(d)=>`${d.getDate()} ${d.toLocaleString("ru",{month:"short"})}`;
-      return `${fmt(a)} — ${fmt(b)}`;
+      return `${fmt(a)} - ${fmt(b)}`;
     }
 
     const calHTML=`
@@ -241,7 +241,7 @@ function renderProject(){
             const sel=opHasShift(op,d);
             return `<div title="${dayNames[i]} ${d.getDate()}" style="width:22px;height:22px;border-radius:6px;background:${sel?(approved?"rgba(74,222,128,.26)":"rgba(37,99,235,.28)"):(window.OfUiDesign?OfUiDesign.ink(.04):"rgba(255,255,255,.04)")};border:1px solid ${sel?(approved?"rgba(74,222,128,.5)":"rgba(37,99,235,.45)"):(window.OfUiDesign?OfUiDesign.ink(.08):"rgba(255,255,255,.08)")};display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:${sel?"800":"600"};line-height:1;color:${sel?(approved?"var(--green)":"var(--blue)"):"rgba(255,255,255,.34)"};flex:0 0 auto">${d.getDate()}</div>`;
           }).join("");
-      const periodLine = `${String(sub.period_start||"").slice(0,10)} — ${String(sub.period_end||"").slice(0,10)}`;
+      const periodLine = `${String(sub.period_start||"").slice(0,10)} - ${String(sub.period_end||"").slice(0,10)}`;
       return `<div style="background:${approved?"rgba(74,222,128,.05)":"rgba(37,99,235,.06)"};border:1px solid ${approved?"rgba(74,222,128,.2)":"rgba(37,99,235,.2)"};border-radius:12px;padding:8px 10px;margin-bottom:6px">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">
           ${opAva(op,20)}
@@ -313,7 +313,7 @@ function renderProject(){
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:7px">
           <div style="background:var(--wa-50);border-radius:9px;padding:7px 9px;min-height:50px">
             <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">⏱ В КОМАНДЕ</div>
-            <div style="font-size:11px;font-weight:600;color:var(--text);line-height:1.3">${dur||"—"}</div>
+            <div style="font-size:11px;font-weight:600;color:var(--text);line-height:1.3">${dur||"-"}</div>
           </div>
           <div style="background:var(--wa-50);border-radius:9px;padding:7px 9px;min-height:50px">
             <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">💰 ВСЕГО ВНЕСЕНО</div>
@@ -465,8 +465,8 @@ async function showDeletedOperatorsSheet(){
           </div>
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:7px">
-          <div style="background:var(--wa-50);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">Добавлен</div><div style="font-size:11px;font-weight:700;color:var(--text)">${op.joined || "—"}</div></div>
-          <div style="background:var(--wa-50);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">Удален</div><div style="font-size:11px;font-weight:700;color:var(--c-fca5a5,#fca5a5)">${op.removed || "—"}</div></div>
+          <div style="background:var(--wa-50);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">Добавлен</div><div style="font-size:11px;font-weight:700;color:var(--text)">${op.joined || "-"}</div></div>
+          <div style="background:var(--wa-50);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">Удален</div><div style="font-size:11px;font-weight:700;color:var(--c-fca5a5,#fca5a5)">${op.removed || "-"}</div></div>
           <div style="background:var(--wa-50);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">Проработал</div><div style="font-size:11px;font-weight:700;color:var(--text)">${op.days_worked || 0} дн.</div></div>
           <div style="background:var(--wa-50);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">Заработано</div><div style="font-size:12px;font-weight:800;color:var(--green)">${fmtA(op.alltime_earned || 0)}</div></div>
           <div style="background:var(--wa-50);border-radius:9px;padding:7px 9px"><div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">Выплачено</div><div style="font-size:12px;font-weight:800;color:var(--green)">${fmtA(op.paid_total || 0)}</div></div>
@@ -500,7 +500,7 @@ async function showDeletedOperatorPayHistory(operatorId){
   const rows = payouts.length
     ? visible.map(p=>{
       const paid=(p.status||"pending")==="paid";
-      const period=p.period_label || `${p.period_from?new Date(p.period_from).toLocaleDateString("ru-RU"):"—"} — ${p.period_to?new Date(p.period_to).toLocaleDateString("ru-RU"):"—"}`;
+      const period=p.period_label || `${p.period_from?new Date(p.period_from).toLocaleDateString("ru-RU"):"-"} - ${p.period_to?new Date(p.period_to).toLocaleDateString("ru-RU"):"-"}`;
       return `<div style="background:var(--wa-35);border:1px solid var(--wa-80);border-radius:12px;padding:10px 11px;margin-bottom:8px">
         <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start">
           <div>
@@ -520,7 +520,7 @@ async function showDeletedOperatorPayHistory(operatorId){
   openJournalSubpage(`deleted-pay-${operatorId}`, () => `<div class="journal-shell">
     <div class="journal-header">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
-        <div style="font-size:14px;font-weight:900">К выплатам — ${escapeHtml(op.name)}</div>
+        <div style="font-size:14px;font-weight:900">К выплатам: ${escapeHtml(op.name)}</div>
       </div>
       <div style="display:flex;gap:6px;margin-bottom:8px">
         ${[["pending","Ожидает"],["paid","Выплачено"],["all","Все"]].map(([id,label])=>`<button onclick="S.payoutFilter='${id}';showDeletedOperatorPayHistory('${op._uuid}')" style="flex:1;background:${filter===id?"rgba(245,158,11,.18)":(window.OfUiDesign?OfUiDesign.ink(.05):"rgba(255,255,255,.05)")};border:1px solid ${filter===id?"rgba(245,158,11,.38)":(window.OfUiDesign?OfUiDesign.ink(.09):"rgba(255,255,255,.09)")};color:${filter===id?"var(--orange)":"var(--text)"};font-size:11px;font-weight:800;padding:8px;border-radius:10px;cursor:pointer">${label}</button>`).join("")}
@@ -601,11 +601,11 @@ function showAddOpToDBSheet(){
       <div style="font-size:11px;color:var(--hint);margin-top:4px">Узнать ID можно написав в боте /myid</div>
     </div>
     <div class="field">
-      <label>Имя <span style="color:var(--hint);font-weight:400">— по желанию, подтянется из Telegram при входе</span></label>
+      <label>Имя<span style="color:var(--hint);font-weight:400">: по желанию, подтянется из Telegram при входе</span></label>
       <input type="text" id="new-op-name" placeholder="Имя оператора" style="background:var(--wa-70);border:1px solid var(--wa-100);color:#fff;border-radius:10px;padding:11px 12px;font-size:14px;outline:none;width:100%">
     </div>
     <div class="field">
-      <label>Контакт <span style="color:var(--hint);font-weight:400">— телефон, ссылка...</span></label>
+      <label>Контакт<span style="color:var(--hint);font-weight:400">: телефон, ссылка...</span></label>
       <input type="text" id="new-op-contact" style="background:var(--wa-70);border:1px solid var(--wa-100);color:#fff;border-radius:10px;padding:11px 12px;font-size:14px;outline:none;width:100%">
     </div>
     <div class="field">
@@ -613,7 +613,7 @@ function showAddOpToDBSheet(){
       <input type="text" id="new-op-note" placeholder="Заметка об операторе" style="background:var(--wa-70);border:1px solid var(--wa-100);color:#fff;border-radius:10px;padding:11px 12px;font-size:14px;outline:none;width:100%">
     </div>
     <div class="field">
-      <label>Цвет аватара <span style="color:var(--hint);font-weight:400">— цифра показывает сколько операторов уже с этим цветом</span></label>
+      <label>Цвет аватара<span style="color:var(--hint);font-weight:400">: цифра показывает сколько операторов уже с этим цветом</span></label>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px" id="color-pickers">${colorPickers}</div>
       <input type="hidden" id="new-op-color" value="${firstColor}">
     </div>
@@ -786,7 +786,7 @@ function showEditAdminSheet(adminId){
       <div style="min-width:0">
         <div style="font-weight:700;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${a.name||"Тимлид"}</div>
         ${a.username?`<div style="font-size:11px;color:var(--blue);margin-top:2px">@${a.username}</div>`:""}
-        <div style="font-size:11px;color:var(--hint);margin-top:1px">ID: ${a.tg||"—"}</div>
+        <div style="font-size:11px;color:var(--hint);margin-top:1px">ID: ${a.tg||"-"}</div>
       </div>
     </div>
     <div class="field">
@@ -1079,7 +1079,7 @@ function showOpProfileSheet(tg){
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px">
       <div style="background:rgba(37,99,235,.08);border-radius:12px;padding:12px">
         <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">В КОМАНДЕ</div>
-        <div style="font-size:13px;font-weight:700">${dur||"—"}</div>
+        <div style="font-size:13px;font-weight:700">${dur||"-"}</div>
         ${op.joined?`<div style="font-size:10px;color:var(--hint);margin-top:2px">с ${op.joined}</div>`:""}
       </div>
       <div style="background:rgba(74,222,128,.06);border-radius:12px;padding:12px;grid-column:1/-1">
@@ -1120,7 +1120,7 @@ async function showEditOpSheet(tg){
       </div>
     </div>
     <div class="field">
-      <label>Имя <span style="color:var(--hint);font-weight:400">(если не задать — из Telegram)</span></label>
+      <label>Имя <span style="color:var(--hint);font-weight:400">(если не задать: из Telegram)</span></label>
       <input type="text" id="edit-op-name" value="${(op.name||'').replace(/"/g,'&quot;')}" placeholder="Имя оператора" style="background:var(--wa-70);border:1px solid var(--wa-100);color:#fff;border-radius:10px;padding:11px 12px;font-size:14px;outline:none;width:100%">
     </div>
     <div style="font-size:11px;color:var(--hint);margin:-2px 0 10px">@username берется автоматически из Telegram-аккаунта.</div>
@@ -1133,7 +1133,7 @@ async function showEditOpSheet(tg){
       <input type="text" id="edit-op-note" value="${(op.profile_note||'').replace(/"/g,'&quot;')}" placeholder="Заметка" style="background:var(--wa-70);border:1px solid var(--wa-100);color:#fff;border-radius:10px;padding:11px 12px;font-size:14px;outline:none;width:100%">
     </div>
     <div class="field">
-      <label>Цвет аватара <span style="color:var(--hint);font-weight:400">— цифра показывает сколько операторов уже с этим цветом</span></label>
+      <label>Цвет аватара<span style="color:var(--hint);font-weight:400">: цифра показывает сколько операторов уже с этим цветом</span></label>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px">${colorPickers}</div>
       <input type="hidden" id="edit-op-color" value="${curColor}">
     </div>
@@ -1241,7 +1241,7 @@ function showModelProfileSheet(modelUuid){
       <div style="background:rgba(37,99,235,.1);border:1px solid rgba(37,99,235,.2);border-radius:12px;padding:12px">
         <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">⏱ С НАМИ</div>
         <div style="font-size:13px;font-weight:600">${dur}</div>
-        <div style="font-size:10px;color:var(--hint);margin-top:2px">с ${m.joined||"—"}</div>
+        <div style="font-size:10px;color:var(--hint);margin-top:2px">с ${m.joined||"-"}</div>
       </div>
       <div style="background:rgba(74,222,128,.08);border:1px solid rgba(74,222,128,.2);border-radius:12px;padding:12px;grid-column:1/-1">
         <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">💰 Доход</div>
@@ -1255,7 +1255,7 @@ function showModelProfileSheet(modelUuid){
         <span style="font-size:18px">🔗</span>
         <div style="flex:1">
           <div style="font-size:10px;color:var(--hint);margin-bottom:2px">Линк</div>
-          <div style="font-size:14px;font-weight:600">${m.tg_contact||"—"}</div>
+          <div style="font-size:14px;font-weight:600">${m.tg_contact||"-"}</div>
         </div>
       </div>
       ${m.contact_other?`<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--wa-60)">
@@ -1454,7 +1454,7 @@ function _settingsLogText(e){
     case "page_model_rename": return `Модель ${q(e.before_value)} → ${q(e.after_value)}`;
     case "page_model_delete": return `Страницы модели ${q(e.subject)} разъединены`;
     case "page_model_percent": return e.before_value ? `% модели ${s}: ${escapeHtml(e.before_value)} → ${escapeHtml(e.after_value)}` : `% модели ${s}: ${escapeHtml(e.after_value)}`;
-    case "page_percent": return `% страницы ${s}: ${escapeHtml(e.before_value || "—")} → ${escapeHtml(e.after_value)}`;
+    case "page_percent": return `% страницы ${s}: ${escapeHtml(e.before_value || "-")} → ${escapeHtml(e.after_value)}`;
     case "page_platform": return `Страница ${s}: площадка ${q(e.before_value)} → ${q(e.after_value)}`;
     case "role_operator": return e.after_value ? `${s}: теперь также оператор` : `${s}: больше не оператор`;
     case "role_create": return `Новая роль ${q(e.subject)}: ${a}`;
@@ -1493,7 +1493,7 @@ function _renderSettingsLogPage(){
         </select>
         <select onchange="setSettingsLogFilter('user', this.value)">
           <option value="">Все сотрудники</option>
-          ${((d && d.authors) || []).map(u=>`<option value="${escapeHtml(u.id)}" ${st.user===u.id?"selected":""}>${escapeHtml(u.name || "—")}</option>`).join("")}
+          ${((d && d.authors) || []).map(u=>`<option value="${escapeHtml(u.id)}" ${st.user===u.id?"selected":""}>${escapeHtml(u.name || "-")}</option>`).join("")}
         </select>
       </div>
     </div>`;
@@ -1503,7 +1503,7 @@ function _renderSettingsLogPage(){
   else list = `<div class="card" style="padding:2px 12px">${d.entries.map(e=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--wa-50)">
       <div style="min-width:0">
         <div style="font-size:12px;font-weight:800;line-height:1.35">${_settingsLogText(e)}</div>
-        <div style="font-size:10px;color:var(--hint);margin-top:2px">${escapeHtml(e.user_name || "—")}</div>
+        <div style="font-size:10px;color:var(--hint);margin-top:2px">${escapeHtml(e.user_name || "-")}</div>
       </div>
       <div style="font-size:10px;color:var(--hint);white-space:nowrap">${typeof fmtDT === "function" ? fmtDT(e.created_at) : escapeHtml(String(e.created_at || ""))}</div>
     </div>`).join("")}</div>`;
@@ -1628,7 +1628,7 @@ function _readGroupPct(){
 function showModelGroupPctSheet(groupId){
   const g = modelGroupsList().find(x=>String(x.id)===String(groupId));
   if(!g) return;
-  showSheet(`<h3>Процент — ${escapeHtml(g.name)}</h3>
+  showSheet(`<h3>Процент: ${escapeHtml(g.name)}</h3>
     ${_groupPctPickerHtml(typeof modelGroupPercent === "function" ? modelGroupPercent(g.id) : null)}
     <button class="sheetbtn" onclick='saveModelGroupPct(${escapeHtml(jsArg(g.id))})'>Сохранить</button>
     <button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
@@ -1698,7 +1698,7 @@ async function saveModelGroup(groupId=""){
   const modelIds = [...document.querySelectorAll(".model-group-pick:checked")].map(x=>x.value);
   if(!name){ toast("Введите имя модели"); return; }
   if(!groupId && !modelIds.length){ toast("Отметьте хотя бы одну страницу"); return; }
-  if(groupId && !modelIds.length && !confirm("Ни одна страница не отмечена — модель будет разъединена. Продолжить?")) return;
+  if(groupId && !modelIds.length && !confirm("Ни одна страница не отмечена: модель будет разъединена. Продолжить?")) return;
   const payload = { name, model_ids: modelIds };
   if(document.getElementById("model-group-pct")){
     const p = _readGroupPct();

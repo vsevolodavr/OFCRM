@@ -34,7 +34,7 @@ function renderProfile(targetId=(S.isAdmin && S.page==="project" && S.management
     const isNegative = !!a.isNegative;
     const t = (a.typeId || "standard").trim();
     const amountColor = isNegative ? "var(--red)" : (t==="kpi" ? "#c4b5fd" : "var(--green)");
-    const amountText = t==="kpi" ? "KPI" : (amount ? `${isNegative?"-":"+"}${fmtPay(amount)}` : "—");
+    const amountText = t==="kpi" ? "KPI" : (amount ? `${isNegative?"-":"+"}${fmtPay(amount)}` : "-");
     const typeMeta = t==="kpi"
       ? { dot:"#a78bfa", text:"#c4b5fd", bg:"rgba(167,139,250,.12)", bd:"rgba(167,139,250,.34)" }
       : t==="alt"
@@ -164,7 +164,7 @@ function renderProfile(targetId=(S.isAdmin && S.page==="project" && S.management
       ${queueMoreHtml}
       ${shiftPendingCount?`
         <button onclick="setManagementShifts();goPage('project')" style="width:100%;margin-top:8px;background:rgba(37,99,235,.12);border:1px solid rgba(37,99,235,.28);color:var(--blue);border-radius:10px;padding:10px 12px;font-size:12px;font-weight:800;cursor:pointer">
-          ${shiftPendingCount} заявк${shiftPendingCount===1?"а":"и"} на смены — открыть вкладку "Смены"
+          ${shiftPendingCount} заявк${shiftPendingCount===1?"а":"и"} на смены: открыть вкладку "Смены"
         </button>`:""}
     </div>
 
@@ -196,7 +196,7 @@ function _closeReqAdminSheet(groupId=""){
   closeSheet();
   _refreshReqAdminView(groupId);
 }
-function _reqAdminGroupPathLabel(groupId, fallback="—"){
+function _reqAdminGroupPathLabel(groupId, fallback="-"){
   if(typeof _reqGroupPath === "function"){
     const path = _reqGroupPath(groupId);
     if(path && path.length) return path.join(" → ");
@@ -310,7 +310,7 @@ function showEditPaymentRequisiteSheet(id="", groupId=""){
   const gid = groupId || r.group_id || "";
   const grpPath = (r.group_path || []).join(" → ") || _reqAdminGroupPathLabel(gid);
   showSheet(`<h3>${id?"Изменить":"Добавить"} реквизит</h3>
-    ${gid?`<div style="font-size:11px;color:var(--hint);margin-bottom:10px">Группа: <b>${escapeHtml(grpPath||"—")}</b></div>`:"<div style='color:var(--red);font-size:12px;margin-bottom:8px'>Выберите группу из дерева</div>"}
+    ${gid?`<div style="font-size:11px;color:var(--hint);margin-bottom:10px">Группа: <b>${escapeHtml(grpPath||"-")}</b></div>`:"<div style='color:var(--red);font-size:12px;margin-bottom:8px'>Выберите группу из дерева</div>"}
     <input type="hidden" id="req-group-id" value="${escapeHtml(gid)}">
     <div class="field"><label>Название</label><input id="req-title" value="${escapeHtml(r.title||"")}" placeholder="Основной / Резервный"></div>
     <div class="field"><label>Адрес / почта / карта</label><input id="req-value" value="${escapeHtml(r.value||"")}" placeholder="Реквизит"></div>
@@ -559,10 +559,10 @@ async function showAgencyGoalHistorySheet(){
       const teamColor=teamTotal>=teamGoal?"var(--green)":"var(--gold)";
       const coverage=Array.isArray(t.covered_periods)?t.covered_periods:[];
       const coverageLabel=coverage.includes("full_month")?"полный месяц":coverage.length===2?"1–15 + 16–конец":coverage.includes("first_half")?"только 1–15":coverage.includes("second_half")?"только 16–конец":"период";
-      return `<div class="agency-history-team"><div class="agency-history-team-head"><span><b>${escapeHtml(t.team_name||"Команда")}</b><small>${escapeHtml(coverageLabel)} · ${escapeHtml(String(t.date_from||""))} — ${escapeHtml(String(t.date_to||""))}</small></span><strong style="color:${teamColor}">${fmtA(teamTotal)} / ${fmtA(teamGoal)}</strong></div><div class="agency-history-team-meta">OnlyFans ${fmtA(t.standard_amount||0)} · Crypto ${fmtA(t.alt_amount||0)} · KPI ${Number(t.kpi_count||0)}</div></div>`;
+      return `<div class="agency-history-team"><div class="agency-history-team-head"><span><b>${escapeHtml(t.team_name||"Команда")}</b><small>${escapeHtml(coverageLabel)} · ${escapeHtml(String(t.date_from||""))} - ${escapeHtml(String(t.date_to||""))}</small></span><strong style="color:${teamColor}">${fmtA(teamTotal)} / ${fmtA(teamGoal)}</strong></div><div class="agency-history-team-meta">OnlyFans ${fmtA(t.standard_amount||0)} · Crypto ${fmtA(t.alt_amount||0)} · KPI ${Number(t.kpi_count||0)}</div></div>`;
     }).join("");
     const unplanned=Array.isArray(x.unplanned_goals)?x.unplanned_goals:[];
-    const unplannedRows=unplanned.map((t)=>`<div class="agency-history-team agency-history-team--no-goal"><div class="agency-history-team-head"><span><b>${escapeHtml(t.team_name||"Команда")}</b><small>${escapeHtml(String(t.date_from||""))} — ${escapeHtml(String(t.date_to||""))} · завершено без заданной цели</small></span><strong>${fmtA(Number(t.team_total||0))}</strong></div><div class="agency-history-team-meta">Цель не была задана · OnlyFans ${fmtA(t.standard_amount||0)} · Crypto ${fmtA(t.alt_amount||0)} · KPI ${Number(t.kpi_count||0)}</div></div>`).join("");
+    const unplannedRows=unplanned.map((t)=>`<div class="agency-history-team agency-history-team--no-goal"><div class="agency-history-team-head"><span><b>${escapeHtml(t.team_name||"Команда")}</b><small>${escapeHtml(String(t.date_from||""))} - ${escapeHtml(String(t.date_to||""))} · завершено без заданной цели</small></span><strong>${fmtA(Number(t.team_total||0))}</strong></div><div class="agency-history-team-meta">Цель не была задана · OnlyFans ${fmtA(t.standard_amount||0)} · Crypto ${fmtA(t.alt_amount||0)} · KPI ${Number(t.kpi_count||0)}</div></div>`).join("");
     const details=(teamRows||unplannedRows)?`${teamRows}${unplannedRows}`:`<div class="agency-history-muted">Командные цели за этот период ещё не зафиксированы</div>`;
     const fixedAt=fmtDT(x.fixed_at);
     const unallocated=Number(x.unallocated_amount||0);
@@ -606,7 +606,7 @@ function _adminJournalRange(){
   if(mode==="week"){
     const to = _endOfDay(anchor);
     const from = _startOfDay(new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate()-6));
-    return { from, to, label:`${from.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"})} — ${to.toLocaleDateString("ru-RU",{day:"2-digit",month:"short",year:"numeric"})}` };
+    return { from, to, label:`${from.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"})} - ${to.toLocaleDateString("ru-RU",{day:"2-digit",month:"short",year:"numeric"})}` };
   }
   if(mode==="month"){
     const from = _startOfDay(new Date(anchor.getFullYear(), anchor.getMonth(), 1));
@@ -622,7 +622,7 @@ function _adminJournalRange(){
     }
     const from = a<=b ? _startOfDay(a) : _startOfDay(b);
     const to = a<=b ? _endOfDay(b) : _endOfDay(a);
-    return { from, to, label:`${from.toLocaleDateString("ru-RU")} — ${to.toLocaleDateString("ru-RU")}` };
+    return { from, to, label:`${from.toLocaleDateString("ru-RU")} - ${to.toLocaleDateString("ru-RU")}` };
   }
   return { from:null, to:_endOfDay(today), label:"Все время" };
 }
@@ -731,7 +731,7 @@ function showAdminJournalCalendar(){
       ${hasMark?`<span style="position:absolute;left:50%;bottom:5px;transform:translateX(-50%);width:6px;height:6px;border-radius:50%;background:#22c55e;box-shadow:0 0 6px rgba(34,197,94,.55)"></span>`:""}
     </button>`;
   }
-  showSheet(`<h3>Календарь — ${_adminJournalKindLabel(kind)}</h3>
+  showSheet(`<h3>Календарь: ${_adminJournalKindLabel(kind)}</h3>
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px">
       <button class="sheetbtn" style="max-width:56px;padding:8px 0" onclick="S.adminJournalCalMonth--;if(S.adminJournalCalMonth<0){S.adminJournalCalMonth=11;S.adminJournalCalYear--;}showAdminJournalCalendar()">‹</button>
       <div style="font-size:13px;font-weight:800">${new Date(y,m,1).toLocaleDateString("ru-RU",{month:"long",year:"numeric"})}</div>
@@ -923,8 +923,8 @@ function _repaintAdminJournalList(){
       ? `Разделение · ${fmtPay(n.halfAmount||n.amt||0)}${n.splitWithName?` · с ${n.splitWithName}`:""} · `
       : "";
     const detailsLine = isShift
-      ? `Период ${n.shiftPeriodStart||"—"} — ${n.shiftPeriodEnd||"—"}${(n.shiftDates||[]).length?` · ${n.shiftDates.length} дн.`:""}`
-      : `${splitPrefix}${n.model||"—"} · ${n.type||"—"}${n.subtype?` · ${n.subtype}`:""}${n.amt && n.kind!=="split"?` · ${fmtPay(n.amt)}`:""}`;
+      ? `Период ${n.shiftPeriodStart||"-"} - ${n.shiftPeriodEnd||"-"}${(n.shiftDates||[]).length?` · ${n.shiftDates.length} дн.`:""}`
+      : `${splitPrefix}${n.model||"-"} · ${n.type||"-"}${n.subtype?` · ${n.subtype}`:""}${n.amt && n.kind!=="split"?` · ${fmtPay(n.amt)}`:""}`;
     const extraDetailsHtml = renderIncomeNoteDetails(n.note || "", {margin:"6px 0 0", size:"10px", requisite:n.requisite});
     const lateHtml = n.isLateIncome ? `<div style="margin-top:6px;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.24);border-radius:9px;padding:6px 8px;font-size:10px;color:var(--c-fbbf24,#fbbf24);font-weight:800">Фактическое поступление: ${fmtDT(n.lateIncomeOccurredAt || n.createdAt)}</div>` : "";
     const cancelHtml = n.kind==="cancel" ? `<div style="margin-top:6px;background:rgba(248,113,113,.1);border:1px solid rgba(248,113,113,.24);border-radius:9px;padding:6px 8px;font-size:10px;color:var(--red);font-weight:800">Платеж удален: ${fmtDT(n.resolvedAt || n.createdAt)}</div>` : "";
@@ -1261,8 +1261,8 @@ function showOperatorNotificationsHistory(){
     <div class="journal-list">
       ${items.length?items.map(n=>{
         const detailsLine = n.isShift
-          ? `Период ${n.shiftPeriodStart||"—"} — ${n.shiftPeriodEnd||"—"}${(n.shiftDates||[]).length?` · ${n.shiftDates.length} дн.`:""}`
-          : `${n.model||"—"} · ${n.type||"—"}${n.subtype?` · ${n.subtype}`:""}${n.amount?` · ${fmtPay(n.amount)}`:""}`;
+          ? `Период ${n.shiftPeriodStart||"-"} - ${n.shiftPeriodEnd||"-"}${(n.shiftDates||[]).length?` · ${n.shiftDates.length} дн.`:""}`
+          : `${n.model||"-"} · ${n.type||"-"}${n.subtype?` · ${n.subtype}`:""}${n.amount?` · ${fmtPay(n.amount)}`:""}`;
         const extraDetailsHtml = renderIncomeNoteDetails(n.note || "", {margin:"6px 0 0", size:"10px"});
         const shiftChips = n.isShift && (n.shiftDates||[]).length
           ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px">${n.shiftDates.map(ds=>`<span style="font-size:10px;font-weight:700;color:var(--blue);background:rgba(37,99,235,.14);border:1px solid rgba(37,99,235,.24);padding:2px 7px;border-radius:999px">${ds}</span>`).join("")}</div>`
@@ -1296,7 +1296,7 @@ function _operatorJournalRange(){
   if(mode==="week"){
     const to = _endOfDay(anchor);
     const from = _startOfDay(new Date(anchor.getFullYear(), anchor.getMonth(), anchor.getDate()-6));
-    return { from, to, label:`${from.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"})} — ${to.toLocaleDateString("ru-RU",{day:"2-digit",month:"short",year:"numeric"})}` };
+    return { from, to, label:`${from.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"})} - ${to.toLocaleDateString("ru-RU",{day:"2-digit",month:"short",year:"numeric"})}` };
   }
   if(mode==="month"){
     const from = _startOfDay(new Date(anchor.getFullYear(), anchor.getMonth(), 1));
@@ -1312,7 +1312,7 @@ function _operatorJournalRange(){
     }
     const from = a<=b ? _startOfDay(a) : _startOfDay(b);
     const to = a<=b ? _endOfDay(b) : _endOfDay(a);
-    return { from, to, label:`${from.toLocaleDateString("ru-RU")} — ${to.toLocaleDateString("ru-RU")}` };
+    return { from, to, label:`${from.toLocaleDateString("ru-RU")} - ${to.toLocaleDateString("ru-RU")}` };
   }
   return { from:null, to:_endOfDay(today), label:"Все время" };
 }
@@ -1406,7 +1406,7 @@ function _operatorJournalCalendarHtml(){
   }
   return `<div class="journal-shell">
     <div class="journal-header">
-      <div style="font-size:14px;font-weight:900">Календарь — ${_adminJournalKindLabel(kind)}</div>
+      <div style="font-size:14px;font-weight:900">Календарь: ${_adminJournalKindLabel(kind)}</div>
       <div style="font-size:11px;color:var(--hint);margin-top:4px">Выберите день или диапазон дат</div>
       <div style="display:flex;align-items:center;gap:8px;margin-top:10px">
         <button class="sheetbtn" style="max-width:56px;padding:8px 0;margin:0;box-shadow:none" onclick="S.operatorJournalCalMonth--;if(S.operatorJournalCalMonth<0){S.operatorJournalCalMonth=11;S.operatorJournalCalYear--;}showOperatorJournalCalendar()">‹</button>
@@ -1490,7 +1490,7 @@ function _repaintOperatorJournalList(){
     : "";
   const listHtml = cryptoTotalHtml + (rows.length ? countHint + visibleRows.map(n=>{
     const st=adminJournalCardStyle(n);
-    const detailsLine = `${n.model||"—"} · ${n.type||"—"}${n.subtype?` · ${n.subtype}`:""}${n.amt?` · ${fmtPay(n.amt)}`:""}`;
+    const detailsLine = `${n.model||"-"} · ${n.type||"-"}${n.subtype?` · ${n.subtype}`:""}${n.amt?` · ${fmtPay(n.amt)}`:""}`;
     const extraDetailsHtml = renderIncomeNoteDetails(n.note || "", {margin:"6px 0 0", size:"10px", requisite:n.requisite});
     const lateHtml = n.isLateIncome ? `<div style="margin-top:6px;background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.24);border-radius:9px;padding:6px 8px;font-size:10px;color:var(--c-fbbf24,#fbbf24);font-weight:800">Фактическое поступление: ${fmtDT(n.lateIncomeOccurredAt || n.createdAt)}</div>` : "";
     const cancelHtml = n.kind==="cancel" ? `<div style="margin-top:6px;background:rgba(248,113,113,.1);border:1px solid rgba(248,113,113,.24);border-radius:9px;padding:6px 8px;font-size:10px;color:var(--red);font-weight:800">Платеж удален: ${fmtDT(n.resolvedAt || n.createdAt)}</div>` : "";

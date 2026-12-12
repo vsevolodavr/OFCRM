@@ -80,8 +80,8 @@ function _analyticsPageChrome(){
     <div class="ct">Период аналитики</div>
     ${renderAnalyticsCalendarPicker()}
     <div style="display:flex;justify-content:space-between;gap:8px;margin-top:12px;font-size:12px;color:var(--hint)">
-      <span>С: <b style="color:var(--text)">${S.analyticsCustomFrom || "—"}</b></span>
-      <span>По: <b style="color:var(--text)">${S.analyticsCustomTo || "—"}</b></span>
+      <span>С: <b style="color:var(--text)">${S.analyticsCustomFrom || "-"}</b></span>
+      <span>По: <b style="color:var(--text)">${S.analyticsCustomTo || "-"}</b></span>
     </div>
     <button class="sheetbtn" onclick="applyCustomPeriod()">Применить период</button>
   </div>` : "";
@@ -125,7 +125,7 @@ function getPeriodLabel(){
   const dateLabel=(d)=>d && !isNaN(d.getTime()) ? d.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit",year:"numeric"}) : "Период";
   if(p==="today") return shifted ? dateLabel(range?.from) : "Сегодня";
   if(p==="yesterday") return shifted ? dateLabel(range?.from) : "Вчера";
-  if(p==="week") return shifted ? `${dateLabel(range?.from)} — ${dateLabel(range?.to)}` : "Эта неделя";
+  if(p==="week") return shifted ? `${dateLabel(range?.from)} - ${dateLabel(range?.to)}` : "Эта неделя";
   if(p==="month"){
     const monthDate=range?.from || NOW;
     return monthDate.toLocaleString("ru",{month:"long",year:"numeric"});
@@ -140,7 +140,7 @@ function getPeriodLabel(){
       const d=_dateFromDM(v||"");
       return d ? d.toLocaleDateString("ru-RU") : v;
     };
-    return `${fmt(S.analyticsCustomFrom)} — ${S.analyticsCustomTo?fmt(S.analyticsCustomTo):"..."}`;
+    return `${fmt(S.analyticsCustomFrom)} - ${S.analyticsCustomTo?fmt(S.analyticsCustomTo):"..."}`;
   }
   return "Период";
 }
@@ -532,7 +532,7 @@ function confirmAdminNotificationAction(idx, action){
     : (action==="approve" ? "Подтверждение платежа" : "Отклонение платежа");
   const summary = isShift
     ? `<div style="font-size:13px;font-weight:700">${item.operator}</div>
-       <div style="font-size:12px;color:var(--hint);margin-top:3px">Период ${item.shiftPeriodStart || "—"} — ${item.shiftPeriodEnd || "—"}${(item.shiftDates||[]).length?` · ${item.shiftDates.length} дн.`:""}</div>`
+       <div style="font-size:12px;color:var(--hint);margin-top:3px">Период ${item.shiftPeriodStart || "-"} - ${item.shiftPeriodEnd || "-"}${(item.shiftDates||[]).length?` · ${item.shiftDates.length} дн.`:""}</div>`
     : `<div style="font-size:13px;font-weight:700">${item.operator} · ${item.model}</div>
        <div style="font-size:12px;color:var(--hint);margin-top:3px">${item.kind==="split"?`Разделение · ${fmtPay(item.amt)}${item.splitWithName?` · с ${item.splitWithName}`:""} · `:""}${item.type}${item.subtype?` · ${item.subtype}`:""}${item.amt && item.kind!=="split"?` · ${fmtPay(item.amt)}`:""}</div>
        ${renderIncomeNoteDetails(item.note || "", {margin:"8px 0 0", size:"10px"})}`;
@@ -1087,7 +1087,7 @@ function renderAnalyticsFinance(){
     return Array.from(map.values()).sort((a,b)=>b.amount-a.amount).map(x=>({...x,pct:total>0?Math.round(x.amount/total*100):0}));
   })();
   const modelTypeTotals = revNoKpiEntries.reduce((acc, e)=>{
-    const name = (e.model || "—").trim() || "—";
+    const name = (e.model || "-").trim() || "-";
     const prev = acc.get(name) || { standard:0, alt:0 };
     const amt = Math.max(0, Number(e.amt || 0));
     const typeId = (e.rawTypeId || e.typeId || "").trim();
@@ -1147,8 +1147,8 @@ function renderAnalyticsFinance(){
       </div>
       <div class="analytics-day-metrics">
         <div class="analytics-day-metric"><span>📊 Среднее в день</span><b class="is-positive">${fmtA(avgDay)}</b></div>
-        <div class="analytics-day-metric"><span>🔥 Лучший день</span><b class="is-positive">${fmtA(bestDay?bestDay.value:0)}</b><small>${bestDay?bestDay.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"—"}</small>${bestDay?`<button onclick="showDayStatsSheet(${bestDay.date.getDate()}, ${bestDay.date.getFullYear()}, ${bestDay.date.getMonth()})">Смотреть →</button>`:""}</div>
-        <div class="analytics-day-metric"><span>📉 Худший день</span><b class="is-negative">${fmtA(worstDay?worstDay.value:0)}</b><small>${worstDay?worstDay.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"—"}</small>${worstDay?`<button onclick="showDayStatsSheet(${worstDay.date.getDate()}, ${worstDay.date.getFullYear()}, ${worstDay.date.getMonth()})">Смотреть →</button>`:""}</div>
+        <div class="analytics-day-metric"><span>🔥 Лучший день</span><b class="is-positive">${fmtA(bestDay?bestDay.value:0)}</b><small>${bestDay?bestDay.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"-"}</small>${bestDay?`<button onclick="showDayStatsSheet(${bestDay.date.getDate()}, ${bestDay.date.getFullYear()}, ${bestDay.date.getMonth()})">Смотреть →</button>`:""}</div>
+        <div class="analytics-day-metric"><span>📉 Худший день</span><b class="is-negative">${fmtA(worstDay?worstDay.value:0)}</b><small>${worstDay?worstDay.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"-"}</small>${worstDay?`<button onclick="showDayStatsSheet(${worstDay.date.getDate()}, ${worstDay.date.getFullYear()}, ${worstDay.date.getMonth()})">Смотреть →</button>`:""}</div>
       </div>
     </div>
 
@@ -1165,7 +1165,7 @@ function renderAnalyticsFinance(){
 
     <div class="card">
       <div class="ct">Структура дохода</div>
-      ${(incomeBreakdown.length?incomeBreakdown:[{icon:"—",name:"Нет данных",amount:0,pct:0,color:"var(--hint)"}]).map(it=>{
+      ${(incomeBreakdown.length?incomeBreakdown:[{icon:"-",name:"Нет данных",amount:0,pct:0,color:"var(--hint)"}]).map(it=>{
         const amt=Math.round(it.amount||0);
         return `<div style="display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--wa-40)"><span style="font-size:15px;flex-shrink:0">${it.icon}</span><div style="flex:1"><div style="display:flex;justify-content:space-between;margin-bottom:3px"><span style="font-size:13px">${it.name}</span><span style="font-size:13px;font-weight:700">${fmtA(amt)} <span style="color:var(--hint);font-weight:400">(${it.pct}%)</span></span></div><div style="height:4px;background:var(--wa-70);border-radius:2px;overflow:hidden"><div style="height:100%;width:${Math.max(4,it.pct)}%;background:${it.color};border-radius:2px"></div></div></div></div>`;
       }).join("")}
@@ -1491,14 +1491,14 @@ function renderAnalyticsOperatorsDetail(){
       <div style="display:flex;align-items:center;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--wa-60)">
         <div><div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px">🔥 ЛУЧШИЙ ДЕНЬ</div>
         <div style="font-size:20px;font-weight:700;color:var(--green)">${fmtA(bestRow?bestRow.value:0)}</div>
-        <div style="font-size:10px;color:var(--hint);margin-top:1px">${bestRow?bestRow.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"—"}</div></div>
-        ${bestRow?`<button onclick="showDayStatsSheet(${bestRow.date.getDate()}, ${bestRow.date.getFullYear()}, ${bestRow.date.getMonth()})" style="background:rgba(74,222,128,.12);border:1px solid rgba(74,222,128,.25);color:var(--green);font-size:11px;font-weight:700;padding:7px 12px;border-radius:10px;cursor:pointer">→</button>`:`<span style="font-size:11px;color:var(--hint)">—</span>`}
+        <div style="font-size:10px;color:var(--hint);margin-top:1px">${bestRow?bestRow.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"-"}</div></div>
+        ${bestRow?`<button onclick="showDayStatsSheet(${bestRow.date.getDate()}, ${bestRow.date.getFullYear()}, ${bestRow.date.getMonth()})" style="background:rgba(74,222,128,.12);border:1px solid rgba(74,222,128,.25);color:var(--green);font-size:11px;font-weight:700;padding:7px 12px;border-radius:10px;cursor:pointer">→</button>`:`<span style="font-size:11px;color:var(--hint)">-</span>`}
       </div>
       <div style="display:flex;align-items:center;justify-content:space-between;padding:9px 0 2px">
         <div><div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:3px">📉 ХУДШИЙ ДЕНЬ</div>
         <div style="font-size:20px;font-weight:700;color:var(--red)">${fmtA(worstRow?worstRow.value:0)}</div>
-        <div style="font-size:10px;color:var(--hint);margin-top:1px">${worstRow?worstRow.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"—"}</div></div>
-        ${worstRow?`<button onclick="showDayStatsSheet(${worstRow.date.getDate()}, ${worstRow.date.getFullYear()}, ${worstRow.date.getMonth()})" style="background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.25);color:var(--red);font-size:11px;font-weight:700;padding:7px 12px;border-radius:10px;cursor:pointer">→</button>`:`<span style="font-size:11px;color:var(--hint)">—</span>`}
+        <div style="font-size:10px;color:var(--hint);margin-top:1px">${worstRow?worstRow.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"-"}</div></div>
+        ${worstRow?`<button onclick="showDayStatsSheet(${worstRow.date.getDate()}, ${worstRow.date.getFullYear()}, ${worstRow.date.getMonth()})" style="background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.25);color:var(--red);font-size:11px;font-weight:700;padding:7px 12px;border-radius:10px;cursor:pointer">→</button>`:`<span style="font-size:11px;color:var(--hint)">-</span>`}
       </div>
     </div>
 
@@ -1674,7 +1674,7 @@ function _analyticsUnitMoney(u, expenses){
 function _analyticsUnitMoneyHtml(u, expenses){
   const m = _analyticsUnitMoney(u, expenses);
   if(m.spent == null && m.payout == null) return "";
-  const cell = (label, value, color)=>`<div class="am-cell"><small>${label}</small><b style="color:${color}">${value == null ? "—" : fmtA(Math.round(value))}</b></div>`;
+  const cell = (label, value, color)=>`<div class="am-cell"><small>${label}</small><b style="color:${color}">${value == null ? "-" : fmtA(Math.round(value))}</b></div>`;
   return `<div class="am-money">
       ${cell("Расходы", m.spent, "var(--orange)")}
       ${m.payout != null ? cell("ЗП модели", m.payout, "var(--red)") : ""}
@@ -1700,7 +1700,7 @@ function renderAnalyticsModels(){
   const unitExpenses = _analyticsExpensesInRange();
   const kpiByModel=new Map();
   approvedEntries.filter(e=>(e.typeId||"")==="kpi").forEach(e=>{
-    const model=e.model||"—";
+    const model=e.model||"-";
     const subtype=(e.subtype||"Без подтипа").trim();
     if(!kpiByModel.has(model)) kpiByModel.set(model,new Map());
     const m=kpiByModel.get(model);

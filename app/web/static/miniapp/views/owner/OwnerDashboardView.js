@@ -22,7 +22,7 @@ function _odFmtCompact(n) {
   return _odFmt(v);
 }
 function _odDeltaBadge(pct, suffix) {
-  if (pct == null || pct === "") return `<span class="dim">${suffix || "—"}</span>`;
+  if (pct == null || pct === "") return `<span class="dim">${suffix || "-"}</span>`;
   const n = Number(pct);
   if (n >= 0) return `<span class="badge-up">↑ +${n}%</span> <span class="dim">${suffix || ""}</span>`;
   return `<span class="badge-down">↓ ${n}%</span> <span class="dim">${suffix || ""}</span>`;
@@ -92,7 +92,7 @@ function _buildDayOperatorsHtml(operators, title) {
       ${_odPersonAva(row)}
       <div>
         <div class="chatter-name">${_odEsc(row.name)}</div>
-        <div class="chatter-meta">${_odEsc(row.meta || "—")}</div>
+        <div class="chatter-meta">${_odEsc(row.meta || "-")}</div>
       </div>
       <div class="chatter-right">
         <div ${valStyle}>${_odFmt(amount)}</div>
@@ -124,7 +124,7 @@ function _buildComparisonColumnHtml(item, accent) {
       </div>`).join("")
     : `<div class="period-compare-empty">Нет данных</div>`;
   const range = item?.from && item?.to
-    ? `${_odEsc(item.from)}${item.from === item.to ? "" : ` — ${_odEsc(item.to)}`}`
+    ? `${_odEsc(item.from)}${item.from === item.to ? "" : ` - ${_odEsc(item.to)}`}`
     : "";
   return `<div class="period-compare-column" style="--compare-accent:${accent}">
     <div class="period-compare-head">
@@ -321,7 +321,7 @@ function _buildHealthHtml(health) {
     </div>`).join("") || `<div class="health-empty">Нет операторов, требующих внимания</div>`;
   const modelRows = models.slice(0, 8).map((model) => {
     const deltaNum = model.delta_percent;
-    const delta = deltaNum == null ? "—" : `${Number(deltaNum) >= 0 ? "+" : ""}${Number(deltaNum)}%`;
+    const delta = deltaNum == null ? "-" : `${Number(deltaNum) >= 0 ? "+" : ""}${Number(deltaNum)}%`;
     const tone = model.status === "risk" ? "red" : model.status === "attention" ? "gold" : "green";
     return `<div class="health-row">
       <div class="health-row-main">
@@ -453,7 +453,7 @@ function _buildExpenseItemRows(items, groupLabel) {
       if (!parts.includes(part)) parts.push(part);
     });
     const text = parts.join(" · ") || "Расход";
-    const date = row.occurred_at || "—";
+    const date = row.occurred_at || "-";
     return `<div class="snapshot-expenses-item">
       <span class="snapshot-expenses-item-text">${_odEsc(text)}</span>
       <b>${_odFmt(Number(row.amount || 0))}</b>
@@ -544,7 +544,7 @@ function _buildMoneyMapHtml(moneyMap) {
 
 function _buildAlertsHtml(alerts) {
   const rows = Array.isArray(alerts) && alerts.length ? alerts : [{
-    tone: "info", icon: "🔵", title: "Нет алертов", desc: "За выбранный период", time: "—",
+    tone: "info", icon: "🔵", title: "Нет алертов", desc: "За выбранный период", time: "-",
   }];
   return `<div class="alerts-wrap"><div class="alert-card">${rows.map((row) => `
     <div class="alert-item alert-${_odEsc(row.tone || "info")}">
@@ -692,7 +692,7 @@ function buildDashboardHtml(vm) {
             <div class="radar-period-stat">
               <span>Цель</span>
               <small>${goalAmount > 0 ? "за период" : "не задана"}</small>
-              <b>${goalAmount > 0 ? _odFmtCompact(goalAmount) : "—"}</b>
+              <b>${goalAmount > 0 ? _odFmtCompact(goalAmount) : "-"}</b>
             </div>
           </div>
           <div class="radar-progress"><span style="width:${Math.min(100, Math.max(0, forecastProgressPct))}%"></span></div>
@@ -1027,7 +1027,7 @@ function _ownerDashboardPeriod() {
 
 function _ownerDashboardPeriodLabel(p) {
   if (p.kind === "today") return "Сегодня";
-  if (p.kind === "custom") return `${p.from || "—"} — ${p.to || "—"}`;
+  if (p.kind === "custom") return `${p.from || "-"} - ${p.to || "-"}`;
   const month = p.month || new Date().toISOString().slice(0, 7);
   const [year, mon] = month.split("-");
   const names = ["Янв","Фев","Мар","Апр","Май","Июн","Июл","Авг","Сен","Окт","Ноя","Дек"];

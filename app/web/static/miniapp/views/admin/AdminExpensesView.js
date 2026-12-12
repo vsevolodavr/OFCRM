@@ -506,7 +506,7 @@ async function saveExpensesViewExpense(kind){
 function _expensesViewList(rows){
   if(!rows.length) return `<div class="expenses-empty">За выбранный период расходов нет</div>`;
   return rows.slice().sort((a,b)=>_expenseBusinessDateKey(b).localeCompare(_expenseBusinessDateKey(a))).map((row)=>{
-    const date = _expenseBusinessDateKey(row) || row.date || "—";
+    const date = _expenseBusinessDateKey(row) || row.date || "-";
     const canDelete=typeof canDeleteIncomeNow === "function" && canDeleteIncomeNow();
     const deleteButton=canDelete && row.id ? `<button type="button" class="expenses-row-delete" onclick="event.stopPropagation();confirmDeleteExpensesViewRow('${escapeHtml(String(row.id))}')">×</button>` : "";
     return `<div class="expenses-row"><div class="expenses-row-icon">${row.model ? "★" : "＋"}</div><div class="expenses-row-main"><b>${escapeHtml(row.type || "Прочее")}</b><span>${row.model ? escapeHtml(expenseModelLabel(row)) : "Общие расходы"}${row.comment ? ` · ${escapeHtml(row.comment)}` : ""}</span><small>${escapeHtml(date)}</small></div><strong>${fmtA(row.amount)}</strong>${deleteButton}</div>`;
@@ -656,7 +656,7 @@ function showExpensesJournal(){
   const journalDateLabel = range === "month"
     ? start.toLocaleDateString("ru-RU",{month:"long",year:"numeric"})
     : range === "week"
-      ? `${start.toLocaleDateString("ru-RU",{day:"numeric",month:"short"})} — ${new Date(end.getTime()-86400000).toLocaleDateString("ru-RU",{day:"numeric",month:"short"})}`
+      ? `${start.toLocaleDateString("ru-RU",{day:"numeric",month:"short"})} - ${new Date(end.getTime()-86400000).toLocaleDateString("ru-RU",{day:"numeric",month:"short"})}`
       : new Date(`${date}T12:00:00`).toLocaleDateString("ru-RU",{day:"numeric",month:"long",year:"numeric"});
   const filtered=journalRows.filter((row)=>{
     const rowKey=_expenseBusinessDateKey(row);

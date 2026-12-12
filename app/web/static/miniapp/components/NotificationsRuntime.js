@@ -206,7 +206,7 @@ async function refreshAfterIncomeDelete(){
 
 function confirmDeleteIncomeEntry(entryId, details){
   const row = details || {};
-  const line = `${row.model||"—"} · ${row.type||""}${row.subtype?` · ${row.subtype}`:""}${row.amt?` · ${fmtPay(row.amt)}`:""}`;
+  const line = `${row.model||"-"} · ${row.type||""}${row.subtype?` · ${row.subtype}`:""}${row.amt?` · ${fmtPay(row.amt)}`:""}`;
   if(!confirm(`Удалить доход/KPI?\n${line}`)) return;
   if(!confirm("Действие необратимо: будут удалены запись, уведомления, скрин и связанные данные.")) return;
   performDeleteIncomeEntry(entryId);

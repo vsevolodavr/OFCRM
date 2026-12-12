@@ -22,11 +22,11 @@ function findModelPayroll(modelId){
 function renderExpensesMock(){
   return `<div class="expenses-mock">
     <div class="expenses-mock-hero">
-      <div><div class="expenses-mock-kicker">Расходы агентства</div><div class="expenses-mock-total">—</div><div class="expenses-mock-caption">данные появятся после подключения учёта</div></div>
+      <div><div class="expenses-mock-kicker">Расходы агентства</div><div class="expenses-mock-total">-</div><div class="expenses-mock-caption">данные появятся после подключения учёта</div></div>
       <div class="expenses-mock-orbit">$</div>
     </div>
     <div class="expenses-mock-grid">
-      <div><span>Реклама</span><b>—</b></div><div><span>Сервисы</span><b>—</b></div><div><span>Прочее</span><b>—</b></div>
+      <div><span>Реклама</span><b>-</b></div><div><span>Сервисы</span><b>-</b></div><div><span>Прочее</span><b>-</b></div>
     </div>
     <div class="expenses-mock-chart"><div class="expenses-mock-chart-title">Динамика расходов</div><div class="expenses-mock-bars">${[34,52,42,68,48,76,58].map((h,i)=>`<i style="height:${h}%;animation-delay:${i*45}ms"></i>`).join("")}</div><div class="expenses-mock-axis"><span>1 нед.</span><span>2 нед.</span><span>3 нед.</span><span>4 нед.</span></div></div>
   </div>`;
@@ -146,7 +146,7 @@ function renderSalary(){
       const currentRevenue=Number(pay.revenue_amount ?? 0);
       const currentBasePay=Number(pay.base_amount ?? pay.total_amount ?? 0);
       const baseTitle=currentRevenue>0 && currentBasePay<=0
-        ? "Проверьте проценты по моделям — без % база не начисляется"
+        ? "Проверьте проценты по моделям: без % база не начисляется"
         : "Начислено по % моделей за текущий период";
       const pendingTotal=Number(pay.pending_payouts_total||0);
       const pendingCount=Number(pay.pending_payouts_count||0);
@@ -363,7 +363,7 @@ async function showModelGroupPayHistory(groupId){
   const filter = S.payoutFilter || "pending";
   const shell = (list, pendingTotal)=>`<div class="journal-shell">
     <div class="journal-header">
-      <div style="font-size:14px;font-weight:900;margin-bottom:8px">К выплатам — ${escapeHtml(name)}</div>
+      <div style="font-size:14px;font-weight:900;margin-bottom:8px">К выплатам: ${escapeHtml(name)}</div>
       <div style="display:flex;gap:6px;margin-bottom:8px">
         ${[["pending","Ожидает"],["paid","Выплачено"],["all","Все"]].map(([id,label])=>`<button onclick='S.payoutFilter="${id}";showModelGroupPayHistory(${escapeHtml(jsArg(groupId))})' style="flex:1;background:${filter===id?"rgba(37,99,235,.18)":"var(--wa-40)"};border:1px solid ${filter===id?"rgba(37,99,235,.38)":"var(--wa-100)"};color:${filter===id?"var(--blue)":"var(--hint)"};border-radius:9px;padding:7px 4px;font-size:11px;font-weight:800;cursor:pointer">${label}</button>`).join("")}
       </div>
@@ -376,13 +376,13 @@ async function showModelGroupPayHistory(groupId){
   S.__modelGroupPayPeriods = { groupId, periods };
   const pendingTotal = periods.filter(p=>p.status==="pending").reduce((s,p)=>s + p.total, 0);
   const visible = periods.filter(p=>filter==="all" || p.status===filter);
-  const fmtDay = (v)=>{ const d = new Date(v || ""); return isNaN(d.getTime()) ? "—" : d.toLocaleDateString("ru-RU"); };
+  const fmtDay = (v)=>{ const d = new Date(v || ""); return isNaN(d.getTime()) ? "-" : d.toLocaleDateString("ru-RU"); };
   const list = failed && !periods.length
     ? `<div class="empty"><div class="empty-icon">⚠️</div><div>Не удалось загрузить выплаты</div></div>`
     : visible.length ? visible.map(p=>{
       const paid = p.status === "paid";
       const amount = paid ? p.stored_total : p.total;
-      const period = p.period_label || `${fmtDay(p.period_from)} — ${fmtDay(p.period_to)}`;
+      const period = p.period_label || `${fmtDay(p.period_from)} - ${fmtDay(p.period_to)}`;
       const pagesLine = p.rows.map(r=>`${escapeHtml(r._page)} ${fmtA(paid ? Number(r.stored_total_amount ?? r.total_amount ?? 0) : Number(r.total_amount || 0))}`).join(" · ");
       const pctSet = [...new Set(p.rows.map(r=>Math.round(Number(r.payout_percent||0)*1000)/10))];
       return `<div style="background:var(--wa-35);border:1px solid var(--wa-80);border-radius:12px;padding:10px 11px;margin-bottom:8px">
@@ -632,9 +632,9 @@ async function loadBulkPayrollData(lite=true, kindOverride=null){
 function bulkPayrollErrorMessage(err){
   const code=String(err?.message||err||"");
   if(code==="payroll_api_outdated"||code==="bulk_endpoint_missing"){
-    return "Обновите страницу (Ctrl+F5) — нужна новая версия приложения";
+    return "Обновите страницу (Ctrl+F5): нужна новая версия приложения";
   }
-  if(code==="unauthorized") return "Сессия истекла — перезайдите в мини-приложение";
+  if(code==="unauthorized") return "Сессия истекла: перезайдите в мини-приложение";
   if(code.includes("can_manage_payroll")||code==="forbidden"){
     return "Нет доступа к зарплатам";
   }
@@ -1061,7 +1061,7 @@ async function cancelEarlyBatch(batchId){
     const r=await PayrollApi.cancelEarlyBatch(kind, batchId);
     const d=await r.json().catch(()=>({}));
     if(!r.ok||!d.ok){
-      toast(d.error==="batch_has_paid_rows"?"Группа частично оплачена — отмена невозможна":"Не удалось отменить группу");
+      toast(d.error==="batch_has_paid_rows"?"Группа частично оплачена: отмена невозможна":"Не удалось отменить группу");
       return;
     }
     toast("Группа отменена");
@@ -1179,7 +1179,7 @@ async function showPayrollHistory(kind, entityId){
     ? `<div class="empty"><div class="empty-icon">⚠️</div><div>Не удалось загрузить историю</div></div>`
     : paid.length
     ? paid.map(p=>{
-      const period = p.period_label || `${fmtDay(p.period_from)} — ${fmtDay(p.period_to)}`;
+      const period = p.period_label || `${fmtDay(p.period_from)} - ${fmtDay(p.period_to)}`;
       const bonus = Number(p.stored_bonus_amount ?? p.bonus_amount ?? 0);
       const accrued = paidAmount(p);
       const commission = Number(p.commission_amount || 0);
@@ -1226,7 +1226,7 @@ async function showModelGroupPayrollHistory(groupId){
   const list = failed && !periods.length
     ? `<div class="empty"><div class="empty-icon">⚠️</div><div>Не удалось загрузить историю</div></div>`
     : paid.length ? paid.map(p=>{
-      const period = p.period_label || `${fmtDay(p.period_from)} — ${fmtDay(p.period_to)}`;
+      const period = p.period_label || `${fmtDay(p.period_from)} - ${fmtDay(p.period_to)}`;
       const parts = [`начислено ${fmtPay(p.stored_total + p.commission + p.deductions)}`];
       if(p.bonus > 0) parts.push(`бонус ${fmtPay(p.bonus)}`);
       const pagesLine = p.rows.map(r=>`${escapeHtml(r._page)} ${fmtPay(Number(r.stored_total_amount ?? r.total_amount ?? 0))}`).join(" · ");
@@ -1262,7 +1262,7 @@ async function showPayHistory(tg){
   const rows = payouts.length
     ? visible.map(p=>{
       const paid=(p.status||"pending")==="paid";
-      const period=p.period_label || `${p.period_from?new Date(p.period_from).toLocaleDateString("ru-RU"):"—"} — ${p.period_to?new Date(p.period_to).toLocaleDateString("ru-RU"):"—"}`;
+      const period=p.period_label || `${p.period_from?new Date(p.period_from).toLocaleDateString("ru-RU"):"-"} - ${p.period_to?new Date(p.period_to).toLocaleDateString("ru-RU"):"-"}`;
       const baseAmt=payoutSalaryBase(p);
       const bonusAmt=Number(p.bonus_amount||0);
       const totalAmt=Number(p.total_amount||0);
@@ -1292,7 +1292,7 @@ async function showPayHistory(tg){
   openJournalSubpage(`pay-history-op-${tg}`, () => `<div class="journal-shell">
     <div class="journal-header">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
-        <div style="font-size:14px;font-weight:900">К выплатам — ${escapeHtml(operatorNameOnly(op))}</div>
+        <div style="font-size:14px;font-weight:900">К выплатам: ${escapeHtml(operatorNameOnly(op))}</div>
       </div>
       <div style="display:flex;gap:6px;margin-bottom:8px">
         ${[["pending","Ожидает"],["paid","Выплачено"],["all","Все"]].map(([id,label])=>`<button onclick="S.payoutFilter='${id}';showPayHistory(${tg})" style="flex:1;background:${filter===id?"rgba(245,158,11,.18)":(window.OfUiDesign?OfUiDesign.ink(.05):"rgba(255,255,255,.05)")};border:1px solid ${filter===id?"rgba(245,158,11,.38)":(window.OfUiDesign?OfUiDesign.ink(.09):"rgba(255,255,255,.09)")};color:${filter===id?"var(--orange)":"var(--text)"};font-size:11px;font-weight:800;padding:8px;border-radius:10px;cursor:pointer">${label}</button>`).join("")}
@@ -1335,7 +1335,7 @@ function showAssignBonusSheet(tg, payoutId, salaryBaseAmount=0, currentBonus=0, 
   const rawVal=Number(S.bonusAssignValue ?? (currentBonus>0 && percentBase>0 ? Math.round((currentBonus/percentBase)*100) : 5));
   const bonusPreview=mode==="percent" ? percentBase*(rawVal/100) : rawVal;
   const totalPreview=salaryBase+bonusPreview;
-  showSheet(`<h3>Назначить бонус — ${escapeHtml(operatorNameOnly(op))}</h3>
+  showSheet(`<h3>Назначить бонус: ${escapeHtml(operatorNameOnly(op))}</h3>
     <div style="display:flex;gap:6px;margin-bottom:12px">
       <button onclick="S.bonusAssignMode='percent';showAssignBonusSheet(${tg},'${String(payoutId).replace(/'/g,"\\'")}',${salaryBase},${currentBonus},${revenue})" style="flex:1;background:${mode==="percent"?"rgba(37,99,235,.18)":(window.OfUiDesign?OfUiDesign.ink(.05):"rgba(255,255,255,.05)")};border:1px solid ${mode==="percent"?"rgba(37,99,235,.34)":(window.OfUiDesign?OfUiDesign.ink(.1):"rgba(255,255,255,.1)")};color:${mode==="percent"?"var(--blue)":"var(--text)"};font-size:11px;font-weight:800;padding:9px;border-radius:10px;cursor:pointer">% от внесённого</button>
       <button onclick="S.bonusAssignMode='fixed';showAssignBonusSheet(${tg},'${String(payoutId).replace(/'/g,"\\'")}',${salaryBase},${currentBonus},${revenue})" style="flex:1;background:${mode==="fixed"?"rgba(37,99,235,.18)":(window.OfUiDesign?OfUiDesign.ink(.05):"rgba(255,255,255,.05)")};border:1px solid ${mode==="fixed"?"rgba(37,99,235,.34)":(window.OfUiDesign?OfUiDesign.ink(.1):"rgba(255,255,255,.1)")};color:${mode==="fixed"?"var(--blue)":"var(--text)"};font-size:11px;font-weight:800;padding:9px;border-radius:10px;cursor:pointer">Сумма</button>
@@ -1439,7 +1439,7 @@ async function showModelPayHistory(modelId){
   const visible=payouts.filter(p=>filter==="all" || (p.status||"pending")===filter);
   const rows=payouts.length?visible.map(p=>{
     const paid=(p.status||"pending")==="paid";
-    const period=p.period_label || `${p.period_from?new Date(p.period_from).toLocaleDateString("ru-RU"):"—"} — ${p.period_to?new Date(p.period_to).toLocaleDateString("ru-RU"):"—"}`;
+    const period=p.period_label || `${p.period_from?new Date(p.period_from).toLocaleDateString("ru-RU"):"-"} - ${p.period_to?new Date(p.period_to).toLocaleDateString("ru-RU"):"-"}`;
     return `<div style="background:var(--wa-35);border:1px solid var(--wa-80);border-radius:12px;padding:10px 11px;margin-bottom:8px">
       <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start">
         <div>
@@ -1458,7 +1458,7 @@ async function showModelPayHistory(modelId){
   openJournalSubpage(`pay-history-model-${modelId}`, () => `<div class="journal-shell">
     <div class="journal-header">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
-        <div style="font-size:14px;font-weight:900">К выплатам — ${model.name}</div>
+        <div style="font-size:14px;font-weight:900">К выплатам: ${model.name}</div>
       </div>
       <div style="display:flex;gap:6px;margin-bottom:8px">
         ${[["pending","Ожидает"],["paid","Выплачено"],["all","Все"]].map(([id,label])=>`<button onclick="S.payoutFilter='${id}';showModelPayHistory('${String(modelId).replace(/'/g,"\\'")}')" style="flex:1;background:${filter===id?"rgba(245,158,11,.18)":(window.OfUiDesign?OfUiDesign.ink(.05):"rgba(255,255,255,.05)")};border:1px solid ${filter===id?"rgba(245,158,11,.38)":(window.OfUiDesign?OfUiDesign.ink(.09):"rgba(255,255,255,.09)")};color:${filter===id?"var(--orange)":"var(--text)"};font-size:11px;font-weight:800;padding:8px;border-radius:10px;cursor:pointer">${label}</button>`).join("")}
@@ -1510,7 +1510,7 @@ function showModelPctSheet(modelId){
   const pay = findModelPayroll(modelId);
   if(!model) return;
   const cur=Math.round(Number(pay.payout_percent||0)*100);
-  showSheet(`<h3>Процент модели — ${model.name}</h3>
+  showSheet(`<h3>Процент модели: ${model.name}</h3>
     <div style="color:var(--hint);font-size:13px;margin-bottom:14px">Процент от всех денежных доходов модели после последней выплаты</div>
     <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-bottom:14px">
       ${[10,15,20,25,30].map(p=>`<button class="sbtn ${cur===p?'active':''}" onclick="saveModelPct('${String(modelId).replace(/'/g,"\\'")}',${p})">${p}%</button>`).join("")}
@@ -1542,8 +1542,8 @@ async function showOperatorModelPctSheet(tg){
   }).join("");
   openJournalSubpage(`op-model-pcts-${op._uuid}`, () => `<div class="journal-shell">
     <div class="journal-header">
-      <div style="font-size:14px;font-weight:900">Проценты по моделям — ${escapeHtml(operatorNameOnly(op))}</div>
-      <div style="font-size:11px;color:var(--hint);margin-top:6px">Зарплата оператора считается только по этим процентам. 0% — доход по модели не попадает в выплату.</div>
+      <div style="font-size:14px;font-weight:900">Проценты по моделям: ${escapeHtml(operatorNameOnly(op))}</div>
+      <div style="font-size:11px;color:var(--hint);margin-top:6px">Зарплата оператора считается только по этим процентам. 0%: доход по модели не попадает в выплату.</div>
     </div>
     <div class="journal-list">${rows || `<div class="empty">Активных моделей нет</div>`}</div>
     <div class="journal-footer">
@@ -1670,7 +1670,7 @@ function showPayoutRequisitesSheet(tg){
   const op = OPS.find(o=>o.tg===tg);
   if(!op?._uuid) return;
   const f = (S.payoutFlags || {})[op._uuid] || {};
-  showSheet(`<h3>Реквизиты для выплаты — ${escapeHtml(operatorNameOnly(op))}</h3>
+  showSheet(`<h3>Реквизиты для выплаты: ${escapeHtml(operatorNameOnly(op))}</h3>
     <div style="font-size:12px;color:var(--hint);margin-bottom:8px">Попадут в конец сообщения «Отправить расчёт». Например: USDT TRC20: TAcd…</div>
     <textarea id="payout-req-input" rows="3" style="width:100%;box-sizing:border-box;border-radius:10px;padding:10px;background:var(--wa-40);color:var(--text);border:1px solid var(--wa-80);font-size:13px">${escapeHtml(f.payout_requisites || "")}</textarea>
     <button class="okbtn" style="margin-top:10px" onclick="savePayoutRequisites(${tg})">Сохранить</button>
@@ -1687,7 +1687,7 @@ function showPayoutExtraSheet(tg, payoutId, kind){
   const op = OPS.find(o=>o.tg===tg);
   if(!op?._uuid) return;
   const isBonus = kind === "bonus";
-  showSheet(`<h3>${isBonus ? "Добавить бонус" : "Добавить вычет"} — ${escapeHtml(operatorNameOnly(op))}</h3>
+  showSheet(`<h3>${isBonus ? "Добавить бонус" : "Добавить вычет"}: ${escapeHtml(operatorNameOnly(op))}</h3>
     <div style="font-size:12px;color:var(--hint);margin-bottom:8px">${isBonus ? "Бонус входит в сумму, с которой считается комиссия." : "Вычет списывается после комиссии и на неё не влияет."}</div>
     <div class="field"><label>Сумма, $</label><input id="payout-extra-amount" data-amount-expr inputmode="decimal" placeholder="50" style="width:100%"></div>
     <div class="field"><label>За что</label><input id="payout-extra-note" maxlength="120" placeholder="${isBonus ? "например, лучший день" : "например, долг Артуру"}" style="width:100%"></div>
@@ -1740,7 +1740,7 @@ async function sendPayoutMessage(tg, payoutId){
   }catch(_e){ toast("Не удалось собрать расчёт"); return; }
   S.payoutMessage = d;
   const user = String(d.username || "").replace(/^@/, "");
-  showSheet(`<h3>Расчёт — ${escapeHtml(operatorNameOnly(op))}</h3>
+  showSheet(`<h3>Расчёт: ${escapeHtml(operatorNameOnly(op))}</h3>
     <pre class="payout-msg-preview">${escapeHtml(d.text || "")}</pre>
     ${user ? `<button class="okbtn" onclick="openPayoutMessageChat()">Открыть чат @${escapeHtml(user)}</button>` : `<div style="font-size:12px;color:var(--hint);margin:6px 0">У сотрудника нет username в Telegram: скопируйте и отправьте вручную.</div>`}
     <button class="sheetbtn" onclick="copyPayoutMessage()">Скопировать</button>

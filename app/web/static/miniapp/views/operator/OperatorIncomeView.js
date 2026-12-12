@@ -225,7 +225,7 @@ function renderIncomeStepBody(){
   if(S.incType.id === "standard"){
     return `<div class="scard"><div class="shead">Сумма</div>
       <input class="ainput" id="amt-input" type="text" inputmode="decimal" data-amount-input="true" data-amount-expr autocomplete="off" placeholder="0.00" value="${S.incMeta.stdAmt||""}" oninput="setIncomeAmountField('stdAmt', this, true)">
-      <div id="amt-warn" class="warn-hint" style="display:none">⚠️ Необычно большая сумма — перепроверьте</div>
+      <div id="amt-warn" class="warn-hint" style="display:none">⚠️ Необычно большая сумма: перепроверьте</div>
       <label style="display:flex;align-items:center;gap:8px;padding:0 14px 8px;font-size:12px;font-weight:700;color:var(--text);cursor:pointer">
         <input type="checkbox" ${S.incSplit?"checked":""} onchange="toggleIncomeSplit(this.checked)" style="width:16px;height:16px">
         Разделить чек с коллегой из команды
@@ -408,7 +408,7 @@ function _lateIncomeValidationMessage(error, details){
   return error || "не удалось сохранить";
 }
 function _screenUploadErrorMessage(error, status){
-  if(error === "storage_write_failed") return "сервер не может сохранить скрин — напишите админу";
+  if(error === "storage_write_failed") return "сервер не может сохранить скрин: напишите админу";
   if(error === "screen_required") return "файл не выбран";
   if(error === "invalid_file_type") return "неверный формат (нужно изображение)";
   if(error === "empty_file") return "пустой файл";
@@ -624,7 +624,7 @@ async function confirmShiftOpen(){
     }
     closeSheet();
     toast(d.already_open ? "Смена уже идёт" : "Смена начата ✓");
-    pushNotif("Смена начата — удачного дня!","success","🟢");
+    pushNotif("Смена начата: удачного дня!","success","🟢");
     renderIncome();
   }catch(e){
     toast("Ошибка соединения");
@@ -838,18 +838,18 @@ function renderIncomeForm(el){
             ${renderIncomeNoteDetails(note, {margin:"6px 0 0", size:"10px", requisite:h.meta?.requisite})}
             ${typeof rejectReasonHtml === "function" ? rejectReasonHtml(h, {size:"10px"}) : ""}
           </div>
-          <div class="hist-amt">${h.amt>0?fmtPay(h.amt):"—"}</div>
+          <div class="hist-amt">${h.amt>0?fmtPay(h.amt):"-"}</div>
           ${h.screenToken?`<button onclick="openIncomeScreen('${h.screenToken}')" style="background:rgba(37,99,235,.15);border:1px solid rgba(37,99,235,.3);color:var(--blue);font-size:11px;font-weight:600;padding:5px 9px;border-radius:8px;cursor:pointer;margin-left:6px">Скрин</button>`:""}
           ${canCancelIncome?`<button onclick="showCancelIncomeSheet(${i})" style="background:rgba(248,113,113,.12);border:1px solid rgba(248,113,113,.28);color:var(--red);font-size:11px;font-weight:600;padding:5px 9px;border-radius:8px;cursor:pointer;margin-left:6px">Отменить</button>`:""}
         </div>`;
       }
       const note = _parseIncomeNote(h.note || h.meta?.note || "");
-      const amountText = typeId==="kpi" ? "KPI" : (h.amt>0 ? fmtPay(h.amt) : "—");
+      const amountText = typeId==="kpi" ? "KPI" : (h.amt>0 ? fmtPay(h.amt) : "-");
       const amountColor = typeId==="kpi" ? "#c4b5fd" : "var(--green)";
       return `<div style="background:var(--wa-30);border:1px solid var(--wa-80);border-radius:12px;padding:9px 10px;margin-top:8px">
         <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px">
           <div style="min-width:0;flex:1">
-            <div style="font-size:12px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${h.model || "—"} · ${h.subtype || h.type || "—"}</div>
+            <div style="font-size:12px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${h.model || "-"} · ${h.subtype || h.type || "-"}</div>
             <div style="font-size:11px;color:var(--hint);margin-top:2px">${h.time} · ${incomeStatusBadgeHtml(h.status)}</div>
           </div>
           <div style="font-size:16px;font-weight:900;color:${amountColor};line-height:1;white-space:nowrap">${amountText}</div>
@@ -926,7 +926,7 @@ function showCancelIncomeSheet(i){
   showSheet(`<h3>Отменить запись?</h3>
     <div style="background:var(--wa-40);border-radius:12px;padding:12px;margin-bottom:12px">
       <div style="font-size:13px;font-weight:700">${h.model} · ${h.subtype?h.subtype+" · ":""}${h.type}</div>
-      <div style="font-size:12px;color:var(--hint);margin-top:4px">${h.time} · ${h.amt>0?fmtPay(h.amt):"—"}</div>
+      <div style="font-size:12px;color:var(--hint);margin-top:4px">${h.time} · ${h.amt>0?fmtPay(h.amt):"-"}</div>
     </div>
     <div class="field">
       <label>Комментарий / причина удаления</label>

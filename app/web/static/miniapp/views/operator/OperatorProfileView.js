@@ -108,8 +108,8 @@ function renderOpProfile(){
     </div>
     ${opRecent.length?opRecent.map(n=>{
       const detailsLine = n.isShift
-        ? `Период ${n.shiftPeriodStart||"—"} — ${n.shiftPeriodEnd||"—"}${(n.shiftDates||[]).length?` · ${n.shiftDates.length} дн.`:""}`
-        : `${n.model||"—"} · ${n.type||"—"}${n.subtype?` · ${n.subtype}`:""}${n.amount?` · ${fmtPay(n.amount)}`:""}`;
+        ? `Период ${n.shiftPeriodStart||"-"} - ${n.shiftPeriodEnd||"-"}${(n.shiftDates||[]).length?` · ${n.shiftDates.length} дн.`:""}`
+        : `${n.model||"-"} · ${n.type||"-"}${n.subtype?` · ${n.subtype}`:""}${n.amount?` · ${fmtPay(n.amount)}`:""}`;
       const extraDetailsHtml = renderIncomeNoteDetails(n.note || "", {margin:"6px 0 0", size:"10px"});
       const shiftChips = n.isShift && (n.shiftDates||[]).length
         ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:5px">${n.shiftDates.map(ds=>`<span style="font-size:10px;font-weight:700;color:var(--blue);background:rgba(37,99,235,.14);border:1px solid rgba(37,99,235,.24);padding:2px 7px;border-radius:999px">${ds}</span>`).join("")}</div>`
@@ -173,7 +173,7 @@ function renderOperatorPendingCard(op){
   const total = rows.reduce((s,h)=>s+Math.max(0, Number(h.amt||0)),0);
   const fmtSent = (v)=>{
     const d = new Date(v || "");
-    return isNaN(d.getTime()) ? "—" : `${d.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit"})}, ${d.toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit",hour12:false})}`;
+    return isNaN(d.getTime()) ? "-" : `${d.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit"})}, ${d.toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit",hour12:false})}`;
   };
   const list = rows.map((h)=>{
     const base = String(h.rawTypeId || h.typeId || "");
@@ -181,14 +181,14 @@ function renderOperatorPendingCard(op){
     const tag = isKpi
       ? `<span style="font-size:9px;font-weight:900;color:var(--c-c4b5fd,#a78bfa);background:rgba(139,92,246,.14);border:1px solid rgba(139,92,246,.32);padding:2px 6px;border-radius:6px">KPI</span>`
       : `<span style="font-size:9px;font-weight:900;color:var(--gold);background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.34);padding:2px 6px;border-radius:6px">${escapeHtml(base==="standard" ? "OnlyFans" : "Crypto")}</span>`;
-    const what = [h.model && h.model!=="—" ? h.model : "", h.subtype || ""].filter(Boolean).join(" · ") || (h.type || "Запись");
+    const what = [h.model && h.model!=="-" && h.model!=="\u2014" ? h.model : "", h.subtype || ""].filter(Boolean).join(" · ") || (h.type || "Запись");
     const amt = Number(h.amt || 0);
     return `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--wa-40)">
       <div style="min-width:0">
         <div style="display:flex;align-items:center;gap:6px;min-width:0">${tag}<span style="font-size:12px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(what)}</span></div>
         <div style="font-size:10px;color:var(--hint);margin-top:2px">отправлено ${fmtSent(h.createdAt)}</div>
       </div>
-      <div style="font-size:13px;font-weight:900;white-space:nowrap">${amt>0 ? fmtPay(amt) : "—"}</div>
+      <div style="font-size:13px;font-weight:900;white-space:nowrap">${amt>0 ? fmtPay(amt) : "-"}</div>
     </div>`;
   }).join("");
   return `<div class="card" style="margin-bottom:12px;border:1.5px solid rgba(245,158,11,.45)">
@@ -562,13 +562,13 @@ function showOpAllDaysSheet(){
     return `<div onclick="${click}" style="display:flex;justify-content:space-between;align-items:center;padding:10px 8px;border-radius:10px;cursor:${total>0?"pointer":"default"};border-bottom:1px solid var(--wa-40)" ontouchstart="this.style.background=(window.OfUiDesign?OfUiDesign.ink(.06):'rgba(255,255,255,.06)')" ontouchend="this.style.background='transparent'">
       <div style="font-size:13px;color:var(--hint)">${ds}${isBest?" 🔥":isWorst?" 📉":""}</div>
       <div style="display:flex;align-items:center;gap:8px">
-        <div style="font-size:14px;font-weight:700;color:${total>0?"var(--blue)":(window.OfUiDesign?OfUiDesign.ink(.2):"rgba(255,255,255,.2)")}">${total>0?fmtA(total):"—"}</div>
+        <div style="font-size:14px;font-weight:700;color:${total>0?"var(--blue)":(window.OfUiDesign?OfUiDesign.ink(.2):"rgba(255,255,255,.2)")}">${total>0?fmtA(total):"-"}</div>
         ${total>0?`<span style="color:var(--hint)">›</span>`:""}
       </div>
     </div>`;
   }).join("");
   const myTotal=dayRows.reduce((s,r)=>s+Number(r.value||0),0);
-  const rangeLabel=`${goalInfo.from.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"})} — ${goalInfo.to.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"})}`;
+  const rangeLabel=`${goalInfo.from.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"})} - ${goalInfo.to.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"})}`;
   openJournalSubpage("op-all-days", () => `<div class="journal-shell"><div class="journal-header"><div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px"><div style="font-size:14px;font-weight:900">📅 Мои дни</div></div><div style="display:flex;justify-content:space-between;font-size:12px;color:var(--hint)"><span>${rangeLabel}</span><span>Итого: <b style="color:var(--green)">${fmtA(myTotal)}</b></span></div></div><div class="journal-list">${rows}</div></div>`);
 }
 
@@ -631,7 +631,7 @@ function showOpDayDetailSheet(dayNum, yearArg=null, monthArg=null){
   openJournalSubpage(`op-day-${dayNum}`, () => `<div class="journal-shell">
     <div class="journal-header">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
-        <div style="font-size:14px;font-weight:900">📅 ${dayNum} ${mn} ${y} — мои данные</div>
+        <div style="font-size:14px;font-weight:900">📅 ${dayNum} ${mn} ${y}: мои данные</div>
       </div>
       <div style="background:rgba(37,99,235,.1);border:1px solid rgba(37,99,235,.22);border-radius:12px;padding:12px 14px">
         <div style="font-size:10px;color:var(--hint);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Мой доход за день</div>
@@ -665,7 +665,7 @@ function _opStatsPeriodLabel(){
   if(p==="custom"){
     const a=_opStatsDateFromKey(S.opStatsPeriodCustomFrom);
     const b=_opStatsDateFromKey(S.opStatsPeriodCustomTo||S.opStatsPeriodCustomFrom);
-    if(a && b) return `${_opStatsFormatDate(a)} — ${_opStatsFormatDate(b)}`;
+    if(a && b) return `${_opStatsFormatDate(a)} - ${_opStatsFormatDate(b)}`;
     return "Период";
   }
   return "Месяц";
@@ -843,7 +843,7 @@ function renderOperatorKpiExecutionCard(op){
       return `<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--wa-50)">
         <span style="background:${row.color}22;color:${row.color};font-size:11px;padding:3px 8px;border-radius:7px;min-width:74px;text-align:center;font-weight:700;flex-shrink:0">${row.name}</span>
         <div style="flex:1;display:flex;gap:3px;flex-wrap:wrap">${dots}</div>
-        <span style="font-size:12px;font-weight:900;color:${row.target>0?(reached?"var(--green)":"var(--hint)"):"var(--hint)"};min-width:36px;text-align:right">${row.target>0?`${row.done}/${row.target}`:"—"}</span>
+        <span style="font-size:12px;font-weight:900;color:${row.target>0?(reached?"var(--green)":"var(--hint)"):"var(--hint)"};min-width:36px;text-align:right">${row.target>0?`${row.done}/${row.target}`:"-"}</span>
       </div>`;
     }).join(""):`<div style="font-size:12px;color:var(--hint)">KPI за период цели нет</div>`}
   </div>`;
@@ -893,7 +893,7 @@ function _renderOpGoalsTab(op){
     return `<div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--wa-50)">
       <span style="background:${k.color}22;color:${k.color};font-size:11px;padding:4px 10px;border-radius:7px;min-width:74px;text-align:center;font-weight:700;flex-shrink:0">${k.type}</span>
       <div style="flex:1;display:flex;gap:3px;flex-wrap:wrap">${dots}</div>
-      <span style="font-size:13px;font-weight:700;color:${done?"var(--green)":"var(--hint)"};min-width:32px;text-align:right">${k.done}/${k.target||"—"}</span>
+      <span style="font-size:13px;font-weight:700;color:${done?"var(--green)":"var(--hint)"};min-width:32px;text-align:right">${k.done}/${k.target||"-"}</span>
       ${done?`<span style="font-size:13px">✅</span>`:`<span style="font-size:11px;color:var(--hint)">⏳</span>`}
     </div>`;
   }).join(""):"";
@@ -911,8 +911,8 @@ function _renderOpGoalsTab(op){
   const worstVal=stat.worstRow?stat.worstRow.value:0;
   const bestDayNum=stat.bestRow?stat.bestRow.date.getDate():0;
   const worstDayNum=stat.worstRow?stat.worstRow.date.getDate():0;
-  const bestDayLabel=stat.bestRow?stat.bestRow.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"—";
-  const worstDayLabel=stat.worstRow?stat.worstRow.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"—";
+  const bestDayLabel=stat.bestRow?stat.bestRow.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"-";
+  const worstDayLabel=stat.worstRow?stat.worstRow.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"-";
   const periodLabel=_opStatsPeriodLabel();
   const chips=renderOpStatsPeriodChips("stats");
   const detailToolbar=`<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px"><div style="flex:1;min-width:0;overflow-x:auto">${chips.replace('margin-bottom:10px','margin-bottom:0')}</div>${renderOpStatsDetailToolbar("stats")}</div>`;
@@ -933,9 +933,9 @@ function _renderOpGoalsTab(op){
   const statStrip=renderPeriodStatsStrip({
     avg: avgDay,
     best: bestVal,
-    bestDate: bestDayLabel !== "—" ? bestDayLabel : "",
+    bestDate: bestDayLabel !== "-" ? bestDayLabel : "",
     worst: worstVal,
-    worstDate: worstDayLabel !== "—" ? worstDayLabel : "",
+    worstDate: worstDayLabel !== "-" ? worstDayLabel : "",
   }, { bestClick, worstClick });
 
   const _entriesByPeriod = stat.entries;
@@ -993,8 +993,8 @@ function _renderOpStatsContent(op){
   const worstVal=stat.worstRow?stat.worstRow.value:0;
   const bestDayNum=stat.bestRow?stat.bestRow.date.getDate():0;
   const worstDayNum=stat.worstRow?stat.worstRow.date.getDate():0;
-  const bestDayLabel=stat.bestRow?stat.bestRow.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"—";
-  const worstDayLabel=stat.worstRow?stat.worstRow.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"—";
+  const bestDayLabel=stat.bestRow?stat.bestRow.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"-";
+  const worstDayLabel=stat.worstRow?stat.worstRow.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"-";
 
   const opEntries=stat.entries;
   const periodLabel = _opStatsPeriodLabel();
@@ -1079,7 +1079,7 @@ function _renderOpStatsContent(op){
       <div style="text-align:right">
         <div style="font-size:9px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">📅 В КОМАНДЕ</div>
         <div style="font-size:13px;font-weight:600">${workDuration(op.joined)}</div>
-        <div style="font-size:10px;color:var(--hint);margin-top:1px">с ${op.joined||"—"}</div>
+        <div style="font-size:10px;color:var(--hint);margin-top:1px">с ${op.joined||"-"}</div>
       </div>
     </div>
   </div>`;
@@ -1201,11 +1201,11 @@ function showOpCustomPeriodSheet(surface="stats"){
     </button>`;
   }
   const rangeTxt = S.opStatsPeriodCustomFrom
-    ? `${_opStatsFormatDate(_opStatsDateFromKey(S.opStatsPeriodCustomFrom))}${S.opStatsPeriodCustomTo?` — ${_opStatsFormatDate(_opStatsDateFromKey(S.opStatsPeriodCustomTo))}`:""}`
+    ? `${_opStatsFormatDate(_opStatsDateFromKey(S.opStatsPeriodCustomFrom))}${S.opStatsPeriodCustomTo?` - ${_opStatsFormatDate(_opStatsDateFromKey(S.opStatsPeriodCustomTo))}`:""}`
     : "Не выбран";
   openJournalSubpage(`op-custom-period-${surface}`, () => `<div class="journal-shell">
     <div class="journal-header">
-      <div style="font-size:14px;font-weight:900">📅 Период — моя статистика</div>
+      <div style="font-size:14px;font-weight:900">📅 Период: моя статистика</div>
       <div style="font-size:11px;color:var(--hint);margin-top:4px">Выберите диапазон дат</div>
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px;padding:8px 10px;background:rgba(37,99,235,.08);border:1px solid rgba(37,99,235,.2);border-radius:10px">
         <span style="font-size:11px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px">Период</span>
@@ -1220,7 +1220,7 @@ function showOpCustomPeriodSheet(surface="stats"){
     <div class="journal-list">
       <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:6px">${wk.map(w=>`<div style="text-align:center;font-size:10px;color:var(--hint);font-weight:700">${w}</div>`).join("")}</div>
       <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:6px">${cells}</div>
-      <div style="font-size:11px;color:var(--hint);margin-top:10px">Зелёная точка — в этот день есть подтверждённые записи.</div>
+      <div style="font-size:11px;color:var(--hint);margin-top:10px">Зелёная точка: в этот день есть подтверждённые записи.</div>
     </div>
     <div class="journal-footer" style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
       <button class="sheetbtn" style="margin:0" onclick="applyOpCustomPeriod()">Применить</button>

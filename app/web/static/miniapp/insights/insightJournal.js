@@ -139,7 +139,7 @@
       return {
         from,
         to,
-        label: `${from.toLocaleDateString("ru-RU", { day: "2-digit", month: "short" })} — ${to.toLocaleDateString("ru-RU", { day: "2-digit", month: "short", year: "numeric" })}`,
+        label: `${from.toLocaleDateString("ru-RU", { day: "2-digit", month: "short" })} - ${to.toLocaleDateString("ru-RU", { day: "2-digit", month: "short", year: "numeric" })}`,
       };
     }
     if (mode === "month") {
@@ -172,7 +172,7 @@
       return {
         from,
         to,
-        label: `${from.toLocaleDateString("ru-RU")} — ${to.toLocaleDateString("ru-RU")}`,
+        label: `${from.toLocaleDateString("ru-RU")} - ${to.toLocaleDateString("ru-RU")}`,
       };
     }
     return { from: null, to: null, label: "Все время" };

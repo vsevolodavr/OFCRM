@@ -428,7 +428,7 @@
       <div class="bonus-fix-sub" style="margin-bottom:10px">${esc(f.operator_name)} · ${esc(f.team_name || "")} · ${esc(f.model_name || "")}</div>
       <div class="bonus-kv"><span>Статус</span><b style="color:${s[1]}">${s[0]}</b></div>
       <div class="bonus-kv"><span>$80 net</span><b>${esc((f.reached80_on || "").split("-").reverse().join("."))}</b></div>
-      <div class="bonus-kv"><span>Дедлайн</span><b>${f.deadline_at ? new Date(f.deadline_at).toLocaleDateString("ru-RU") : "—"}</b></div>
+      <div class="bonus-kv"><span>Дедлайн</span><b>${f.deadline_at ? new Date(f.deadline_at).toLocaleDateString("ru-RU") : "-"}</b></div>
       <div class="bonus-kv"><span>Net по фану</span><b>${money(f.fan_net)}</b></div>
       <div class="bonus-kv"><span>Закреплялся</span><b>${f.times_fixed} раз</b></div>
       ${f.decision_comment ? `<div class="bonus-fix-sub" style="margin-top:6px">${esc(f.decision_comment)}</div>` : ""}

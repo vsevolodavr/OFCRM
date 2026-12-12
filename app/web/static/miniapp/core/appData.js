@@ -674,7 +674,7 @@ function reqWalletTitle(r, idx=0){
 const INCOME_ENTRY_TYPE_LABELS = { standard: "OnlyFans", alt: "Crypto", kpi: "KPI" };
 function incomeEntryTypeLabel(id){
   const key = String(id || "").trim().toLowerCase();
-  return INCOME_ENTRY_TYPE_LABELS[key] || id || "—";
+  return INCOME_ENTRY_TYPE_LABELS[key] || id || "-";
 }
 function setPaymentRequisites(rows, version){
   const before = JSON.stringify(PAYMENT_REQUISITES.map(r=>[r.id,r.group_id,r.payment_type,r.network,r.value,r.is_active,r.updated_at]));
@@ -947,12 +947,12 @@ function parseGoalDateInput(v){
 }
 function fmtGoalDate(d){
   const x = new Date(d);
-  if(isNaN(x.getTime())) return "—";
+  if(isNaN(x.getTime())) return "-";
   return x.toLocaleDateString("ru-RU", {day:"2-digit", month:"2-digit", year:"numeric"});
 }
 function fmtAgencyGoalDate(d){
   const x = new Date(d);
-  if(isNaN(x.getTime())) return "—";
+  if(isNaN(x.getTime())) return "-";
   return x.toLocaleDateString("ru-RU", {day:"2-digit", month:"2-digit", year:"2-digit"});
 }
 function getGoalPeriodInfoFromDates(dateFrom, dateTo, nowDate = NOW){
@@ -1137,7 +1137,7 @@ function reqAdminErrorText(code, d, httpStatus){
     return `В типе ${cr} кошелёк(ов)${cg?` и ${cg} подтипов`:""}. Удалите их или подтвердите каскадное удаление.`;
   }
   if(code==="not_found" || code==="group_not_found") return "Не найдено. Обновите список.";
-  if(httpStatus===404 || httpStatus===405) return "API недоступен — перезапустите ofbot_web.";
+  if(httpStatus===404 || httpStatus===405) return "API недоступен: перезапустите ofbot_web.";
   return code || "ошибка";
 }
 

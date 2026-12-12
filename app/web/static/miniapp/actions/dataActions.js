@@ -130,7 +130,7 @@ function changeBadgeColor(pct){
   return Number(pct)>=0 ? "var(--green)" : "var(--red)";
 }
 function fmtDT(v){
-  if(!v) return "—";
+  if(!v) return "-";
   const d = new Date(v);
   if(isNaN(d.getTime())) return String(v);
   return d.toLocaleString("ru-RU", {
@@ -189,9 +189,9 @@ function personAva(person, size=28, fallbackColor="#2563eb"){
 }
 function workDuration(joinedStr){
   // joinedStr = "DD.MM.YY" or "DD.MM.YYYY"
-  if(!joinedStr) return "—";
+  if(!joinedStr) return "-";
   const parts=joinedStr.split(".");
-  if(parts.length<3) return "—";
+  if(parts.length<3) return "-";
   let [d,m,y]=parts;
   if(y.length===2) y="20"+y;
   const from=new Date(+y,+m-1,+d);
@@ -2252,7 +2252,7 @@ function mapIncomeEntryFromApi(e){
     operatorId: e.operator_id || "",
     modelId: e.model_id || "",
     operatorName: op?.name || e.operator_name || "",
-    model: e.model_name || "—",
+    model: (e.model_name && e.model_name !== "\u2014") ? e.model_name : "-",
     type: toIncomeTypeLabel(entryTypeId, e.entry_subtype || ""),
     platform: platformOfEntry(e.entry_type, e.entry_subtype),
     typeId: entryTypeId,
@@ -2412,7 +2412,7 @@ function toIncomeStatusLabel(s){
   if(s==="rejected") return "отклонено";
   if(s==="cancel_requested") return "запрос на отмену";
   if(s==="cancelled") return "отменено";
-  return s || "—";
+  return s || "-";
 }
 
 const INCOME_TYPE_META = {
@@ -2795,7 +2795,7 @@ function payoutPeriodIncomeBreakdown(operatorUuid, periodFrom, periodTo){
 function buildModelBreakdown(entries, totalFallback=0){
   const map = new Map();
   (entries || []).forEach(e=>{
-    const name = (e.model || "—").trim() || "—";
+    const name = (e.model || "-").trim() || "-";
     const modelId = String(e.modelId || e.model_id || "").trim();
     const deletedModel = (typeof DELETED_MODELS !== "undefined" ? DELETED_MODELS : [])
       .some(m => (modelId && String(m.id || m._uuid) === modelId) || (!modelId && String(m.name || "").trim() === name));
@@ -2819,7 +2819,7 @@ function buildModelBreakdown(entries, totalFallback=0){
     if(incomeType === "alt") prev.altAmount += amt;
     else if(incomeType !== "kpi") prev.standardAmount += amt;
     prev.count += 1;
-    const typeLabel = (e.subtype ? `${e.type} · ${e.subtype}` : (e.type || "—"));
+    const typeLabel = (e.subtype ? `${e.type} · ${e.subtype}` : (e.type || "-"));
     prev.byType.set(typeLabel, (prev.byType.get(typeLabel) || 0) + amt);
     const kind = incomeKindOf(e);
     if(kind.base !== "kpi"){
@@ -3194,7 +3194,7 @@ function _mapApiExpense(e){
   const dt = e.occurred_at ? new Date(e.occurred_at) : null;
   const date = dt && !isNaN(dt.getTime())
     ? dt.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit",year:"numeric"})
-    : "—";
+    : "-";
   return {
     id: e.id,
     amount: parseFloat(e.amount || 0) || 0,
@@ -3244,12 +3244,12 @@ function buildJournalModelOptions(rows){
   const map = new Map();
   (rows || []).forEach(row=>{
     const id = String(row.modelId || "").trim();
-    const name = String(row.model || "—").trim() || "—";
+    const name = String(row.model || "-").trim() || "-";
     if(id){
       map.set(id, name);
       return;
     }
-    if(name && name !== "—") map.set(name, name);
+    if(name && name !== "-" && name !== "\u2014") map.set(name, name);
   });
   return [...map.entries()]
     .map(([id, name])=>({ id, name }))
@@ -3276,7 +3276,7 @@ function mapAdminNotificationRow(n){
     kind,
     operator: p.operator_display_name || n.operator_name || n.title || "Оператор",
     color: "#2563eb",
-    model: p.model || "—",
+    model: (p.model && p.model !== "\u2014") ? p.model : "-",
     modelId: p.model_id || "",
     type: toIncomeTypeLabel(p.type || "standard", p.subtype || ""),
     platform: platformOfEntry(p.type || "standard", p.subtype),

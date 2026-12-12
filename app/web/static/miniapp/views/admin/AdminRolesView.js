@@ -275,7 +275,7 @@ function _roleBaseOptionsHtml(base, baseId){
   const teams = (S.teamDashboard && Array.isArray(S.teamDashboard.teams)) ? S.teamDashboard.teams : [];
   const groups = typeof modelGroupsList === "function" ? modelGroupsList() : [];
   const items = base === "team" ? teams.map(t=>[t.id, t.name]) : (base === "model_group" ? groups.map(g=>[g.id, g.name]) : []);
-  return `<option value="">— выберите —</option>` + items.map(([id,name])=>`<option value="${escapeHtml(id)}" ${String(id)===String(baseId||"")?"selected":""}>${escapeHtml(name)}</option>`).join("");
+  return `<option value="">Выберите</option>` + items.map(([id,name])=>`<option value="${escapeHtml(id)}" ${String(id)===String(baseId||"")?"selected":""}>${escapeHtml(name)}</option>`).join("");
 }
 
 function showRoleSheet(roleId){
@@ -417,7 +417,7 @@ function rolesPayrollHtml(){
           </div>
           <div class="role-pay-amount ${paid ? "paid" : ""}">${money(x.amount)}</div>
         </div>
-        <div class="role-person-line">${parts || "—"}</div>
+        <div class="role-person-line">${parts || "-"}</div>
         ${x.requisites ? `<div class="role-person-line">Реквизиты: ${escapeHtml(x.requisites)}</div>` : ""}
         ${paid
           ? `<div class="role-pay-status">✓ Выплачено${x.paid_by_name ? ` · ${escapeHtml(x.paid_by_name)}` : ""}${x.paid_at && typeof fmtDT === "function" ? ` · ${fmtDT(x.paid_at)}` : ""}</div>`

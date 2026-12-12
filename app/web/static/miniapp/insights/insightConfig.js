@@ -61,7 +61,7 @@
       accent: "#450a0a",
       placeholder: {
         title: "Risk zone",
-        subtitle: "Все в норме — рисков не найдено",
+        subtitle: "Все в норме: рисков не найдено",
         icon: "🛡",
       },
       accents: {
