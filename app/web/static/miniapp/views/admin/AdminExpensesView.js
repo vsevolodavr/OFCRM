@@ -742,43 +742,81 @@ function _expenseCategoryById(id){
   return (__expenseCategoriesManaged || []).find((c)=>String(c.id) === String(id)) || null;
 }
 
+// Spec item 6 (mockup): one line per category, drag handle to reorder, pencil to edit; archive below.
 function _renderExpenseCategoriesPage(){
   const list = Array.isArray(__expenseCategoriesManaged) ? __expenseCategoriesManaged : null;
-  if(!list) return `<div class="journal-shell"><div class="journal-header"><div style="font-size:14px;font-weight:900">Категории расходов</div></div><div class="journal-list"><div style="font-size:12px;color:var(--hint);padding:12px 4px">Загрузка...</div></div></div>`;
+  const head = `<div class="journal-header ecat-head"><div class="ecat-title">Категории расходов</div><button type="button" class="ecat-new" onclick="showNewExpenseCategorySheet()">＋ Новая</button></div>`;
+  if(!list) return `<div class="journal-shell">${head}<div class="journal-list"><div class="ecat-empty">Загрузка...</div></div></div>`;
   const active = list.filter((c)=>!c.archived);
   const archived = list.filter((c)=>c.archived);
   const jsId = (c)=>escapeHtml(jsArg(String(c.id)));
-  const btn = (label, onclick, extra="")=>`<button type="button" onclick="${onclick}" style="background:none;border:none;color:var(--hint);font-size:15px;font-weight:800;padding:4px 6px;cursor:pointer;${extra}">${label}</button>`;
-  const activeRows = active.map((c, i)=>`<div style="display:flex;align-items:center;gap:4px;padding:8px 2px;border-bottom:1px solid var(--wa-50)">
-      <div style="display:flex;flex-direction:column;line-height:1">
-        ${btn("▴", `moveExpenseCategory(${jsId(c)},-1)`, i===0 ? "opacity:.25;pointer-events:none" : "")}
-        ${btn("▾", `moveExpenseCategory(${jsId(c)},1)`, i===active.length-1 ? "opacity:.25;pointer-events:none" : "")}
-      </div>
-      <div style="flex:1;min-width:0">
-        <div style="font-size:13px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(c.name)}</div>
-        <div style="font-size:10px;color:var(--hint)">${c.expenses_count ? `расходов: ${c.expenses_count}` : "расходов нет"}</div>
-      </div>
-      ${btn("✎", `showExpenseCategoryEditSheet(${jsId(c)})`, "color:var(--blue)")}
+  const activeRows = active.map((c)=>`<div class="ecat-row" data-id="${escapeHtml(String(c.id))}">
+      <span class="ecat-handle" onpointerdown="_ecatDragStart(event,this)" title="Перетащить">⋮⋮</span>
+      <span class="ecat-name">${escapeHtml(c.name)}</span>
+      ${c.expenses_count ? `<span class="ecat-cnt">${c.expenses_count}</span>` : ""}
+      <button type="button" class="ecat-edit" onclick="showExpenseCategoryEditSheet(${jsId(c)})">✎</button>
     </div>`).join("");
-  const archivedRows = archived.map((c)=>`<div style="display:flex;align-items:center;gap:8px;padding:10px 2px;border-bottom:1px solid var(--wa-50)">
-      <div style="flex:1;min-width:0">
-        <div style="font-size:13px;color:var(--hint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escapeHtml(c.name)}</div>
-        <div style="font-size:10px;color:var(--hint)">${c.expenses_count ? `расходов: ${c.expenses_count}` : "расходов нет"}</div>
-      </div>
-      <button type="button" onclick="setExpenseCategoryArchived(${jsId(c)},false)" style="background:none;border:none;color:var(--blue);font-size:12px;font-weight:800;cursor:pointer">вернуть</button>
+  const archivedRows = archived.map((c)=>`<div class="ecat-row archived">
+      <span class="ecat-name">${escapeHtml(c.name)}</span>
+      <button type="button" class="ecat-back" onclick="setExpenseCategoryArchived(${jsId(c)},false)">вернуть</button>
     </div>`).join("");
-  return `<div class="journal-shell">
-    <div class="journal-header">
-      <div style="font-size:14px;font-weight:900;margin-bottom:4px">Категории расходов</div>
-      <div style="font-size:11px;color:var(--hint)">Порядок как в форме «Прочие расходы». Архивные скрыты из формы, но остаются в отчётах.</div>
-    </div>
+  return `<div class="journal-shell">${head}
     <div class="journal-list">
-      <div class="card" style="padding:4px 12px">${activeRows || `<div style="font-size:12px;color:var(--hint);padding:12px 0">Активных категорий нет</div>`}</div>
-      ${archived.length ? `<div style="font-size:10px;font-weight:900;letter-spacing:.6px;color:var(--hint);text-transform:uppercase;margin:14px 2px 6px">Архив</div><div class="card" style="padding:4px 12px">${archivedRows}</div>` : ""}
-      <button class="sheetbtn" style="margin-top:12px" onclick="showNewExpenseCategorySheet()">＋ Новая категория</button>
+      <div class="ecat-list" id="ecat-active">${activeRows || `<div class="ecat-empty">Активных категорий нет</div>`}</div>
+      ${archived.length ? `<div class="ecat-section">Архив</div><div class="ecat-list">${archivedRows}</div>` : ""}
+      <button class="sheetbtn ecat-add" onclick="showNewExpenseCategorySheet()">＋ Новая категория</button>
     </div>
   </div>`;
 }
+
+// Drag to reorder (touch and mouse): the row follows the finger, the others make room; saved on release.
+function _ecatDragStart(e, handle){
+  const row = handle.closest(".ecat-row");
+  const box = row && row.parentElement;
+  if(!row || !box) return;
+  e.preventDefault();
+  const rows = [...box.querySelectorAll(".ecat-row")];
+  const from = rows.indexOf(row);
+  const h = row.getBoundingClientRect().height || 44;
+  const startY = e.clientY;
+  let to = from;
+  row.classList.add("dragging");
+  try{ handle.setPointerCapture(e.pointerId); }catch(_e){}
+  const move = (ev)=>{
+    const dy = ev.clientY - startY;
+    row.style.transform = `translateY(${dy}px)`;
+    to = Math.max(0, Math.min(rows.length - 1, from + Math.round(dy / h)));
+    rows.forEach((r, i)=>{
+      if(r === row) return;
+      let shift = 0;
+      if(to > from && i > from && i <= to) shift = -h;
+      if(to < from && i < from && i >= to) shift = h;
+      r.style.transform = shift ? `translateY(${shift}px)` : "";
+    });
+  };
+  const up = ()=>{
+    handle.removeEventListener("pointermove", move);
+    handle.removeEventListener("pointerup", up);
+    handle.removeEventListener("pointercancel", up);
+    rows.forEach((r)=>{ r.style.transform = ""; });
+    row.classList.remove("dragging");
+    if(to !== from) _saveExpenseCategoryOrder(from, to);
+  };
+  handle.addEventListener("pointermove", move);
+  handle.addEventListener("pointerup", up);
+  handle.addEventListener("pointercancel", up);
+}
+async function _saveExpenseCategoryOrder(from, to){
+  const active = (__expenseCategoriesManaged || []).filter((c)=>!c.archived);
+  if(from < 0 || to < 0 || from >= active.length || to >= active.length) return;
+  const moved = active.splice(from, 1)[0];
+  active.splice(to, 0, moved);
+  __expenseCategoriesManaged = active.concat((__expenseCategoriesManaged || []).filter((c)=>c.archived));
+  _refreshExpenseCategoriesPage();
+  const res = await _expenseCategoryCall(ExpenseApi.reorderCategories(active.map((c)=>c.id)));
+  if(!res.ok) toast("Порядок не сохранён");
+}
+window._ecatDragStart = _ecatDragStart;
 
 function _refreshExpenseCategoriesPage(){
   if(typeof openJournalSubpage === "function") openJournalSubpage(EXPENSE_CATEGORIES_PAGE_KEY, _renderExpenseCategoriesPage, { replace: true });

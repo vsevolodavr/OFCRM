@@ -1627,3 +1627,21 @@ input.amount-expr-invalid,input.amount-expr-invalid:focus{border-color:var(--red
 .split-pick{color:var(--blue);font-weight:900;width:14px;text-align:right}
 .split-more{width:100%;background:transparent;border:0;color:var(--blue);font-size:12px;font-weight:800;padding:9px 12px;cursor:pointer;text-align:left}
 .split-empty{color:var(--hint);font-size:13px;text-align:center;padding:16px 0}
+/* Item 6: expense categories (mockup) */
+.ecat-title{font-size:15px;font-weight:900}
+.ecat-list{background:var(--sec);border:1px solid var(--wa-80);border-radius:14px;overflow:hidden}
+.ecat-row{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 6px 0 4px;border-bottom:1px solid var(--wa-50);background:var(--sec);transition:transform .15s ease;position:relative}
+.ecat-row:last-child{border-bottom:0}
+.ecat-row.dragging{transition:none;z-index:2;box-shadow:0 6px 18px rgba(0,0,0,.35);border-radius:10px}
+.ecat-handle{color:var(--hint);font-size:14px;letter-spacing:-3px;padding:12px 8px;cursor:grab;touch-action:none;user-select:none}
+.ecat-name{flex:1;min-width:0;font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ecat-cnt{font-size:11px;color:var(--hint);font-weight:700}
+.ecat-edit{background:none;border:0;color:var(--hint);font-size:15px;padding:8px 10px;cursor:pointer}
+.ecat-row.archived{padding-left:14px}
+.ecat-row.archived .ecat-name{color:var(--hint);font-weight:600}
+.ecat-back{background:none;border:0;color:var(--blue);font-size:12px;font-weight:800;padding:8px 10px;cursor:pointer}
+.ecat-section{font-size:10px;font-weight:900;letter-spacing:.6px;color:var(--hint);text-transform:uppercase;margin:16px 4px 6px}
+.ecat-add{margin-top:14px}
+.ecat-empty{font-size:12px;color:var(--hint);padding:12px}
+.ecat-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.ecat-new{background:rgba(37,99,235,.14);border:1px solid rgba(37,99,235,.3);color:var(--blue);border-radius:999px;padding:6px 12px;font-size:12px;font-weight:800;cursor:pointer;white-space:nowrap}
