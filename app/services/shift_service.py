@@ -105,7 +105,7 @@ def submit_shift_schedule_payload(
     shift_repo.dismiss_pending_shift_notifications(operator_id)
     notif_payload = shift_submission_payload_fn(submission_id, operator_id, dates, period_start, period_end)
     op_name = notif_payload.get("operator_display_name") or "Оператор"
-    body = f"Заявка на смены {str(period_start)} — {str(period_end)} ({len(dates)} дн.)"
+    body = f"Заявка на смены {str(period_start)} - {str(period_end)} ({len(dates)} дн.)"
     title = f"Смены от {op_name}"
     shift_repo.insert_shift_admin_notification(
         submission_id=submission_id,
@@ -164,9 +164,9 @@ def resolve_shift_submission_payload(
     kind = "shift_approved" if approve else "shift_rejected"
     title = "Смены утверждены" if approve else "Смены возвращены на правку"
     body = (
-        f"Администратор утвердил смены {period_start} — {period_end}."
+        f"Администратор утвердил смены {period_start} - {period_end}."
         if approve else
-        f"Администратор вернул смены {period_start} — {period_end} на правку."
+        f"Администратор вернул смены {period_start} - {period_end} на правку."
     )
     insert_operator_notification_fn(
         op_id,

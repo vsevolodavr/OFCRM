@@ -139,7 +139,7 @@ def hard_delete_income_entry_in_conn(
     if keep_notification_id and cancel_history_payload:
         notifications_repo.mark_cancel_notification_approved(
             keep_notification_id,
-            cancel_history_title or f"Отмена · {cancel_history_payload.get('model') or '—'} · ${float(cancel_history_payload.get('amount') or amount):.2f}",
+            cancel_history_title or f"Отмена · {cancel_history_payload.get('model') or '-'} · ${float(cancel_history_payload.get('amount') or amount):.2f}",
             cancel_history_body or "Платеж удален.",
             json.dumps(cancel_history_payload),
             conn=conn,

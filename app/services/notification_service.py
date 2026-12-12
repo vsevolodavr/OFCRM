@@ -76,7 +76,7 @@ def enrich_notification_history_model_refs(rows, to_str_fn):
     lookup = {
         to_str_fn(item.get("id")): {
             "model_id": to_str_fn(item.get("model_id")),
-            "model_name": (item.get("model_name") or "").strip() or "—",
+            "model_name": (item.get("model_name") or "").strip() or "-",
         }
         for item in lookup_rows
     }
@@ -183,7 +183,7 @@ def _build_synthetic_history_rows(income_rows, notif_income_ids, to_str_fn, *, i
         payload = {
             "entry_id": entry_id,
             "amount": float(row.get("amount") or 0),
-            "model": row.get("model_name") or "—",
+            "model": row.get("model_name") or "-",
             "model_id": to_str_fn(row.get("model_id") or ""),
             "type": row.get("entry_type") or "standard",
             "subtype": row.get("entry_subtype") or "",
@@ -519,7 +519,7 @@ def approve_notification_payload(
                     conn,
                     keep_notification_id=notif_id,
                     cancel_history_payload=cancel_history_payload,
-                    cancel_history_title=f"Отмена · {payload.get('model') or '—'} · ${float(payload.get('amount') or 0):.2f}",
+                    cancel_history_title=f"Отмена · {payload.get('model') or '-'} · ${float(payload.get('amount') or 0):.2f}",
                     cancel_history_body="Платеж удален после подтверждения отмены.",
                     cleanup_screen_token_fn=cleanup_screen_token_fn,
                     insert_operator_notification_fn=insert_operator_notification_fn,

@@ -124,7 +124,7 @@ def income_totals_by_type(where_sql: str, params: tuple):
 def income_totals_by_model(where_sql: str, params: tuple):
     return pg_fetch(
         f"""SELECT ie.model_id,
-                  COALESCE(m.name, '—') AS model_name,
+                  COALESCE(m.name, '-') AS model_name,
                   m.is_active AS model_is_active,
                   COALESCE(SUM(ie.amount),0) AS amount,
                   COUNT(*) AS count
@@ -140,7 +140,7 @@ def income_totals_by_model(where_sql: str, params: tuple):
 def income_standard_totals_by_model(where_sql: str, params: tuple):
     return pg_fetch(
         f"""SELECT ie.model_id,
-                  COALESCE(m.name, '—') AS model_name,
+                  COALESCE(m.name, '-') AS model_name,
                   COALESCE(SUM(ie.amount),0) AS amount,
                   COUNT(*) AS count
            FROM income_entries ie

@@ -1262,7 +1262,7 @@ def list_admin_screens():
             "entry_id": _str(r.get("id")),
             "operator_id": _str(r.get("operator_id")),
             "operator_name": r.get("operator_name") or "Оператор",
-            "model_name": r.get("model_name") or "—",
+            "model_name": r.get("model_name") or "-",
             "entry_type": r.get("entry_type") or "",
             "entry_subtype": r.get("entry_subtype") or "",
             "amount": r.get("amount") or 0,
@@ -2463,7 +2463,7 @@ def cancel_income(entry_id):
         "entry_id": _str(entry["id"]),
         "operator_id": _str(entry["operator_id"]),
         "amount": float(entry.get("amount") or 0),
-        "model": (model or {}).get("name") or "—",
+        "model": (model or {}).get("name") or "-",
         "type": entry.get("entry_type") or "",
         "subtype": entry.get("entry_subtype") or "",
         "cancel": True,
@@ -2483,12 +2483,12 @@ def cancel_income(entry_id):
     income_repo.insert_admin_income_notification(
         _str(entry["id"]),
         _str(entry["operator_id"]),
-        f"Запрос на отмену · {(model or {}).get('name') or '—'} · ${float(entry.get('amount') or 0):.2f}",
+        f"Запрос на отмену · {(model or {}).get('name') or '-'} · ${float(entry.get('amount') or 0):.2f}",
         f"{op_data.get('display_name') or 'Оператор'} запросил отмену платежа",
         json.dumps(payload),
     )
     _notify_admins_bot(
-        f"Запрос на отмену · {(model or {}).get('name') or '—'} · ${float(entry.get('amount') or 0):.2f}",
+        f"Запрос на отмену · {(model or {}).get('name') or '-'} · ${float(entry.get('amount') or 0):.2f}",
         f"{op_data.get('display_name') or 'Оператор'} запросил отмену платежа",
         payload,
     )
@@ -2606,7 +2606,7 @@ def admin_notifications_history():
         payload = {
             "entry_id": entry_id,
             "amount": float(r.get("amount") or 0),
-            "model": r.get("model_name") or "—",
+            "model": r.get("model_name") or "-",
             "type": r.get("entry_type") or "standard",
             "subtype": r.get("entry_subtype") or "",
             "operator_tg_id": r.get("operator_tg_id"),
@@ -2798,7 +2798,7 @@ def operator_notifications_history():
         payload = {
             "entry_id": entry_id,
             "amount": float(r.get("amount") or 0),
-            "model": r.get("model_name") or "—",
+            "model": r.get("model_name") or "-",
             "type": r.get("entry_type") or "standard",
             "subtype": r.get("entry_subtype") or "",
             "operator_tg_id": r.get("operator_tg_id"),

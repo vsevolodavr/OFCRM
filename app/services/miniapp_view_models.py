@@ -376,7 +376,7 @@ def _analytics_period_payload(scope, period: str, *, operator_payload=None, mode
                 "deleted": not bool(row.get("operator_is_active", True)),
                 "photo_url": str(row.get("photo_url") or "").strip(),
                 "avatar_color": str(row.get("avatar_color") or "").strip(),
-                "meta": str(row.get("alt_label") or "—"),
+                "meta": str(row.get("alt_label") or "-"),
             }
             for row in operator_rows
         ]
@@ -783,7 +783,7 @@ def _operator_day_meta(row: dict) -> str:
         parts.append("OnlyFans")
     if alt > 0:
         parts.append(alt_label or "Crypto")
-    return " · ".join(parts) if parts else "—"
+    return " · ".join(parts) if parts else "-"
 
 
 def _dashboard_day_operators(
@@ -1215,7 +1215,7 @@ def _build_dashboard_payload(scope, *, operator_payload=None, model_payload=None
         {
             "name": str(row.get("operator_name") or "Оператор"),
             "amount": round(float(row.get("amount") or 0)),
-            "meta": str(row.get("alt_label") or "—"),
+            "meta": str(row.get("alt_label") or "-"),
             "photo_url": str(row.get("photo_url") or "").strip(),
             "avatar_color": str(row.get("avatar_color") or "").strip(),
             "delta_pct": None,
@@ -1234,7 +1234,7 @@ def _build_dashboard_payload(scope, *, operator_payload=None, model_payload=None
                 **row,
                 "name": row.get("name") or "Оператор",
                 "amount": round(float(row.get("amount") or 0)),
-                "meta": row.get("meta") or "—",
+                "meta": row.get("meta") or "-",
                 "delta_pct": None,
                 "bar_pct": 0,
             }
@@ -1255,7 +1255,7 @@ def _build_dashboard_payload(scope, *, operator_payload=None, model_payload=None
                 **row,
                 "name": row.get("name") or "Оператор",
                 "amount": round(float(row.get("amount") or 0)),
-                "meta": row.get("meta") or "—",
+                "meta": row.get("meta") or "-",
                 "delta_pct": None,
                 "bar_pct": 0,
             }
@@ -1305,7 +1305,7 @@ def _build_dashboard_payload(scope, *, operator_payload=None, model_payload=None
         channels.append(
             {
                 "key": str(row.get("channel_key") or ""),
-                "label": str(row.get("label") or "—"),
+                "label": str(row.get("label") or "-"),
                 "amount": amount,
                 "pct": int(round(amount / channel_total * 100)) if channel_total > 0 else 0,
             }
@@ -1349,7 +1349,7 @@ def _build_dashboard_payload(scope, *, operator_payload=None, model_payload=None
         alerts.append({
             "tone": "info",
             "icon": "🔵",
-            "title": f"{bottom_op.get('name') or 'Оператор'} — минимум за период",
+            "title": f"{bottom_op.get('name') or 'Оператор'}: минимум за период",
             "desc": f"{int(float(bottom_op.get('amount') or 0)):,}".replace(",", " ") + "$",
             "time": current_label,
         })
@@ -1357,7 +1357,7 @@ def _build_dashboard_payload(scope, *, operator_payload=None, model_payload=None
         alerts.append({
             "tone": "warn",
             "icon": "🟡",
-            "title": f"{bottom_model.get('name') or 'Модель'} — аутсайдер периода",
+            "title": f"{bottom_model.get('name') or 'Модель'}: аутсайдер периода",
             "desc": f"{int(float(bottom_model.get('amount') or 0)):,}".replace(",", " ") + "$",
             "time": current_label,
         })
@@ -1366,7 +1366,7 @@ def _build_dashboard_payload(scope, *, operator_payload=None, model_payload=None
             "tone": "info",
             "icon": "🔵",
             "title": "Нет алертов за период",
-            "desc": f"{current_label}: {period_from} — {data_to}",
+            "desc": f"{current_label}: {period_from} - {data_to}",
             "time": current_label,
         })
 
