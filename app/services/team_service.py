@@ -157,7 +157,7 @@ def _filter_assignable_operators(scope, operators: list[dict], manageable_team_i
 
 
 def _build_teamlead_assignments(active_teams: list[dict]) -> dict[str, list[dict]]:
-    """Map teamlead user_id -> teams where payload.teamlead_user_id is set."""
+    """Map teamlead user_id -> teams he leads (a team may have several teamleads)."""
     out: dict[str, list[dict]] = {}
     for team in active_teams or []:
         team_id = _str(team.get("id"))
@@ -166,12 +166,10 @@ def _build_teamlead_assignments(active_teams: list[dict]) -> dict[str, list[dict
         payload = team.get("payload_json") or {}
         if not isinstance(payload, dict):
             payload = {}
-        lead_id = _str(payload.get("teamlead_user_id") or "")
-        if not lead_id:
-            continue
-        out.setdefault(lead_id, []).append(
-            {"id": team_id, "name": team.get("name") or "Команда"}
-        )
+        for lead_id in teams_repo.team_lead_ids(payload):
+            out.setdefault(lead_id, []).append(
+                {"id": team_id, "name": team.get("name") or "Команда"}
+            )
     for lead_id in out:
         out[lead_id].sort(key=lambda x: (x.get("name") or "").lower())
     return out
@@ -421,8 +419,11 @@ def _team_payload(team, members, goal, targets, kpi_targets_map, metrics, operat
     can_lead_set_goal = bool(payload.get("can_lead_set_goal", True))
     can_lead_set_kpi = bool(payload.get("can_lead_set_kpi", True))
     can_lead_set_period = bool(payload.get("can_lead_set_period", True))
-    teamlead_user_id = _str(payload.get("teamlead_user_id") or "")
+    # A team may have several teamleads; "teamlead" stays the first one for older screens.
+    teamlead_user_ids = [x for x in teams_repo.team_lead_ids(payload) if x in teamlead_users_by_id]
+    teamlead_user_id = teamlead_user_ids[0] if teamlead_user_ids else _str(payload.get("teamlead_user_id") or "")
     teamlead = _teamlead_payload(teamlead_users_by_id.get(teamlead_user_id))
+    teamleads = [_teamlead_payload(teamlead_users_by_id.get(x)) for x in teamlead_user_ids]
     return {
         "id": team_id,
         "name": team.get("name") or "",
@@ -436,6 +437,8 @@ def _team_payload(team, members, goal, targets, kpi_targets_map, metrics, operat
         "can_lead_set_period": can_lead_set_period,
         "teamlead_user_id": teamlead_user_id,
         "teamlead": teamlead,
+        "teamlead_user_ids": teamlead_user_ids,
+        "team_leads": [x for x in teamleads if x],
         "bonus_scheme": str(payload.get("bonus_scheme") or "none"),  # spec item 9
         "goal": {
             "id": goal_id,
@@ -814,9 +817,19 @@ def save_team_payload(data: dict, scope, user_id: str):
     can_lead_set_kpi = bool(data.get("can_lead_set_kpi", True))
     can_lead_set_period = bool(data.get("can_lead_set_period", True))
     teamlead_user_id = (data.get("teamlead_user_id") or "").strip()
-    if teamlead_user_id:
+    if isinstance(data.get("teamlead_user_ids"), list):
+        teamlead_user_ids = [str(x or "").strip() for x in data["teamlead_user_ids"] if str(x or "").strip()]
+        teamlead_user_id = teamlead_user_ids[0] if teamlead_user_ids else ""
+    else:
+        # A client that knows only one teamlead: it sets the first one, the other teamleads stay.
+        teamlead_user_ids = [teamlead_user_id] if teamlead_user_id else []
+        if team_id and teamlead_user_id:
+            current = teams_repo.get_team(team_id) or {}
+            teamlead_user_ids += teams_repo.team_lead_ids(current.get("payload_json") or {})[1:]
+    teamlead_user_ids = list(dict.fromkeys(teamlead_user_ids))
+    if teamlead_user_ids:
         active_teamlead_ids = {_str(u.get("id")) for u in teams_repo.list_active_teamlead_users()}
-        if teamlead_user_id not in active_teamlead_ids:
+        if any(x not in active_teamlead_ids for x in teamlead_user_ids):
             return {"ok": False, "error": "teamlead_user_not_available"}, 409
     if team_id:
         team = teams_repo.update_team(
@@ -827,6 +840,7 @@ def save_team_payload(data: dict, scope, user_id: str):
             can_lead_manage,
             user_id,
             teamlead_user_id,
+            teamlead_user_ids=teamlead_user_ids,
             can_lead_set_goal=can_lead_set_goal,
             can_lead_set_kpi=can_lead_set_kpi,
             can_lead_set_period=can_lead_set_period,
@@ -842,6 +856,7 @@ def save_team_payload(data: dict, scope, user_id: str):
             can_lead_manage,
             user_id,
             teamlead_user_id,
+            teamlead_user_ids=teamlead_user_ids,
             can_lead_set_goal=can_lead_set_goal,
             can_lead_set_kpi=can_lead_set_kpi,
             can_lead_set_period=can_lead_set_period,

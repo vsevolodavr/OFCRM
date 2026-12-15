@@ -110,7 +110,7 @@
     return '<article class="' + cls + '"' + click + ' style="--team-color:' + color + ";--pct:" + pct + ";--p:" + (pct / 100) + '">' +
       '<div class="cx-team-glow" aria-hidden="true"></div>' +
       '<header class="cx-team-top"><div class="cx-team-av">' + teamAvatarHtml(team, 46) + "</div>" +
-      '<div class="cx-team-id"><b>' + ownerTeamNameV2(team) + "</b><small>Тимлид: " + ownerTeamLeadNameV2(team) + " · " + ops.length + " оп.</small></div>" +
+      '<div class="cx-team-id"><b>' + ownerTeamNameV2(team) + "</b><small>" + ownerTeamLeadLabelV2(team) + " · " + ops.length + " оп.</small></div>" +
       '<div class="cx-team-ring">' + ring(pct, 52) + "<span>" + pct + "<em>%</em></span></div></header>" +
       '<div class="cx-team-nums"><div><small>Внесено</small><b class="cx-count" data-k="team-' + team.id + '">' + fmtMoneyByRole(earned, "earned", earned, target) + "</b></div>" +
       '<div class="cx-team-goal"><small>Цель</small><b>' + fmtMoneyByRole(target, "goal", earned, target) + "</b></div>" +

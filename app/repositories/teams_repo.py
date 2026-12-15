@@ -90,9 +90,10 @@ def list_team_ids_for_teamlead_user(user_id: str):
         """SELECT id
            FROM miniapp_teams
            WHERE is_active=true
-             AND payload_json->>'teamlead_user_id'=%s
+             AND (payload_json->>'teamlead_user_id'=%s
+                  OR COALESCE(payload_json->'teamlead_user_ids', '[]'::jsonb) ? %s)
            ORDER BY sort_order, name""",
-        (str(user_id),),
+        (str(user_id), str(user_id)),
     )
     return tuple(str(r["id"]) for r in rows if r.get("id"))
 
@@ -245,18 +246,54 @@ def list_operator_period_metrics(operator_ids: list[str] | tuple[str, ...], date
     )
 
 
+def team_lead_ids(payload) -> list[str]:
+    """Teamleads of a team (several are allowed). ``teamlead_user_ids`` is the list; ``teamlead_user_id``
+    keeps the first one, so code that knows only one teamlead keeps working."""
+    if not isinstance(payload, dict):
+        return []
+    out: list[str] = []
+    raw = payload.get("teamlead_user_ids")
+    for x in (raw if isinstance(raw, list) else []):
+        x = str(x or "").strip()
+        if x and x not in out:
+            out.append(x)
+    first = str(payload.get("teamlead_user_id") or "").strip()
+    if first and first not in out:
+        out.insert(0, first)
+    return out
+
+
+def lead_match_sql(team_alias: str, user_id_sql: str) -> str:
+    """SQL condition: the user (SQL text expression) is one of the teamleads of the team."""
+    p = f"{team_alias}.payload_json"
+    return (f"({p}->>'teamlead_user_id' = {user_id_sql} "
+            f"OR COALESCE({p}->'teamlead_user_ids', '[]'::jsonb) ? {user_id_sql})")
+
+
+def _clean_lead_ids(teamlead_user_id: str | None, teamlead_user_ids=None) -> list[str]:
+    out: list[str] = []
+    for x in [teamlead_user_id, *(teamlead_user_ids or [])]:
+        x = str(x or "").strip()
+        if x and x not in out:
+            out.append(x)
+    return out
+
+
 def _team_payload_dict(
     can_lead_manage: bool,
     teamlead_user_id: str | None,
     *,
+    teamlead_user_ids=None,
     can_lead_set_goal: bool = True,
     can_lead_set_kpi: bool = True,
     can_lead_set_period: bool = True,
     photo_url: str = "",
 ):
+    lead_ids = _clean_lead_ids(teamlead_user_id, teamlead_user_ids)
     data = {
         "can_lead_manage_members": bool(can_lead_manage),
-        "teamlead_user_id": str(teamlead_user_id or ""),
+        "teamlead_user_id": lead_ids[0] if lead_ids else "",
+        "teamlead_user_ids": lead_ids,
         "can_lead_set_goal": bool(can_lead_set_goal),
         "can_lead_set_kpi": bool(can_lead_set_kpi),
         "can_lead_set_period": bool(can_lead_set_period),
@@ -274,6 +311,7 @@ def create_team(
     owner_user_id: str,
     teamlead_user_id: str | None = None,
     *,
+    teamlead_user_ids=None,
     can_lead_set_goal: bool = True,
     can_lead_set_kpi: bool = True,
     can_lead_set_period: bool = True,
@@ -283,6 +321,7 @@ def create_team(
         _team_payload_dict(
             can_lead_manage,
             teamlead_user_id,
+            teamlead_user_ids=teamlead_user_ids,
             can_lead_set_goal=can_lead_set_goal,
             can_lead_set_kpi=can_lead_set_kpi,
             can_lead_set_period=can_lead_set_period,
@@ -306,6 +345,7 @@ def update_team(
     user_id: str,
     teamlead_user_id: str | None = None,
     *,
+    teamlead_user_ids=None,
     can_lead_set_goal: bool = True,
     can_lead_set_kpi: bool = True,
     can_lead_set_period: bool = True,
@@ -318,6 +358,7 @@ def update_team(
     patch = _team_payload_dict(
         can_lead_manage,
         teamlead_user_id,
+        teamlead_user_ids=teamlead_user_ids,
         can_lead_set_goal=can_lead_set_goal,
         can_lead_set_kpi=can_lead_set_kpi,
         can_lead_set_period=can_lead_set_period,

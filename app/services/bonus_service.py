@@ -505,6 +505,7 @@ def _fix_row_out(r: dict) -> dict:
         "times_fixed": int(r.get("times_fixed") or 1),
         "scheme": r.get("scheme") or "",
         "lead_uid": r.get("lead_uid") or "",
+        "lead_uids": _lead_ids(r),
     }
 
 
@@ -513,6 +514,7 @@ _FIX_SELECT = """
            mo.name AS model_name,
            t.id::text AS team_id, t.name AS team_name, COALESCE(t.payload_json->>'bonus_scheme','none') AS scheme,
            t.payload_json->>'teamlead_user_id' AS lead_uid,
+           t.payload_json->'teamlead_user_ids' AS lead_uids,
            (SELECT COALESCE(SUM(i.amount),0) FROM income_entries i
              WHERE i.operator_id=f.operator_id AND i.status='approved' AND i.entry_type IN ('standard','alt')
                AND f.status <> 'rejected'
@@ -643,8 +645,11 @@ def approver_error(entry: dict, user_id: str, conn=None) -> str | None:
     if scheme == "king":
         return "king_events_owner_only"
     if scheme == "tiger":
-        lead = pg_one("SELECT payload_json->>'teamlead_user_id' AS uid FROM miniapp_teams WHERE id::text=%s", (str(team_id),), conn=conn) or {}
-        if lead.get("uid") and lead["uid"] != str(user_id):
+        from app.repositories.teams_repo import team_lead_ids
+
+        team = pg_one("SELECT payload_json FROM miniapp_teams WHERE id::text=%s", (str(team_id),), conn=conn) or {}
+        leads = team_lead_ids(team.get("payload_json") or {})
+        if leads and str(user_id) not in leads:
             return "not_your_chatter"
     return None
 
@@ -950,15 +955,24 @@ def my_payload(operator_id: str):
     s["fixations"] = list_fixations(operator_id=operator_id, statuses=list(OPEN_FIX_STATUSES), limit=100)
     for r in s["fixations"]:
         r.pop("lead_uid", None)
+        r.pop("lead_uids", None)
     s["shift_kpi"] = shift_kpi_state(operator_id)
     s["back_days"] = int(rules()["back_days"])
     return {"ok": True, "bonus": s}, 200
 
 
+def _lead_ids(row: dict) -> list[str]:
+    """Teamleads of the fixation's team (a team may have several)."""
+    from app.repositories.teams_repo import team_lead_ids
+
+    return team_lead_ids({"teamlead_user_id": row.get("lead_uid"), "teamlead_user_ids": row.get("lead_uids")})
+
+
 def can_decide_row(row: dict, scope) -> bool:
     if getattr(scope, "is_owner", False):
         return True
-    return row.get("scheme") == "tiger" and (not row.get("lead_uid") or row.get("lead_uid") == str(getattr(scope, "user_id", "")))
+    leads = row.get("lead_uids") if isinstance(row.get("lead_uids"), list) else _lead_ids(row)
+    return row.get("scheme") == "tiger" and (not leads or str(getattr(scope, "user_id", "")) in leads)
 
 
 def fixations_payload(scope, mine: bool = False):
@@ -972,6 +986,7 @@ def fixations_payload(scope, mine: bool = False):
     for r in rows:
         r["can_decide"] = can_decide_row(r, scope)
         r.pop("lead_uid", None)
+        r.pop("lead_uids", None)
     teams = pg_fetch("SELECT id::text AS id, name FROM miniapp_teams WHERE is_active ORDER BY sort_order, name") or []
     return {"ok": True, "fixations": rows, "teams": teams, "mine": team_ids is not None,
             "can_switch": bool(own) and not getattr(scope, "is_owner", False)}, 200
@@ -991,6 +1006,7 @@ def operator_payload(operator_id: str):
     s["fixations"] = list_fixations(operator_id=operator_id, statuses=list(OPEN_FIX_STATUSES), limit=100)
     for r in s["fixations"]:
         r.pop("lead_uid", None)
+        r.pop("lead_uids", None)
     return {"ok": True, "bonus": s}, 200
 
 
@@ -1347,7 +1363,8 @@ def send_period_results(period: dict):
 
     ids = set(OWNER_TELEGRAM_IDS)
     for t in pg_fetch("""SELECT DISTINCT u.telegram_id FROM miniapp_teams t
-                         JOIN app_users u ON u.id::text = t.payload_json->>'teamlead_user_id'
+                         JOIN app_users u ON (u.id::text = t.payload_json->>'teamlead_user_id'
+                              OR COALESCE(t.payload_json->'teamlead_user_ids', '[]'::jsonb) ? u.id::text)
                          WHERE t.is_active AND u.telegram_id IS NOT NULL""") or []:
         ids.add(t["telegram_id"])
     for cid in ids:

@@ -503,7 +503,12 @@ async function onOwnerTeamPhotoPickedV2(ev){
     toast("Не удалось обработать фото");
   }
 }
-function ownerTeamLeadNameV2(team){ return teamLead(team)?.name || "не назначен"; }
+function teamLeadsList(team){
+  const list = Array.isArray(team?.team_leads) ? team.team_leads.filter(Boolean) : [];
+  return list.length ? list : (teamLead(team) ? [teamLead(team)] : []);
+}
+function ownerTeamLeadNameV2(team){ const names = teamLeadsList(team).map(u=>u.name).filter(Boolean); return names.length ? names.join(", ") : "не назначен"; }
+function ownerTeamLeadLabelV2(team){ return (teamLeadsList(team).length > 1 ? "Тимлиды: " : "Тимлид: ") + ownerTeamLeadNameV2(team); }
 function ownerTeamMemberTargetV2(op){ return Number(op?.target_amount || 0); }
 function ownerTeamMemberStandardV2(op){ return Number(op?.metrics?.standard_amount || 0); }
 function ownerTeamMemberAltV2(op){ return Number(op?.metrics?.alt_amount || 0); }
@@ -1364,7 +1369,7 @@ function renderTeamCardShell(team, bottomHtml="", opts={}){
     <div class="team-card-head">
       <div class="team-card-head-avatar">${teamAvatarHtml(team, 40)}</div>
       <div class="team-card-head-title"><div class="team-card-title-row"><div class="team-name">${ownerTeamNameV2(team)}</div></div></div>
-      <div class="team-card-head-sub small muted">Тимлид: ${ownerTeamLeadNameV2(team)} - ${ops.length} операторов</div>
+      <div class="team-card-head-sub small muted">${ownerTeamLeadLabelV2(team)} - ${ops.length} операторов</div>
       ${renderTeamCardHeadMeta(team, { detailActions: o.detailActions || "" })}
     </div>
     ${renderTeamCardGoalRow(team)}
@@ -1508,14 +1513,16 @@ function showOwnerTeamSheetV2(teamId=""){
   const period=d.period || {};
   const team=teams.find(t=>String(t.id)===String(teamId)) || null;
   const selected = new Set(team ? teamOps(team).map(o=>String(o.operator_id)) : []);
-  const leadId = team?.teamlead_user_id || teamLead(team)?.user_id || "";
+  const leadIds = Array.isArray(team?.teamlead_user_ids) && team.teamlead_user_ids.length
+    ? team.teamlead_user_ids.map(String)
+    : [String(team?.teamlead_user_id || teamLead(team)?.user_id || "")].filter(Boolean);
   S.ownerTeamDraftV3={
     id:team?.id||"",
     name:team?.name||"",
     icon:team?.avatar||teamInitial(team||{name:"N"}),
     photoUrl:team?.photo_url||"",
     color:team?.color||"#60a5fa",
-    lead:String(leadId || teamleads[0]?.user_id || ""),
+    leads:team ? leadIds : [String(teamleads[0]?.user_id || "")].filter(Boolean),
     goal:Math.round(teamGoalAmount(team||{}))||10000,
     dateFrom:String(team?.goal?.date_from || period.date_from || toIsoDate(new Date())),
     dateTo:String(team?.goal?.date_to || period.date_to || toIsoDate(new Date())),
@@ -1553,7 +1560,8 @@ function renderOwnerTeamSheetV2(){
     const suffix = others.length
       ? ` (${others.length} ${others.length===1?"команда":"команд"}: ${others.map(t=>t.name).join(", ")})`
       : "";
-    return `<option value="${u.user_id}" ${String(u.user_id)===String(d.lead)?"selected":""}>${u.name}${suffix}</option>`;
+    const on = d.leads.includes(String(u.user_id));
+    return `<div class="lead-permission ${on?'on':''}" onclick="toggleOwnerDraftLeadV2('${u.user_id}')"><div style="flex:1;min-width:0"><div class="lead-permission-title">${u.name}</div>${suffix?`<div class="lead-permission-note">${suffix.replace(/^ \(|\)$/g,"")}</div>`:""}</div><div class="lead-permission-check">${on?'✓':''}</div></div>`;
   }).join("");
   const leadHint = `<div class="mini muted" style="margin-top:6px">Тимлид может вести несколько команд одновременно.</div>`;
   const disbandBlock = d.id
@@ -1576,7 +1584,7 @@ function renderOwnerTeamSheetV2(){
     <input type="file" id="owner-team-photo-input" accept="image/*" style="display:none" onchange="onOwnerTeamPhotoPickedV2(event)">
     </div>
     <div class="field"><label>Цвет</label><div class="swatches">${["#60a5fa","#f59e0b","#4ade80","#f87171","#a78bfa","#ec4899"].map(c=>`<button class="swatch ${d.color===c?'active':''}" style="background:${c}" onclick="S.ownerTeamDraftV3.color='${c}';renderOwnerTeamSheetV2()"></button>`).join("")}</div></div>
-    <div class="field"><label>Тимлид</label><select class="input" onchange="S.ownerTeamDraftV3.lead=this.value"><option value="">Не назначен</option>${leads}</select>${leadHint}</div>
+    <div class="field"><label>Тимлиды</label>${leads || `<div class="mini muted">Тимлидов пока нет</div>`}${leadHint}</div>
     <div class="lead-permission ${d.canLeadManage?'on':''}" onclick="S.ownerTeamDraftV3.canLeadManage=!S.ownerTeamDraftV3.canLeadManage;renderOwnerTeamSheetV2()"><div style="flex:1;min-width:0"><div class="lead-permission-title">Тимлид выбирает состав</div><div class="lead-permission-note">если выключено: состав задает owner прямо сейчас</div></div><div class="lead-permission-check">${d.canLeadManage?'✓':''}</div></div>
     ${d.canLeadManage ? "" : `<div class="between" style="margin:10px 0 8px"><div><b style="font-size:13px">Операторы</b><div class="mini muted">Выбрано: ${d.members.size}</div></div></div>
     <div class="split" style="margin:10px 0"><button class="btn dark" onclick="S.ownerTeamDraftV3.filter='all';S.ownerTeamDraftV3.operatorPage=0;renderOwnerTeamSheetV2()">Все</button><button class="btn dark" onclick="S.ownerTeamDraftV3.filter='free';S.ownerTeamDraftV3.operatorPage=0;renderOwnerTeamSheetV2()">Без команды</button></div><input class="input" placeholder="Поиск оператора" value="${d.q}" oninput="S.ownerTeamDraftV3.q=this.value;S.ownerTeamDraftV3.operatorPage=0;renderOwnerTeamSheetV2()" style="margin-bottom:8px">${pageOps.map(o=>{const busy=!!o.current_team_name && String(o.current_team_id)!==String(d.id||""); return `<div class="operator-row ${d.members.has(String(o.operator_id))?'selected':''} ${busy?'disabled':''}" style="--draft-color:${d.color}" onclick="toggleOwnerDraftMemberV2('${o.operator_id}', ${busy?'true':'false'})"><div class="check">${d.members.has(String(o.operator_id))?'✓':''}</div>${personAva(o, 28, d.color)}<div style="flex:1"><b>${o.name}</b><div class="mini muted">${o.current_team_name?`Сейчас: ${o.current_team_name}`:'без команды'}</div></div>${busy?'<span class="badge orange">занят</span>':''}</div>`}).join("")}<div class="between" style="margin:8px 0 10px"><button class="btn dark" onclick="S.ownerTeamDraftV3.operatorPage=Math.max(0,(S.ownerTeamDraftV3.operatorPage||0)-1);renderOwnerTeamSheetV2()" style="width:72px;padding:8px">&larr;</button><div class="badge blue">${d.operatorPage+1}/${totalPages}</div><button class="btn dark" onclick="S.ownerTeamDraftV3.operatorPage=Math.min(${totalPages-1},(S.ownerTeamDraftV3.operatorPage||0)+1);renderOwnerTeamSheetV2()" style="width:72px;padding:8px">&rarr;</button></div>`}
@@ -1586,6 +1594,7 @@ function renderOwnerTeamSheetV2(){
     ${disbandBlock}
     </div>`, {fullscreen:true});
 }
+function toggleOwnerDraftLeadV2(id){ const d=S.ownerTeamDraftV3; id=String(id); d.leads = d.leads.includes(id) ? d.leads.filter(x=>x!==id) : [...d.leads, id]; renderOwnerTeamSheetV2(); }
 function toggleOwnerDraftMemberV2(id,busy=false){ if(busy){ toast("Оператор уже занят в другой команде"); return; } const d=S.ownerTeamDraftV3; d.members.has(String(id)) ? d.members.delete(String(id)) : d.members.add(String(id)); renderOwnerTeamSheetV2(); }
 function ownerDraftTargetsV2(){ const d=S.ownerTeamDraftV3; const selected=Array.from(d.members); const goal=d.canLeadSetGoal?0:Number(d.goal||0); const each=selected.length?Math.floor(goal/selected.length):0; return selected.map((operator_id,idx)=>({operator_id,target_amount:idx===selected.length-1?goal-each*(selected.length-1):each,target_kpi:0})); }
 function buildOwnerTeamSaveGoalPayload(d, targets){
@@ -1607,7 +1616,7 @@ function buildOwnerTeamSaveGoalPayload(d, targets){
 async function saveOwnerTeamFormV2(){
   const d=S.ownerTeamDraftV3, targets=ownerDraftTargetsV2();
   if(d.dateFrom && d.dateTo && d.dateFrom > d.dateTo && !d.canLeadSetPeriod){ toast("Дата окончания не может быть раньше начала"); return; }
-  const payload={id:d.id||undefined,name:d.name||"Новая команда",color:d.color,avatar:d.icon,photo_url:d.photoUrl||"",teamlead_user_id:d.lead,can_lead_manage_members:d.canLeadManage,can_lead_set_goal:d.canLeadSetGoal,can_lead_set_kpi:d.canLeadSetKpi,can_lead_set_period:d.canLeadSetPeriod,operator_ids:targets.map(t=>t.operator_id)};
+  const payload={id:d.id||undefined,name:d.name||"Новая команда",color:d.color,avatar:d.icon,photo_url:d.photoUrl||"",teamlead_user_id:d.leads[0]||"",teamlead_user_ids:d.leads,can_lead_manage_members:d.canLeadManage,can_lead_set_goal:d.canLeadSetGoal,can_lead_set_kpi:d.canLeadSetKpi,can_lead_set_period:d.canLeadSetPeriod,operator_ids:targets.map(t=>t.operator_id)};
   const goalPayload=buildOwnerTeamSaveGoalPayload(d, targets);
   if(goalPayload) payload.goal=goalPayload;
   const r=await TeamApi.saveTeam(payload); const res=await r.json().catch(()=>({}));

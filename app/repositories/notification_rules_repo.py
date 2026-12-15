@@ -81,7 +81,8 @@ def target_teamlead_users(team_id: str | None):
     return pg_fetch(
         """SELECT u.id, u.telegram_id, u.display_name
            FROM miniapp_teams t
-           JOIN app_users u ON u.id::text=t.payload_json->>'teamlead_user_id'
+           JOIN app_users u ON (u.id::text=t.payload_json->>'teamlead_user_id'
+                                OR COALESCE(t.payload_json->'teamlead_user_ids', '[]'::jsonb) ? u.id::text)
            WHERE t.id=%s
              AND t.is_active=true
              AND u.status='active'""",

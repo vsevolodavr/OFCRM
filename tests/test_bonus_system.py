@@ -220,3 +220,39 @@ def test_shifts_before_the_bonus_release_are_not_offered():
     with mock.patch.object(b, "_now", return_value=now), mock.patch.object(b, "rules", return_value=json_rules()), \
          mock.patch.object(b, "_bonus_released_at", return_value=released):
         assert b._shift_fix_window_start() == released
+
+
+# ---------------------------------------------------------------- several teamleads per team
+
+def test_team_lead_ids_reads_the_list_and_the_old_single_field():
+    from app.repositories.teams_repo import team_lead_ids, _team_payload_dict
+
+    assert team_lead_ids({"teamlead_user_id": "a"}) == ["a"]
+    assert team_lead_ids({"teamlead_user_id": "a", "teamlead_user_ids": ["a", "b", "b", ""]}) == ["a", "b"]
+    assert team_lead_ids({}) == []
+    payload = _team_payload_dict(True, "", teamlead_user_ids=["b", "c"])
+    assert payload["teamlead_user_id"] == "b" and payload["teamlead_user_ids"] == ["b", "c"]
+
+
+def test_every_teamlead_of_a_tiger_team_can_approve_its_chatters():
+    entry = {"entry_subtype": "x", "operator_id": "op1"}
+    team = {"payload_json": {"teamlead_user_id": "lead1", "teamlead_user_ids": ["lead1", "lead2"]}}
+
+    def one(sql, params=(), conn=None):
+        return {"telegram_id": 1} if "app_users" in sql else team
+
+    with mock.patch.object(b, "kind_of", return_value="fix_confirm"), \
+            mock.patch.object(b, "operator_team_at", return_value="t1"), \
+            mock.patch.object(b, "team_scheme", return_value="tiger"), \
+            mock.patch.object(b, "pg_one", side_effect=one):
+        assert b.approver_error(entry, "lead1") is None
+        assert b.approver_error(entry, "lead2") is None
+        assert b.approver_error(entry, "stranger") == "not_your_chatter"
+
+
+def test_fixation_row_can_be_decided_by_any_teamlead_of_the_team():
+    row = {"scheme": "tiger", "lead_uids": ["lead1", "lead2"]}
+    scope = mock.Mock(is_owner=False, user_id="lead2")
+    assert b.can_decide_row(row, scope)
+    scope.user_id = "other"
+    assert not b.can_decide_row(row, scope)
