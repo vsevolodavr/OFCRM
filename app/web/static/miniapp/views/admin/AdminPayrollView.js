@@ -148,11 +148,13 @@ function renderSalary(){
       const baseTitle=currentRevenue>0 && currentBasePay<=0
         ? "Проверьте проценты по моделям: без % база не начисляется"
         : "Начислено по % моделей за текущий период";
-      const pendingTotal=Number(pay.pending_payouts_total||0);
+      const rolePending=Number(pay.role_pending_total||0);
+      const roleCurrent=Number(pay.role_current_amount||0);
+      const pendingTotal=Number(pay.pending_payouts_total||0)+rolePending;
       const pendingCount=Number(pay.pending_payouts_count||0);
       const showPreviousPending = operatorDeleted && pendingCount > 0 && currentRevenue <= 0 && Number(pay.previous_period_revenue || 0) > 0;
       const revenue = showPreviousPending ? Number(pay.previous_period_revenue || 0) : currentRevenue;
-      const basePay = showPreviousPending ? Number(pay.previous_period_total || 0) : currentBasePay;
+      const basePay = (showPreviousPending ? Number(pay.previous_period_total || 0) : currentBasePay) + (showPreviousPending ? 0 : roleCurrent);
       const opPeriodShort=shortPayrollPeriodLabel(showPreviousPending ? (pay.previous_period_label || "") : (pay.period_label || ""));
       return `<div class="salary-row-card salary-row-card--operator" onclick="toggleSalaryCard(this)">
         <div class="salary-row-main">
@@ -164,6 +166,7 @@ function renderSalary(){
         </div>
         <div class="salary-row-drawer">
           <div class="salary-row-breakdown"><span><b>OnlyFans</b>${fmtA(pay.period_standard_earned??0)}</span><span><b>Crypto</b>${fmtA(pay.period_alt_earned??0)}</span><span><b>KPI</b>${pay.period_kpi_count??0}</span></div>
+          ${pay.role_name ? `<div class="salary-row-role">ЗП чатера ${fmtA(currentBasePay)} + роль «${escapeHtml(pay.role_name)}» ${fmtA(roleCurrent)}</div>` : ""}
           <div class="salary-row-actions">
             ${operatorDeleted
               ? ""
@@ -196,16 +199,17 @@ function renderSalary(){
     salaryPeriodSummary = "";
     cards = rolesPayrollHtml();
   }
+  const allHistoryBtn = `<button type="button" class="salary-all-history-btn" onclick="showAllPayrollHistory()">История ЗП: чатеры, модели, роли</button>`;
   const shell = el.querySelector(".salary-page[data-salary-shell]");
   if(!shell){
-    el.innerHTML=`<div class="salary-page goal-cards-scope" data-salary-shell>${header}${outerTabs}<div id="salary-content-mount">${salaryPeriodSummary}${salaryTabs}<div class="salary-list">${cards}</div></div></div>`;
+    el.innerHTML=`<div class="salary-page goal-cards-scope" data-salary-shell>${header}${outerTabs}<div id="salary-content-mount">${salaryPeriodSummary}${allHistoryBtn}${salaryTabs}<div class="salary-list">${cards}</div></div></div>`;
   }else{
     const headerEl=el.querySelector(".salary-page-header");
     if(headerEl) headerEl.outerHTML=header;
     const tabsEl=el.querySelector(".salary-section-tabs");
     if(tabsEl) tabsEl.outerHTML=outerTabs;
     const mount=el.querySelector("#salary-content-mount");
-    if(mount) mount.innerHTML=`${salaryPeriodSummary}${salaryTabs}<div class="salary-list">${cards}</div>`;
+    if(mount) mount.innerHTML=`${salaryPeriodSummary}${allHistoryBtn}${salaryTabs}<div class="salary-list">${cards}</div>`;
   }
   schedulePersist();
   if(S.page==="salary" && typeof prefetchBulkPayrollData==="function") prefetchBulkPayrollData();
@@ -1205,6 +1209,86 @@ async function showPayrollHistory(kind, entityId){
 }
 window.showPayrollHistory = showPayrollHistory;
 
+// Owner, 2026-12-16: one salary history of the agency. Filter Все / Чатеры / Модели / Роли; a period opens
+// into its people. A teamlead who is also a chatter shows chatter pay + role pay.
+let __allPayrollHistory = null;
+async function showAllPayrollHistory(opts={}){
+  const key = "payroll-history-all";
+  if(!opts.keep || !__allPayrollHistory){
+    openJournalSubpage(key, ()=>_allPayrollHistoryHtml(null), opts.keep ? { replace: true } : undefined);
+    try{
+      const r = await PayrollApi.allHistory();
+      const d = await r.json().catch(()=>({}));
+      __allPayrollHistory = r.ok && d.ok ? d : { failed: true };
+    }catch(_e){ __allPayrollHistory = { failed: true }; }
+  }
+  openJournalSubpage(key, ()=>_allPayrollHistoryHtml(__allPayrollHistory), { replace: true });
+}
+window.showAllPayrollHistory = showAllPayrollHistory;
+function setAllPayrollHistoryFilter(f){ S.allPayHistFilter = f; showAllPayrollHistory({ keep: true }); }
+function toggleAllPayrollHistoryPeriod(k){
+  if(!(S.allPayHistOpen instanceof Set)) S.allPayHistOpen = new Set();
+  if(S.allPayHistOpen.has(k)) S.allPayHistOpen.delete(k); else S.allPayHistOpen.add(k);
+  showAllPayrollHistory({ keep: true });
+}
+window.setAllPayrollHistoryFilter = setAllPayrollHistoryFilter;
+window.toggleAllPayrollHistoryPeriod = toggleAllPayrollHistoryPeriod;
+function _allPayrollHistoryHtml(d){
+  const GROUPS = [["operators","Чатеры"],["models","Модели"],["roles","Роли"]];
+  const f = S.allPayHistFilter || "all";
+  if(!(S.allPayHistOpen instanceof Set)) S.allPayHistOpen = new Set();
+  const fmtDay = (v)=>{ const x = new Date(v || ""); return isNaN(x.getTime()) ? "" : x.toLocaleDateString("ru-RU",{day:"2-digit",month:"2-digit"}); };
+  const tabs = [["all","Все"], ...GROUPS].map(([id,label])=>`<button type="button" class="tab ${f===id?"active":""}" onclick="setAllPayrollHistoryFilter('${id}')">${label}</button>`).join("");
+  let head = "", list = "";
+  if(!d){
+    list = `<div style="font-size:12px;color:var(--hint);padding:12px 4px">Загрузка...</div>`;
+  } else if(d.failed){
+    list = `<div class="empty"><div class="empty-icon">⚠️</div><div>Не удалось загрузить историю</div></div>`;
+  } else {
+    const t = d.totals || {};
+    const shown = f === "all" ? GROUPS : GROUPS.filter(g=>g[0] === f);
+    const allTime = f === "all" ? Number(t.all || 0) : Number(t[f] || 0);
+    head = `<div class="aph-total">
+        <small>Выплачено за всё время</small><b>${fmtPay(allTime)}</b>
+        ${f === "all" ? `<span>${GROUPS.map(([g,l])=>`${l.toLowerCase()} ${fmtPay(Number(t[g] || 0))}`).join(" · ")}</span>` : ""}
+      </div>`;
+    const periods = (d.periods || []).filter(p=>shown.some(([g])=>(p.groups[g]?.rows || []).length));
+    list = periods.length ? periods.map(p=>{
+      const open = S.allPayHistOpen.has(p.key);
+      const total = shown.reduce((s,[g])=>s + Number(p.groups[g]?.total || 0), 0);
+      const parts = shown.filter(([g])=>(p.groups[g]?.rows || []).length).map(([g,l])=>`${l.toLowerCase()} ${fmtPay(Number(p.groups[g].total || 0))}`);
+      const body = open ? shown.map(([g,l])=>{
+        const rows = p.groups[g]?.rows || [];
+        if(!rows.length) return "";
+        return `<div class="aph-group"><div class="aph-group-head"><span>${l}</span><b>${fmtPay(Number(p.groups[g].total || 0))}</b></div>
+          ${rows.map(r=>{
+            const extra = [];
+            if(r.role_amount) extra.push(`+ роль ${fmtPay(r.role_amount)} = <b>${fmtPay(Number(r.amount) + Number(r.role_amount))}</b>`);
+            if(r.with_chatter) extra.push("+ ЗП чатера");
+            if(r.detail) extra.push(escapeHtml(r.detail));
+            if(r.paid_at) extra.push(`выплачено ${fmtDay(r.paid_at)}`);
+            return `<div class="aph-row"><div class="aph-row-main"><span>${escapeHtml(r.name)}</span>${extra.length ? `<small>${extra.join(" · ")}</small>` : ""}</div><b>${fmtPay(Number(r.amount || 0))}</b></div>`;
+          }).join("")}</div>`;
+      }).join("") : "";
+      return `<div class="aph-period${open ? " open" : ""}">
+          <div class="aph-period-head" onclick="toggleAllPayrollHistoryPeriod('${String(p.key).replace(/'/g,"&#39;")}')">
+            <div class="aph-row-main"><span>${escapeHtml(p.label || `${fmtDay(p.from)} - ${fmtDay(p.to)}`)}</span><small>${parts.join(" · ")}</small></div>
+            <b>${fmtPay(total)}</b><i>${open ? "▴" : "▾"}</i>
+          </div>
+          ${open ? `<div class="aph-period-body">${body}</div>` : ""}
+        </div>`;
+    }).join("") : `<div class="empty"><div class="empty-icon">📭</div><div>Выплат ещё не было</div></div>`;
+  }
+  return `<div class="journal-shell">
+    <div class="journal-header">
+      <div style="font-size:14px;font-weight:900;margin-bottom:8px">История ЗП</div>
+      <div class="tabs" style="margin-bottom:8px">${tabs}</div>
+      ${head}
+    </div>
+    <div class="journal-list">${list}</div>
+  </div>`;
+}
+
 // Item 17: history of a model with several pages: paid periods of all its pages, summed per period.
 async function showModelGroupPayrollHistory(groupId){
   const name = _modelGroupName(groupId);
@@ -1254,6 +1338,17 @@ async function showPayHistory(tg){
     PayrollApi.settings ? PayrollApi.settings().then(r=>r.json()).catch(()=>({})) : Promise.resolve({}),
   ]);
   if(_hist.ok && _hist.d && _hist.d.ok) payouts=_hist.d.payouts||[];
+  const rolePay = (_hist.ok && _hist.d && Array.isArray(_hist.d.role_pay)) ? _hist.d.role_pay : [];
+  const roleUsed = new Set();
+  // The role pay of a period goes with the first (main) payout row of that period.
+  const roleFor = (p)=>{
+    const t = new Date(p.period_from || "").getTime();
+    const r = rolePay.find(x=>new Date(x.period_from).getTime() === t);
+    if(!r || roleUsed.has(r.period_from) || Number(r.amount || 0) <= 0) return null;
+    roleUsed.add(r.period_from);
+    return r;
+  };
+  payouts.forEach(p=>{ p._role = roleFor(p); });
   S.payoutFlags = S.payoutFlags || {};
   S.payoutFlags[op._uuid] = { no_commission: !!_flags.no_commission, payout_requisites: _flags.payout_requisites || "" };
   if(_settings && _settings.ok) S.payrollSettings = _settings;
@@ -1266,6 +1361,9 @@ async function showPayHistory(tg){
       const baseAmt=payoutSalaryBase(p);
       const bonusAmt=Number(p.bonus_amount||0);
       const totalAmt=Number(p.total_amount||0);
+      const role=p._role;
+      const roleAmt=role && (paid ? role.status==="paid" : role.status!=="paid") ? Number(role.amount||0) : 0;
+      const roleLine=role ? `<div class="payout-role-line">Роль «${escapeHtml(role.role_name||"")}»: +${fmtPay(Number(role.amount||0))}${role.status==="paid" ? " · выплачено" : ""}${roleAmt>0 ? ` · вместе ${fmtPay(totalAmt+roleAmt)}` : ""}</div>` : "";
       const bonusHint=bonusAmt>0?` · бонус ${fmtA(bonusAmt)}`:"";
       const br=payoutPeriodIncomeBreakdown(op._uuid, p.period_from, p.period_to);
       const typeLines=`<div style="font-size:10px;color:var(--hint);margin-top:4px;line-height:1.45">OnlyFans ${fmtA(br.standard)} · Crypto ${fmtA(br.alt)} · KPI ${br.kpi}</div>`;
@@ -1275,20 +1373,21 @@ async function showPayHistory(tg){
             <div style="color:var(--text);font-size:13px;font-weight:900">${period}</div>
             <div style="color:var(--hint);font-size:10px;margin-top:3px">Внесено ${fmtA(p.revenue_amount||0)} · база ${fmtA(baseAmt)}${bonusHint}</div>
             ${typeLines}
+            ${roleLine}
           </div>
-          <div style="font-weight:900;color:${paid?"var(--green)":"var(--red)"}">${fmtPay(totalAmt)}</div>
+          <div style="font-weight:900;color:${paid?"var(--green)":"var(--red)"}">${fmtPay(totalAmt+roleAmt)}</div>
         </div>
         ${_payoutCalcBlockHtml(p, tg, paid)}
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap">
           <span style="font-size:10px;font-weight:800;color:${paid?"var(--green)":"var(--orange)"};background:${paid?"rgba(74,222,128,.12)":"rgba(245,158,11,.12)"};border:1px solid ${paid?"rgba(74,222,128,.24)":"rgba(245,158,11,.24)"};padding:4px 8px;border-radius:999px">${paid?"Выплачено":"Ожидает"}${p.is_early?" · Досрочно":""}</span>
           <div style="display:flex;gap:6px;margin-left:auto">
             ${paid?"":`<button class="payout-mini-btn" onclick="showPayoutExtraSheet(${tg},'${String(p.id||"").replace(/'/g,"\\'")}','bonus')">+ Бонус</button><button class="payout-mini-btn" onclick="showPayoutExtraSheet(${tg},'${String(p.id||"").replace(/'/g,"\\'")}','deduction')">− Вычет</button>`}<button class="payout-mini-btn" onclick="sendPayoutMessage(${tg},'${String(p.id||"").replace(/'/g,"\\'")}')">✉️ Расчёт</button>
-            <button onclick="markPaid(${tg},'${String(p.id||"").replace(/'/g,"\\'")}',${totalAmt})" ${paid?"disabled":""} style="background:${paid?"rgba(74,222,128,.14)":"rgba(245,158,11,.18)"};border:1px solid ${paid?"rgba(74,222,128,.26)":"rgba(245,158,11,.34)"};color:${paid?"var(--green)":"var(--orange)"};font-size:11px;font-weight:900;padding:7px 10px;border-radius:10px;cursor:${paid?"default":"pointer"}">${paid?"Выплачено":"Выплатить"}</button>
+            <button onclick="markPaid(${tg},'${String(p.id||"").replace(/'/g,"\\'")}',${totalAmt+roleAmt})" ${paid?"disabled":""} style="background:${paid?"rgba(74,222,128,.14)":"rgba(245,158,11,.18)"};border:1px solid ${paid?"rgba(74,222,128,.26)":"rgba(245,158,11,.34)"};color:${paid?"var(--green)":"var(--orange)"};font-size:11px;font-weight:900;padding:7px 10px;border-radius:10px;cursor:${paid?"default":"pointer"}">${paid?"Выплачено":"Выплатить"}</button>
           </div>
         </div>
       </div>`;}).join("")
     : `<div class="empty"><div class="empty-icon">📭</div><div>Выплат ещё не было</div></div>`;
-  const pendingTotal=payouts.filter(p=>(p.status||"pending")==="pending").reduce((s,p)=>s+Number(p.total_amount||0),0);
+  const pendingTotal=payouts.filter(p=>(p.status||"pending")==="pending").reduce((s,p)=>s+Number(p.total_amount||0)+(p._role && p._role.status!=="paid" ? Number(p._role.amount||0) : 0),0);
   openJournalSubpage(`pay-history-op-${tg}`, () => `<div class="journal-shell">
     <div class="journal-header">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">

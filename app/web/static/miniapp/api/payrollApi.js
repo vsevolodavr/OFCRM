@@ -121,6 +121,7 @@
     me: me,
     listModels: listModels,
     operatorHistory: operatorHistory,
+    allHistory: function(){ return global.MiniAppApi.request(`/api/miniapp/payroll/history/all?_ts=${Date.now()}`, { cache: "no-store" }); },
     operatorPay: operatorPay,
     assignOperatorBonus: assignOperatorBonus,
     // Spec items 4, 11, 24

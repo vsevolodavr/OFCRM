@@ -297,6 +297,12 @@ def payroll_summary_from_cached_payloads(scope, operator_payload: dict | None, m
     is_admin = bool(getattr(scope, "is_admin", False))
     if is_admin:
         operators = _compact_payroll_rows((operator_payload or {}).get("operators") or [], "operator_id")
+        try:  # owner, 2026-12-16: a teamlead-chatter's role pay is summed with his chatter pay
+            from app.services.role_payroll_service import attach_role_pay
+
+            operators = attach_role_pay(operators)
+        except Exception:
+            pass
         models = _compact_payroll_rows((model_payload or {}).get("models") or [], "model_id")
         return {
             "ok": True,

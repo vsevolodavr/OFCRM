@@ -9,7 +9,7 @@ period is stored with its amounts and never recalculated.
 """
 
 import json
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 
 from app.db.pg import pg_exec, pg_fetch, pg_one
@@ -142,7 +142,7 @@ def payroll_payload():
                     cache[key] = person_period_calc(role, period)
                 item = {**cache[key], "status": "pending", "role_name": role["name"]}
             item.update({
-                "person_id": p["id"], "name": p.get("name") or "", "telegram_username": p.get("telegram_username") or "",
+                "person_id": p["id"], "user_id": p.get("user_id") or "", "name": p.get("name") or "", "telegram_username": p.get("telegram_username") or "",
                 "requisites": p.get("requisites") or "", "base_label": names.get(role["id"], "агентства"),
             })
             rows.append(item)
@@ -166,6 +166,86 @@ def _counts_in(person: dict, period: dict) -> bool:
         return True
     ended = person.get("ended_at")
     return bool(ended) and period["from"] < ended
+
+
+def period_key(dt) -> str:
+    """Same key for a payroll period start whatever the timezone of the datetime."""
+    if isinstance(dt, str):
+        dt = _parse_dt(dt)
+    if not dt:
+        return ""
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).isoformat()
+
+
+def role_pay_by_user() -> dict:
+    """Owner, 2026-12-16: the role pay of a teamlead who is also a chatter is summed with his chatter pay.
+    user_id -> {"role_name", "person_id", "periods": {period_key: {amount, status, label, ...}}}."""
+    payload, _ = payroll_payload()
+    out: dict = {}
+    for period in payload.get("periods") or []:
+        key = period_key(period["from"])
+        for r in period.get("people") or []:
+            uid = str(r.get("user_id") or "")
+            if not uid:
+                continue
+            e = out.setdefault(uid, {"role_name": r.get("role_name") or "", "person_id": r["person_id"], "periods": {}})
+            if key in e["periods"]:
+                continue
+            e["periods"][key] = {
+                "period_from": key, "period_to": period_key(period["to"]), "label": period.get("label") or "",
+                "amount": float(r.get("amount") or 0), "status": r.get("status") or "pending",
+                "role_name": r.get("role_name") or "", "person_id": r["person_id"],
+                "paid_at": r.get("paid_at"),
+            }
+    return out
+
+
+def role_pay_for_operator(operator_id: str) -> dict | None:
+    row = pg_one("SELECT user_id::text AS uid FROM operators WHERE id::text=%s", (str(operator_id),))
+    uid = (row or {}).get("uid")
+    return role_pay_by_user().get(str(uid)) if uid else None
+
+
+def attach_role_pay(rows: list) -> list:
+    """Copies of the operator payroll rows with the person's role pay: role_name, role_current_amount (running
+    period), role_pending_total (ended periods not paid yet). Rows without a role are returned as they are."""
+    try:
+        by_user = role_pay_by_user()
+    except Exception:
+        return rows
+    if not by_user or not rows:
+        return rows
+    ops = {str(r["id"]): str(r["uid"]) for r in pg_fetch(
+        "SELECT id::text AS id, user_id::text AS uid FROM operators WHERE user_id IS NOT NULL") or []}
+    now_key = period_key(payroll_period_for()["from"])
+    out = []
+    for row in rows:
+        info = by_user.get(ops.get(str(row.get("operator_id") or ""), ""))
+        if not info:
+            out.append(row)
+            continue
+        periods = info["periods"]
+        cur = periods.get(now_key) or {}
+        out.append({
+            **row,
+            "role_name": info["role_name"],
+            "role_current_amount": float(cur.get("amount") or 0),
+            "role_pending_total": round(sum(p["amount"] for k, p in periods.items()
+                                            if k != now_key and p["status"] != "paid"), 2),
+        })
+    return out
+
+
+def pay_with_operator_payout(operator_id: str, period_from, user_id: str | None) -> dict | None:
+    """Paying a chatter's period also pays his role pay of the same period (one payout)."""
+    info = role_pay_for_operator(operator_id)
+    item = (info or {}).get("periods", {}).get(period_key(period_from))
+    if not item or item["status"] == "paid" or item["amount"] <= 0:
+        return None
+    out, status = pay_payload(item["person_id"], item["period_from"], user_id)
+    return item if status == 200 else None
 
 
 def pay_payload(person_id: str, period_from: str, user_id: str | None):

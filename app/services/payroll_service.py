@@ -908,7 +908,20 @@ def operator_payout_history_payload(operator_id: str, ensure_payroll_schema_fn, 
         rows[idx] = _decorate_payout_row(r, for_operator=for_operator_view)
         rows[idx].update(stored)
     _attach_paid_by_names(rows)
-    return {"ok": True, "payouts": rows}, 200
+    return {"ok": True, "payouts": rows, "role_pay": _role_pay_rows(operator_id)}, 200
+
+
+def _role_pay_rows(operator_id: str) -> list[dict]:
+    """Role pay of the same person per period (teamlead who is also a chatter): shown and paid together with
+    the chatter's payout of that period (owner, 2026-12-16)."""
+    try:
+        from app.services.role_payroll_service import role_pay_for_operator
+
+        info = role_pay_for_operator(operator_id)
+    except Exception:
+        logger.exception("role pay for operator %s failed", operator_id)
+        return []
+    return sorted((info or {}).get("periods", {}).values(), key=lambda x: x["period_from"], reverse=True)
 
 
 def assign_operator_payout_bonus_payload(
@@ -1021,6 +1034,13 @@ def create_operator_payout_payload(
             payload_json=json.dumps(payload),
             conn=conn,
         )
+    role_paid = None
+    try:
+        from app.services.role_payroll_service import pay_with_operator_payout
+
+        role_paid = pay_with_operator_payout(operator_id, paid.get("period_from"), to_str_fn(user_id))
+    except Exception:
+        logger.exception("role pay together with operator payout failed for %s", operator_id)
     try:
         from app.services.runtime_support_service import insert_operator_notification, notify_operator_bot
 
@@ -1031,6 +1051,8 @@ def create_operator_payout_payload(
         body = f"Период {period_label}: {base_amount:.2f}$" if period_label else f"Начислено: {base_amount:.2f}$"
         if bonus_amount > 0:
             body += f" + бонус {bonus_amount:.2f}$"
+        if role_paid:
+            body += f" + роль «{role_paid['role_name']}» {float(role_paid['amount']):.2f}$"
         notif_payload = {
             "kind": "payroll_paid",
             "base_amount": base_amount,
@@ -1050,7 +1072,10 @@ def create_operator_payout_payload(
         notify_operator_bot(operator_id, title, body)
     except Exception:
         pass
-    return {"ok": True, "payout": _decorate_payout_row(paid, for_operator=False)}, 200
+    out = {"ok": True, "payout": _decorate_payout_row(paid, for_operator=False)}
+    if role_paid:
+        out["role_paid"] = role_paid
+    return out, 200
 
 
 def list_model_payroll_payload(
@@ -1942,6 +1967,12 @@ def bulk_pay_payouts_payload(
     if kind == "operators":
         materialize_operator_periods_fn()
         for paid in paid_rows:
+            try:  # the chatter's role pay of the same period is paid with it (owner, 2026-12-16)
+                from app.services.role_payroll_service import pay_with_operator_payout
+
+                pay_with_operator_payout(to_str_fn(paid.get("operator_id")), paid.get("period_from"), to_str_fn(user_id))
+            except Exception:
+                logger.exception("role pay together with bulk operator payout failed")
             _notify_operator_paid(paid, to_str_fn)
     else:
         materialize_model_periods_fn()

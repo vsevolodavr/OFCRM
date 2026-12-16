@@ -451,7 +451,8 @@ def _period_text(period_from, period_to) -> str:
 
 
 def build_payout_message(*, name: str, period: str, revenue: float, by_source: list[tuple[str, float]],
-                         percents: list[float], calc: dict, old_bonus: float, requisites: str) -> str:
+                         percents: list[float], calc: dict, old_bonus: float, requisites: str,
+                         role: tuple[str, float] | None = None) -> str:
     lines = [f"Привет, {name}! 👋", f"Завтра выплачиваю зарплату за период {period}.", ""]
     lines.append(f"Всего внесено: {fmt_money(revenue)}")
     parts = [f"{label}: {fmt_money(amount)}" for label, amount in by_source if money(amount) > 0]
@@ -475,12 +476,27 @@ def build_payout_message(*, name: str, period: str, revenue: float, by_source: l
     for e in calc["extras"]:
         if e["kind"] == "deduction":
             lines.append(f"Вычет ({e['note']}): −{fmt_money(e['amount'])}")
-    lines.append(f"К выплате: {fmt_money(calc['payable_amount'])}")
+    payable = calc["payable_amount"]
+    if role and money(role[1]) > 0:  # teamlead who is also a chatter: role pay of the same period (owner, 2026-12-16)
+        lines.append(f"Роль «{role[0]}»: +{fmt_money(role[1])}")
+        payable = money(payable) + money(role[1])
+    lines.append(f"К выплате: {fmt_money(payable)}")
     req = (requisites or "").strip()
     if req:
         lines += ["", "Реквизиты:", req]
     lines += ["", "Если всё верно, поставь «+» ✅"]
     return "\n".join(lines)
+
+
+def _role_for_message(operator_id: str, row: dict):
+    try:
+        from app.services.role_payroll_service import period_key, role_pay_for_operator
+
+        info = role_pay_for_operator(operator_id) or {}
+        item = (info.get("periods") or {}).get(period_key(row.get("period_from")))
+        return (item["role_name"], float(item["amount"])) if item and float(item["amount"] or 0) > 0 else None
+    except Exception:
+        return None
 
 
 def payout_message_payload(operator_id: str, payout_id: str):
@@ -537,6 +553,7 @@ def payout_message_payload(operator_id: str, payout_id: str):
         calc=calc,
         old_bonus=old_bonus,
         requisites=operator_flag(operator_id).get("payout_requisites") or "",
+        role=_role_for_message(operator_id, row),
     )
     return {
         "ok": True,

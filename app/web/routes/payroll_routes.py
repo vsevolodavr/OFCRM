@@ -352,6 +352,18 @@ def register_payroll_routes(bp):
     def list_operator_payroll_route():
         refresh = (request.args.get("refresh") or "").strip() in ("1", "true", "yes")
         payload, status = _cached_operator_payroll_payload(refresh=refresh)
+        if status == 200 and isinstance(payload, dict):
+            from app.services.role_payroll_service import attach_role_pay
+
+            payload = {**payload, "operators": attach_role_pay(payload.get("operators") or [])}
+        return jsonify_safe(payload, status)
+
+    @bp.route("/payroll/history/all", methods=["GET"])
+    @require_admin_permission("can_manage_payroll")
+    def payroll_history_all_route():
+        from app.services.payroll_history_service import all_history_payload
+
+        payload, status = all_history_payload()
         return jsonify_safe(payload, status)
 
     @bp.route("/payroll/operators/<operator_id>/history", methods=["GET"])
