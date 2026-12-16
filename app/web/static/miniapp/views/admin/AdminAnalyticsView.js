@@ -1293,8 +1293,8 @@ function renderAnalyticsOperatorsPickerBar(op){
 }
 // Spec item 23: the Operators tab opens as an overview like the Models tab (count, revenue, shares, one card per
 // operator); a card opens the existing detail screen. Totals use the same approved entries as the Models tab.
-function buildAnalyticsOperatorsBreakdown(){
-  const entries = getAnalyticsApprovedEntries();
+function buildAnalyticsOperatorsBreakdown(entriesArg){
+  const entries = Array.isArray(entriesArg) ? entriesArg : getAnalyticsApprovedEntries();
   const groups = new Map();
   entries.forEach((e)=>{
     const byId = e.operatorId ? findOperatorByUuid(String(e.operatorId)) : null;
@@ -1335,35 +1335,134 @@ function buildAnalyticsOperatorsBreakdown(){
   return { rows, total };
 }
 
+// Owner, 2026-12-16: one card look for operators and models. Closed: name, share of revenue, revenue and the
+// change against the same dates one month earlier (1-15 Dec -> 1-15 Nov); everything else when opened.
+function _analyticsPrevRange(){
+  if(S.analyticsPeriod === "alltime") return null;
+  const { from, to } = getAnalyticsRange();
+  if(!from || !to) return null;
+  const back = (d, keepMonthEnd)=>{
+    const last = new Date(d.getFullYear(), d.getMonth(), 0).getDate();
+    const isEnd = d.getDate() === new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    return new Date(d.getFullYear(), d.getMonth() - 1, keepMonthEnd && isEnd ? last : Math.min(d.getDate(), last));
+  };
+  let prevTo = back(to, true);
+  // A range that is still running is compared up to the end of the same payroll half one month earlier:
+  // on 14 Dec «Месяц» (1-31 Dec, so far 1-14) is compared with 1-15 Nov (owner's example).
+  const today = _startOfDay(new Date());
+  if(to >= today){
+    const halfEnd = today.getDate() <= 15 ? new Date(today.getFullYear(), today.getMonth(), 15)
+      : new Date(today.getFullYear(), today.getMonth() + 1, 0);
+    const cap = back(halfEnd, true);
+    if(cap < prevTo) prevTo = cap;
+  }
+  return { from: back(from, false), to: prevTo };
+}
+function _analyticsPrevLabel(r){
+  if(!r) return "";
+  const m = (d)=>d.toLocaleString("ru", { month: "short" });
+  if(r.from.getMonth() === r.to.getMonth() && r.from.getFullYear() === r.to.getFullYear()){
+    return r.from.getDate() === r.to.getDate() ? `${r.from.getDate()} ${m(r.from)}` : `${r.from.getDate()}-${r.to.getDate()} ${m(r.from)}`;
+  }
+  return `${r.from.getDate()} ${m(r.from)} - ${r.to.getDate()} ${m(r.to)}`;
+}
+// Approved entries of the previous range (null while loading).
+function getAnalyticsPrevEntries(){
+  const r = _analyticsPrevRange();
+  if(!r || typeof IncomeApi === "undefined" || typeof IncomeApi.list !== "function") return null;
+  const key = `${toIsoDate(r.from)}|${toIsoDate(r.to)}`;
+  S.analyticsPrevEntries = S.analyticsPrevEntries || {};
+  const cached = S.analyticsPrevEntries[key];
+  if(Array.isArray(cached)) return _filterApprovedEntries(cached, r.from, r.to);
+  if(cached === "loading") return null;
+  S.analyticsPrevEntries[key] = "loading";
+  IncomeApi.list({ from: toIsoDate(r.from), to: toIsoDate(r.to) })
+    .then(res=>res.json().catch(()=>({})))
+    .then(d=>{
+      S.analyticsPrevEntries[key] = Array.isArray(d.entries)
+        ? d.entries.map(e=>typeof mapIncomeEntryFromApi === "function" ? mapIncomeEntryFromApi(e) : e) : [];
+    })
+    .catch(()=>{ S.analyticsPrevEntries[key] = []; })
+    .finally(()=>{ if(S.page === "analytics" && (S.analyticsTab === "operators" || S.analyticsTab === "models")) renderAnalytics(); });
+  return null;
+}
+function _analyticsDynamics(amount, prev){
+  if(prev == null) return { pctHtml: "", moneyHtml: "" };
+  const diff = Math.round(Number(amount || 0) - Number(prev || 0));
+  const color = diff > 0 ? "var(--green)" : diff < 0 ? "var(--red)" : "var(--hint)";
+  const sign = diff > 0 ? "+" : diff < 0 ? "-" : "";
+  const money = `<span style="color:${color};font-weight:800">${sign}${fmtA(Math.abs(diff))}</span>`;
+  let pct = "";
+  if(Number(prev) > 0){
+    const v = (Number(amount || 0) - Number(prev)) / Number(prev) * 100;
+    pct = `${v > 0 ? "+" : v < 0 ? "-" : ""}${Math.abs(v).toFixed(1).replace(".", ",")}%`;
+  } else if(Number(amount) > 0){
+    pct = "новый";
+  }
+  return { pctHtml: pct ? `<span class="arank-dyn" style="color:${color}">${pct}</span>` : "", moneyHtml: money };
+}
+function toggleAnalyticsCard(key){
+  if(!(S.analyticsOpenCards instanceof Set)) S.analyticsOpenCards = new Set();
+  if(S.analyticsOpenCards.has(key)) S.analyticsOpenCards.delete(key);
+  else S.analyticsOpenCards.add(key);
+  renderAnalytics();
+}
+window.toggleAnalyticsCard = toggleAnalyticsCard;
+function analyticsRankCardHtml(c){
+  if(!(S.analyticsOpenCards instanceof Set)) S.analyticsOpenCards = new Set();
+  const open = S.analyticsOpenCards.has(c.key);
+  const top = c.amount > 0 && c.rank >= 1 && c.rank <= 3 ? c.rank : 0;
+  const dyn = _analyticsDynamics(c.amount, c.prev);
+  const sub = [`${Math.round((c.pct || 0) * 100)}% выручки агентства`];
+  if(dyn.moneyHtml) sub.push(`${dyn.moneyHtml} к ${escapeHtml(c.prevLabel || "")}`);
+  const badges = [
+    top ? `<span class="arank-badge arank-badge-${top}">топ-${top} периода</span>` : "",
+    ...(c.badges || []).map(b=>`<span class="arank-badge">${escapeHtml(b)}</span>`),
+  ].join("");
+  const keyJs = String(c.key).replace(/\\/g, "").replace(/'/g, "&#39;");
+  return `<div class="card arank${top ? ` arank-top${top}` : ""}${open ? " open" : ""}">
+      <div class="arank-head" onclick="toggleAnalyticsCard('${keyJs}')">
+        ${c.avaHtml || ""}
+        <div class="arank-main">
+          <div class="arank-name"><span>${escapeHtml(c.name)}</span>${badges}</div>
+          <div class="arank-sub">${sub.join(" · ")}</div>
+        </div>
+        <div class="arank-right">
+          <b class="arank-amt">${fmtA(c.amount)}</b>${dyn.pctHtml}
+          <span class="arank-chev">${open ? "▴" : "▾"}</span>
+        </div>
+      </div>
+      ${open ? `<div class="arank-body">${c.bodyHtml || ""}</div>` : ""}
+    </div>`;
+}
+
 function renderAnalyticsOperatorsOverview(){
   if(analyticsOperatorsModelsDataPending()) return renderAnalyticsTabLoadingCard();
   const { rows, total } = buildAnalyticsOperatorsBreakdown();
+  const prevEntries = getAnalyticsPrevEntries();
+  const prevByKey = new Map();
+  if(Array.isArray(prevEntries)){
+    buildAnalyticsOperatorsBreakdown(prevEntries).rows.forEach(r=>prevByKey.set(r.op ? String(r.op._uuid || r.op.tg) : "__none__", r.amount));
+  }
+  const prevLabel = _analyticsPrevLabel(_analyticsPrevRange());
   const { from:periodFrom, to:periodTo } = getAnalyticsRange();
   const activeCount = (OPS || []).length;
-  const cards = rows.map((r)=>{
-    const pct = Math.round(r.pct * 100);
+  const cards = rows.map((r, i)=>{
+    const key = r.op ? String(r.op._uuid || r.op.tg) : "__none__";
     const goal = r.op && typeof operatorPlanForRange === "function" ? Number(operatorPlanForRange(r.op, periodFrom, periodTo) || 0) : 0;
     const click = r.op && r.op._uuid ? `selectAnalyticsOperatorByUuid('${String(r.op._uuid).replace(/'/g,"&#39;")}')` : "";
     const color = String(r.color || "#2563eb");
-    const chip = (k)=>`<div style="display:flex;justify-content:space-between;gap:8px;font-size:10px;font-weight:800;letter-spacing:.3px;padding:2px 0">
-        <span style="color:var(--hint);text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(k.name)}</span>
-        <span style="white-space:nowrap"><span style="color:${k.color}">${fmtA(Math.round(k.amount))}</span> <span style="color:var(--hint);font-weight:600">· ${k.pct}%</span></span>
-      </div>`;
-    return `<div class="card" style="margin-bottom:10px;${click ? "cursor:pointer" : ""}" ${click ? `onclick="${click}"` : ""}>
-      <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
-        ${r.op ? opAva(r.op, 36) : `<div style="width:36px;height:36px;border-radius:50%;background:var(--wa-60)"></div>`}
-        <div style="flex:1;min-width:0">
-          <div style="font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(r.name)}${r.deleted ? ` <span style="font-size:11px;color:var(--c-fca5a5,#fca5a5)">[уволен]</span>` : ""}</div>
-          <div style="font-size:11px;color:var(--hint)">${goal > 0 ? `цель <span style="color:var(--gold);font-weight:700">${fmtA(goal)}</span> · ` : ""}${pct}% выручки агентства</div>
-        </div>
-        <div style="font-size:17px;font-weight:900;color:var(--green);white-space:nowrap">${fmtA(r.amount)}</div>
-      </div>
-      ${r.kinds.length ? `<div style="background:var(--wa-40);border-radius:10px;padding:6px 9px">${r.kinds.map(chip).join("")}</div>` : `<div style="font-size:11px;color:var(--hint)">Нет подтверждённых записей за период</div>`}
-      ${r.kpi.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${r.kpi.map(([name,count])=>`<span style="font-size:10px;background:rgba(139,92,246,.12);color:var(--c-c4b5fd,#c4b5fd);border:1px solid rgba(139,92,246,.28);padding:3px 7px;border-radius:8px;font-weight:800">${escapeHtml(name)}: ${count}</span>`).join("")}</div>` : ""}
-      <div style="height:4px;background:var(--wa-70);border-radius:2px;overflow:hidden;margin-top:9px">
-        <div style="height:100%;width:${Math.max(3, goal > 0 ? Math.min(100, Math.round(r.amount / goal * 100)) : pct)}%;background:${color.startsWith("var(") ? color : color};border-radius:2px"></div>
-      </div>
-    </div>`;
+    const kindRows = r.kinds.length ? incomeKindRowsHtml(r.kinds.map(k=>({ ...k, label: k.label || k.name }))) : `<div style="font-size:11px;color:var(--hint)">Нет подтверждённых записей за период</div>`;
+    const kpi = r.kpi.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">${r.kpi.map(([name,count])=>`<span style="font-size:10px;background:rgba(139,92,246,.12);color:var(--c-c4b5fd,#c4b5fd);border:1px solid rgba(139,92,246,.28);padding:3px 7px;border-radius:8px;font-weight:800">${escapeHtml(name)}: ${count}</span>`).join("")}</div>` : "";
+    const goalHtml = goal > 0 ? `<div style="font-size:11px;color:var(--hint);margin-top:9px">Цель <b style="color:var(--gold)">${fmtA(goal)}</b> · ${Math.round(r.amount / goal * 100)}%</div>
+      <div style="height:4px;background:var(--wa-70);border-radius:2px;overflow:hidden;margin-top:4px"><div style="height:100%;width:${Math.max(3, Math.min(100, Math.round(r.amount / goal * 100)))}%;background:${color};border-radius:2px"></div></div>` : "";
+    return analyticsRankCardHtml({
+      key: "op:" + key, name: r.name, amount: r.amount, pct: r.pct, rank: i + 1,
+      prev: Array.isArray(prevEntries) ? (prevByKey.get(key) || 0) : null, prevLabel,
+      badges: r.deleted ? ["уволен"] : [],
+      avaHtml: r.op ? opAva(r.op, 34) : `<div style="width:34px;height:34px;border-radius:50%;background:var(--wa-60);flex-shrink:0"></div>`,
+      bodyHtml: `${kindRows}${kpi}${goalHtml}${click ? `<button type="button" class="sbtn" style="width:100%;margin-top:10px" onclick="${click}">Разбор оператора</button>` : ""}`,
+    });
   }).join("");
   return `
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
@@ -1619,67 +1718,17 @@ function _analyticsPageMoneyLines(kinds){
   return `${top ? `<div style="font-size:10px;color:var(--hint);margin-top:2px">${top}</div>` : ""}${altLine ? `<div style="font-size:10px;color:var(--hint);margin-top:1px">↳ ${altLine}</div>` : ""}`;
 }
 
-// Item 17 (owner): per model — how much it earned, how much we spent on it, its payout and what is left.
-// Expenses are only shown, they never change the payout. Payout = page income (OnlyFans/Fansly + Crypto)
-// x page % (the % of the group, copied to its pages); hidden without payroll access.
-let __analyticsModelExtras = { expenses: null, loadedAt: 0, loading: false };
+// Model groups (pages of one model) are needed to group pages into models.
+let __analyticsModelExtras = { loadedAt: 0, loading: false };
 function ensureAnalyticsModelExtras(force=false){
-  const fresh = __analyticsModelExtras.expenses && (Date.now() - __analyticsModelExtras.loadedAt) < 60000;
-  if((fresh && !force) || __analyticsModelExtras.loading) return;
+  const fresh = __analyticsModelExtras.loadedAt && (Date.now() - __analyticsModelExtras.loadedAt) < 60000;
+  if((fresh && !force) || __analyticsModelExtras.loading || typeof loadModelGroupsFull !== "function") return;
   __analyticsModelExtras.loading = true;
-  const jobs = [];
-  if(typeof ExpenseApi !== "undefined" && ExpenseApi.list){
-    jobs.push(ExpenseApi.list("").then(r=>r.json().catch(()=>({}))).then(d=>{
-      if(d && d.ok) __analyticsModelExtras.expenses = (d.expenses || []).map(row=>typeof _mapApiExpense === "function" ? _mapApiExpense(row) : row);
-    }).catch(()=>{}));
-  }
-  if(typeof loadModelGroupsFull === "function") jobs.push(loadModelGroupsFull());
-  Promise.all(jobs).finally(()=>{
+  Promise.resolve(loadModelGroupsFull()).catch(()=>null).finally(()=>{
     __analyticsModelExtras.loading = false;
     __analyticsModelExtras.loadedAt = Date.now();
     if(S.page === "analytics" && S.analyticsTab === "models") renderAnalytics();
   });
-}
-function _analyticsExpensesInRange(){
-  const rows = __analyticsModelExtras.expenses;
-  if(!Array.isArray(rows)) return null;
-  const { from, to } = getAnalyticsRange();
-  const fromKey = from ? toIsoDate(from) : "";
-  const toKey = to ? toIsoDate(to) : "9999-12-31";
-  return rows.filter(row=>{
-    if(!row.model) return false;
-    const key = typeof _expenseBusinessDateKey === "function" ? _expenseBusinessDateKey(row) : String(row.occurredAt || "").slice(0,10);
-    return key && key >= fromKey && key <= toKey;
-  });
-}
-function _analyticsUnitMoney(u, expenses){
-  const spent = Array.isArray(expenses)
-    ? expenses.filter(row=>u.type === "group"
-        ? String(row.modelGroupId || "") === String(u.id)
-        : (!row.modelGroupId && u.pages.some(p=>p.name === row.model))).reduce((s,row)=>s + Math.max(0, Number(row.amount || 0)), 0)
-    : null;
-  let payout = null;
-  if(typeof modelPagePercentsKnown === "function" && modelPagePercentsKnown()){
-    payout = 0;
-    u.pages.forEach(p=>{
-      const pct = modelPagePercent(p.modelId) || 0;
-      const base = (p.kinds || []).filter(k=>k.base === "standard" || k.base === "alt").reduce((s,k)=>s + Number(k.amount || 0), 0);
-      payout += base * pct;
-    });
-    payout = Math.round(payout * 100) / 100;
-  }
-  const profit = spent != null && payout != null ? Number(u.amount || 0) - payout - spent : null;
-  return { spent, payout, profit };
-}
-function _analyticsUnitMoneyHtml(u, expenses){
-  const m = _analyticsUnitMoney(u, expenses);
-  if(m.spent == null && m.payout == null) return "";
-  const cell = (label, value, color)=>`<div class="am-cell"><small>${label}</small><b style="color:${color}">${value == null ? "-" : fmtA(Math.round(value))}</b></div>`;
-  return `<div class="am-money">
-      ${cell("Расходы", m.spent, "var(--orange)")}
-      ${m.payout != null ? cell("ЗП модели", m.payout, "var(--red)") : ""}
-      ${m.profit != null ? cell("Остаётся", m.profit, m.profit >= 0 ? "var(--green)" : "var(--red)") : ""}
-    </div>`;
 }
 
 function toggleAnalyticsModelGroup(id){
@@ -1697,7 +1746,6 @@ function renderAnalyticsModels(){
   const totalRev=sumEntriesAmount(approvedEntries);
   const units=buildAnalyticsModelUnits(approvedEntries, totalRev);
   ensureAnalyticsModelExtras();
-  const unitExpenses = _analyticsExpensesInRange();
   const kpiByModel=new Map();
   approvedEntries.filter(e=>(e.typeId||"")==="kpi").forEach(e=>{
     const model=e.model||"-";
@@ -1722,56 +1770,25 @@ function renderAnalyticsModels(){
         </div>`;
   };
 
-  const pageCard = (u)=>{
-    const m = u.pages[0];
-    const amt=Math.round(m.amount||0);
-    const pct=Math.round((u.pct||0)*100);
-    return `<div class="card" style="margin-bottom:10px">
-        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
-          <div style="width:12px;height:12px;border-radius:50%;background:${m.color};flex-shrink:0"></div>
-          <div style="flex:1">
-            <div style="font-size:15px;font-weight:700">${escapeHtml(m.name)}${m.deleted ? " (удалена)" : ""}</div>
-            <div style="font-size:11px;color:var(--hint)">${pct}% выручки агентства</div>
-          </div>
-          <div style="font-size:17px;font-weight:800;color:var(--green)">${fmtA(amt)}</div>
-        </div>
-        <div style="height:4px;background:var(--wa-70);border-radius:2px;overflow:hidden;margin-bottom:10px">
-          <div style="height:100%;width:${Math.max(4,pct)}%;background:${m.color};border-radius:2px"></div>
-        </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap">
-          ${(m.kinds||[]).map(k=>`<span style="font-size:10px;background:${m.color}14;color:${m.color};border:1px solid ${m.color}33;padding:4px 9px;border-radius:8px;font-weight:600">${escapeHtml(k.label)} · ${fmtA(Math.round(k.amount))} · ${k.pct}%</span>`).join("")}
-        </div>
-        ${incomeKindRowsHtml(m.kinds)}
-        ${_analyticsUnitMoneyHtml(u, unitExpenses)}
-        ${kpiChips(u.pages)}
-      </div>`;
-  };
-
-  const groupCard = (u)=>{
-    const open = S.analyticsOpenModelGroups.has(String(u.id));
-    const pct = Math.round((u.pct||0)*100);
-    const allKinds = new Map();
-    u.pages.forEach(p=>(p.kinds||[]).forEach(k=>{ const x = allKinds.get(k.key) || { ...k, amount: 0 }; x.amount += Number(k.amount||0); allKinds.set(k.key, x); }));
-    const pagesHtml = u.pages.map(p=>`<div style="display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--wa-50)">
-        <div style="min-width:0">
-          <div style="font-size:12px;font-weight:800">${escapeHtml(p.name)}</div>
-        </div>
-        <div style="font-size:13px;font-weight:800;white-space:nowrap">${fmtA(Math.round(p.amount||0))}</div>
-      </div>${_analyticsKindRows(p.kinds)}`).join("");
-    return `<div class="card" style="margin-bottom:10px;${open ? "border-color:var(--blue)" : ""}">
-        <div onclick="toggleAnalyticsModelGroup('${String(u.id).replace(/'/g,"&#39;")}')" style="display:flex;align-items:center;gap:10px;cursor:pointer">
-          <div style="font-size:12px;color:var(--hint);width:10px">${open ? "▾" : "▸"}</div>
-          <div style="flex:1;min-width:0">
-            <div style="font-size:15px;font-weight:800">${escapeHtml(u.name)} <span style="font-size:11px;color:var(--hint);font-weight:600">· ${u.pages.length} стр.</span></div>
-            <div style="font-size:11px;color:var(--hint)">${pct}% выручки агентства</div>
-          </div>
-          <div style="font-size:19px;font-weight:900;color:var(--green)">${fmtA(Math.round(u.amount))}</div>
-        </div>
-        ${open ? `<div style="margin-top:8px">${pagesHtml}</div>` : _analyticsKindRows([...allKinds.values()])}
-        ${_analyticsUnitMoneyHtml(u, unitExpenses)}
-        ${open ? kpiChips(u.pages) : ""}
-      </div>`;
-  };
+  // Opened model: its pages, and inside each page the requisites the money came through (owner, 2026-12-16).
+  const pagesBody = (u)=>u.pages.map(p=>`<div class="arank-page">
+        <div class="arank-page-head"><span>${escapeHtml(p.name)}${p.deleted ? " (удалена)" : ""}</span><b>${fmtA(Math.round(p.amount||0))}</b></div>
+        ${_analyticsKindRows(p.kinds) || `<div style="font-size:11px;color:var(--hint);padding:2px 0">Нет поступлений за период</div>`}
+      </div>`).join("");
+  const prevEntries = getAnalyticsPrevEntries();
+  const prevByKey = new Map();
+  if(Array.isArray(prevEntries)){
+    buildAnalyticsModelUnits(prevEntries, sumEntriesAmount(prevEntries)).forEach(u=>prevByKey.set(u.type + ":" + u.id, u.amount));
+  }
+  const prevLabel = _analyticsPrevLabel(_analyticsPrevRange());
+  const unitCard = (u, i)=>analyticsRankCardHtml({
+    key: "model:" + u.type + ":" + u.id,
+    name: u.name + (u.type === "group" ? ` · ${u.pages.length} стр.` : (u.deleted ? " (удалена)" : "")),
+    amount: Math.round(u.amount || 0), pct: u.pct, rank: i + 1,
+    prev: Array.isArray(prevEntries) ? (prevByKey.get(u.type + ":" + u.id) || 0) : null, prevLabel,
+    avaHtml: `<div style="width:12px;height:12px;border-radius:50%;background:${u.color};flex-shrink:0"></div>`,
+    bodyHtml: pagesBody(u) + kpiChips(u.pages),
+  });
 
   return `
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
@@ -1788,7 +1805,7 @@ function renderAnalyticsModels(){
 
     <div class="card"><div class="ct">Доли моделей</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:center"><div style="position:relative;height:150px;width:100%;overflow:hidden"><canvas id="a-mod-chart"></canvas></div><div id="a-mod-legend" style="max-height:150px;overflow:auto;padding-right:4px"></div></div></div>
 
-    ${units.map(u=>u.type === "group" ? groupCard(u) : pageCard(u)).join("")}
+    ${units.map(unitCard).join("")}
     `;
 }
 
