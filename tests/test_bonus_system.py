@@ -256,3 +256,88 @@ def test_fixation_row_can_be_decided_by_any_teamlead_of_the_team():
     assert b.can_decide_row(row, scope)
     scope.user_id = "other"
     assert not b.can_decide_row(row, scope)
+
+
+# ---------------------------------------------------------------- roles audit: King Head, own entries, queue
+
+def _one_with(team):
+    def one(sql, params=(), conn=None):
+        if "FROM operators" in sql:
+            return None
+        return {"telegram_id": 1} if "app_users" in sql else team
+    return one
+
+
+def test_king_events_are_approved_by_the_king_teamlead_and_owners_only():
+    entry = {"entry_subtype": "x", "operator_id": "op1"}
+    team = {"payload_json": {"teamlead_user_ids": ["head"]}}
+    with mock.patch.object(b, "kind_of", return_value="fix_confirm"), \
+            mock.patch.object(b, "operator_team_at", return_value="t1"), \
+            mock.patch.object(b, "team_scheme", return_value="king"), \
+            mock.patch.object(b, "pg_one", side_effect=_one_with(team)):
+        assert b.approver_error(entry, "head") is None
+        assert b.approver_error(entry, "tiger_lead") == "not_your_chatter"
+    with mock.patch.object(b, "kind_of", return_value="fix_confirm"), \
+            mock.patch.object(b, "operator_team_at", return_value="t1"), \
+            mock.patch.object(b, "team_scheme", return_value="king"), \
+            mock.patch.object(b, "pg_one", side_effect=_one_with({"payload_json": {}})):
+        assert b.approver_error(entry, "anyone") == "king_events_owner_only"
+
+
+def test_owner_approves_any_bonus_event():
+    from app.services.access import OWNER_TELEGRAM_IDS
+
+    owner_tg = next(iter(OWNER_TELEGRAM_IDS))
+    team = {"payload_json": {"teamlead_user_ids": ["head"]}}
+
+    def one(sql, params=(), conn=None):
+        return {"telegram_id": owner_tg} if "app_users" in sql else team
+
+    with mock.patch.object(b, "kind_of", return_value="fix_confirm"), \
+            mock.patch.object(b, "operator_team_at", return_value="t1"), \
+            mock.patch.object(b, "team_scheme", return_value="king"), \
+            mock.patch.object(b, "pg_one", side_effect=one):
+        assert b.approver_error({"entry_subtype": "x", "operator_id": "op1"}, "owner") is None
+
+
+def test_nobody_but_an_owner_decides_his_own_entries():
+    def one(sql, params=(), conn=None):
+        if "FROM operators" in sql:
+            return {"ok": 1} if params == ("op1", "lead") else None
+        return {"telegram_id": 1}
+
+    with mock.patch.object(b, "pg_one", side_effect=one):
+        assert b.own_entry_error("op1", "lead") == "own_entry"
+        assert b.own_entry_error("op2", "lead") is None
+        assert b.own_entry_error(None, "lead") is None
+
+
+def test_fixation_row_of_the_teamlead_himself_is_not_his_to_decide():
+    row = {"scheme": "tiger", "lead_uids": ["lead1", "lead2"], "op_uid": "lead1"}
+    scope = mock.Mock(is_owner=False, user_id="lead1")
+    assert not b.can_decide_row(row, scope)
+    scope.user_id = "lead2"
+    assert b.can_decide_row(row, scope)
+    king = {"scheme": "king", "lead_uids": ["head"], "op_uid": ""}
+    assert not b.can_decide_row(king, scope)
+    scope.user_id = "head"
+    assert b.can_decide_row(king, scope)
+
+
+def test_queue_hides_other_teams_bonus_events_and_own_entries():
+    rows = [
+        {"id": "own", "operator_id": "me_op", "op_user": "lead", "entry_type": "standard", "entry_subtype": "", "cancel": ""},
+        {"id": "mine", "operator_id": "op_a", "op_user": "x", "entry_type": "kpi", "entry_subtype": "s", "cancel": ""},
+        {"id": "other", "operator_id": "op_b", "op_user": "y", "entry_type": "kpi", "entry_subtype": "s", "cancel": ""},
+        {"id": "cancel", "operator_id": "op_b", "op_user": "y", "entry_type": "kpi", "entry_subtype": "s", "cancel": "true"},
+    ]
+    teams = {"op_a": "ta", "op_b": "tb"}
+    errs = {"ta": None, "tb": "not_your_chatter"}
+    with mock.patch.object(b, "is_owner_user", return_value=False), \
+            mock.patch.object(b, "pg_fetch", return_value=rows), \
+            mock.patch.object(b, "kind_of", return_value="fix_confirm"), \
+            mock.patch.object(b, "operator_team_at", side_effect=lambda op: teams[op]), \
+            mock.patch.object(b, "_team_lead_error", side_effect=lambda t, u: errs[t]):
+        assert b.hidden_queue_ids("lead") == ["own", "other"]
+    with mock.patch.object(b, "is_owner_user", return_value=True):
+        assert b.hidden_queue_ids("owner") == []

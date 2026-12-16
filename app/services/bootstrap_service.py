@@ -12,7 +12,10 @@ from app.services.team_service import teams_overview_payload
 
 def _notification_counters(scope, is_admin: bool):
     if is_admin:
-        row = notifications_repo.count_new_admin_payment_notifications() or {}
+        from app.services.bonus_service import hidden_queue_ids
+
+        hidden = hidden_queue_ids(getattr(scope, "user_id", None))
+        row = notifications_repo.count_new_admin_payment_notifications(hidden) or {}
         pending = int(row.get("c") or 0)
         return {"pending": pending, "require_action": pending}
     operator_id = getattr(scope, "operator_id", None)

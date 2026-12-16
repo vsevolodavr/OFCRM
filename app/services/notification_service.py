@@ -338,7 +338,16 @@ def _operator_team_id(operator_id: str | None, conn):
     return activity_repo.get_operator_primary_team_id(operator_id, conn=conn)
 
 
-def admin_notifications_payload(status_filter: str, settings: dict):
+def _own_notification_error(notif_id: str, user_id: str):
+    """A teamlead who is also a chatter can't approve/reject his own payments (owners can)."""
+    from app.services.bonus_service import own_entry_error
+
+    n = notifications_repo.get_admin_notification(notif_id) or {}
+    err = own_entry_error(n.get("operator_id"), user_id)
+    return ({"ok": False, "error": err}, 403) if err else None
+
+
+def admin_notifications_payload(status_filter: str, settings: dict, user_id: str | None = None):
     if not settings.get("notifications_enabled", True):
         return {
             "ok": True,
@@ -348,8 +357,11 @@ def admin_notifications_payload(status_filter: str, settings: dict):
         "can_delete_income": bool(settings.get("can_delete_income", False)),
         "notifications_enabled": False,
     }, 200
-    rows = notifications_repo.list_admin_payment_notifications(status_filter or "new")
-    count = notifications_repo.count_new_admin_payment_notifications()
+    from app.services.bonus_service import hidden_queue_ids
+
+    hidden = hidden_queue_ids(user_id)
+    rows = notifications_repo.list_admin_payment_notifications(status_filter or "new", hidden)
+    count = notifications_repo.count_new_admin_payment_notifications(hidden)
     return {
         "ok": True,
         "notifications": rows,
@@ -432,6 +444,9 @@ def approve_notification_payload(
     cleanup_screen_token_fn,
     to_str_fn,
 ):
+    own = _own_notification_error(notif_id, user_id)
+    if own:
+        return own
     shifted = _maybe_resolve_shift_notification(notif_id, True, "", resolve_shift_submission_fn, to_str_fn)
     if shifted:
         return shifted
@@ -484,7 +499,7 @@ def approve_notification_payload(
             if not entry:
                 return {"ok": False, "error": "entry_not_found"}, 404
             if not payload.get("cancel") and entry.get("entry_type") == "kpi":
-                # Spec item 9: Tiger events — the chatter's teamlead (or an owner), King events — owners only.
+                # Spec item 9: bonus events - a teamlead of the chatter's team (King: its teamlead = Head) or an owner.
                 from app.services.bonus_service import approver_error
 
                 bonus_err = approver_error(entry, user_id, conn=conn)
@@ -726,6 +741,9 @@ def reject_notification_payload(
     to_str_fn,
 ):
     comment = (data.get("comment", "") or "").strip()
+    own = _own_notification_error(notif_id, user_id)
+    if own:
+        return own
     shifted = _maybe_resolve_shift_notification(notif_id, False, comment, resolve_shift_submission_fn, to_str_fn)
     if shifted:
         return shifted
@@ -803,7 +821,7 @@ def reject_notification_payload(
             if not entry:
                 return {"ok": False, "error": "entry_not_found"}, 404
             if not payload.get("cancel") and entry.get("entry_type") == "kpi":
-                # Spec item 9: Tiger events — the chatter's teamlead (or an owner), King events — owners only.
+                # Spec item 9: bonus events - a teamlead of the chatter's team (King: its teamlead = Head) or an owner.
                 from app.services.bonus_service import approver_error
 
                 bonus_err = approver_error(entry, user_id, conn=conn)

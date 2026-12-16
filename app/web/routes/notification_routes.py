@@ -64,7 +64,7 @@ def register_notification_routes(bp):
     def admin_notifications_route():
         status_filter = request.args.get("status", "new")
         settings = admin_settings_for_user(g.user_id)
-        payload, status = admin_notifications_payload(status_filter, settings)
+        payload, status = admin_notifications_payload(status_filter, settings, g.user_id)
         return jsonify_safe(payload, status)
 
     @bp.route("/admin/notifications/history", methods=["GET"])

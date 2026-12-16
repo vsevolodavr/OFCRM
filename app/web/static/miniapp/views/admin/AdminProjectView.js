@@ -1367,7 +1367,7 @@ async function approveShiftSubmission(id){
   try{
     const r=await ShiftApi.approveSubmission(id);
     const d=await r.json().catch(()=>({}));
-    if(!r.ok || !d.ok){ toast("Ошибка: "+(d.error||"не удалось утвердить")); return; }
+    if(!r.ok || !d.ok){ toast((typeof bonusError === "function" && bonusError(d.error)) || "Ошибка: "+(d.error||"не удалось утвердить")); return; }
     await (typeof loadShiftsDomain === "function" ? loadShiftsDomain(true) : loadShifts());
     if(S.isAdmin) await (typeof loadNotificationsDomain === "function" ? loadNotificationsDomain(true) : loadAdminNotifications());
     toast("Расписание утверждено ✓");
@@ -1383,7 +1383,7 @@ async function rejectShiftSubmission(id){
   try{
     const r=await ShiftApi.rejectSubmission(id);
     const d=await r.json().catch(()=>({}));
-    if(!r.ok || !d.ok){ toast("Ошибка: "+(d.error||"не удалось вернуть")); return; }
+    if(!r.ok || !d.ok){ toast((typeof bonusError === "function" && bonusError(d.error)) || "Ошибка: "+(d.error||"не удалось вернуть")); return; }
     await (typeof loadShiftsDomain === "function" ? loadShiftsDomain(true) : loadShifts());
     if(S.isAdmin) await (typeof loadNotificationsDomain === "function" ? loadNotificationsDomain(true) : loadAdminNotifications());
     toast("Расписание возвращено на правку");
@@ -1462,6 +1462,7 @@ function _settingsLogText(e){
     case "role_delete": return `Роль ${q(e.subject)} удалена`;
     case "role_assign": return e.after_value ? `${s}: роль ${q(e.after_value)}${e.before_value ? ` (была ${q(e.before_value)})` : ""}` : `${s}: роль ${q(e.before_value)} снята`;
     case "role_payroll": return `ЗП по ролям: ${b} → ${a}`;
+    case "team_lead": return e.after_value ? `Команда ${q(e.subject)}: тимлид ${a}` : `Команда ${q(e.subject)}: тимлид ${b} снят`;
     case "role_person": return e.after_value ? `Добавлен ${s} (${a})` : `Убран ${s}`;
     case "commission_pct": return `Комиссия с выплаты: ${b} → ${a}`;
     case "bonus_rules": return `Бонусы KPI, ${escapeHtml(({tiger_levels:"Tiger Bonus",fix_levels:"бонус за закрепы",shift_min:"смена",shift_high:"смена x2",fix_days:"дней на закреп",fix_min:"право на закреп",fix_target:"подтверждение закрепа",growth_amount:"развитие",remind_days:"дни напоминаний",back_days:"дата назад",day_limit:"лимит 2 тигрика в день"})[e.subject] || e.subject)}: ${b} → ${a}`;

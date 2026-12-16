@@ -29,7 +29,8 @@ async def on_fix_callback(update: Update, ctx: ContextTypes.DEFAULT_TYPE) -> Non
     msg = {
         "wrong_status": "Закреп уже в другом статусе",
         "not_your_chatter": "Это чатер другого тимлида",
-        "king_events_owner_only": "Решение только у владельца",
+        "king_events_owner_only": "У команды нет тимлида: решение у владельца",
+        "own_entry": "Свои записи подтверждает другой тимлид или владелец",
     }.get(payload.get("error"), "Не получилось")
     await query.answer(msg, show_alert=True)
 

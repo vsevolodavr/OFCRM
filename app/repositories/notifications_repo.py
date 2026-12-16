@@ -5,7 +5,8 @@ import json
 from app.db.pg import pg_exec, pg_fetch, pg_one
 
 
-def list_admin_payment_notifications(status_filter: str):
+def list_admin_payment_notifications(status_filter: str, hidden_ids=None):
+    """hidden_ids: notifications this admin can't decide (other teamleads' chatters, his own entries)."""
     return pg_fetch(
         """SELECT n.*, o.display_name AS operator_name
            FROM admin_notifications n
@@ -13,19 +14,22 @@ def list_admin_payment_notifications(status_filter: str):
            WHERE n.type = 'payment_confirmation'
              AND COALESCE(n.payload_json->>'target','admin') = 'admin'
              AND (%s = 'all' OR n.status::text = %s)
+             AND NOT (n.id::text = ANY(%s))
            ORDER BY n.created_at DESC
            LIMIT 100""",
-        (status_filter, status_filter),
+        (status_filter, status_filter, list(hidden_ids or [])),
     )
 
 
-def count_new_admin_payment_notifications():
+def count_new_admin_payment_notifications(hidden_ids=None):
     return pg_one(
         """SELECT COUNT(*) AS c
            FROM admin_notifications
            WHERE status='new'
              AND type='payment_confirmation'
-             AND COALESCE(payload_json->>'target','admin')='admin'"""
+             AND COALESCE(payload_json->>'target','admin')='admin'
+             AND NOT (id::text = ANY(%s))""",
+        (list(hidden_ids or []),),
     )
 
 

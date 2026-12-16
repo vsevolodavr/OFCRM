@@ -129,6 +129,11 @@ def resolve_shift_submission_payload(
     sub = shift_repo.get_shift_submission(submission_id)
     if not sub:
         return {"ok": False, "error": "not_found"}, 404
+    from app.services.bonus_service import own_entry_error
+
+    own = own_entry_error(sub.get("operator_id"), user_id)
+    if own:
+        return {"ok": False, "error": own}, 403
     current_status = sub.get("status")
     if approve and current_status == "approved":
         return {"ok": True, "submission": sub}, 200

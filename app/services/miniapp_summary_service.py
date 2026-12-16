@@ -337,7 +337,7 @@ def profile_summary_payload(scope, user_id: str | None, admin_settings_fn, ensur
     is_admin = bool(getattr(scope, "is_admin", False))
     operator_id = getattr(scope, "operator_id", None)
     if is_admin:
-        payload, status = admin_notifications_payload("new", admin_settings_fn(user_id))
+        payload, status = admin_notifications_payload("new", admin_settings_fn(user_id), user_id)
         if status != 200:
             return payload, status
         rows, _totals = _income_entries_payload(scope, limit=20)

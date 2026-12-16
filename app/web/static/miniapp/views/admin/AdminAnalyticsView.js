@@ -622,7 +622,7 @@ async function rejectAdminPayment(idx){
     const d = await r.json();
     if(!r.ok || !d.ok){
       const e = d.error || "";
-      toast(e==="reason_required" ? "Выберите причину отклонения" : e==="comment_required" ? "Напишите комментарий к причине «Прочее»" : "Ошибка: "+(e||"не удалось отклонить"));
+      toast(e==="reason_required" ? "Выберите причину отклонения" : e==="comment_required" ? "Напишите комментарий к причине «Прочее»" : ((typeof bonusError === "function" && bonusError(e)) || "Ошибка: "+(e||"не удалось отклонить")));
       return;
     }
     closeSheet();

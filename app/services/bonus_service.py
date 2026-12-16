@@ -3,7 +3,8 @@
 Decisions where the spec is unclear (owner: "сделать логично"):
 * The scheme belongs to the TEAM (team setting "Бонусы": tiger / king / none); a chatter gets the scheme of the
   team he was in at the start of the payroll period, so moving teams changes it from the next period only.
-* Tiger events are approved by the chatter's teamlead (or an owner); King events only by an owner (Head).
+* Bonus events are approved by a teamlead of the chatter's team (or an owner). For King the team's teamlead is
+  the Head of the spec; a King team without a teamlead: owners only. Nobody but an owner decides his own entries.
 * Operator salary percentages stay as they are (owner): the 20/23 % rule of the spec is not applied.
 * Shifts 100+/250+ are fixed by the chatter from his payments (no admin approval), the KPI entry is approved
   at once. A fixation is its own record with a 7-day timer.
@@ -506,6 +507,7 @@ def _fix_row_out(r: dict) -> dict:
         "scheme": r.get("scheme") or "",
         "lead_uid": r.get("lead_uid") or "",
         "lead_uids": _lead_ids(r),
+        "op_uid": r.get("op_uid") or "",
     }
 
 
@@ -515,6 +517,7 @@ _FIX_SELECT = """
            t.id::text AS team_id, t.name AS team_name, COALESCE(t.payload_json->>'bonus_scheme','none') AS scheme,
            t.payload_json->>'teamlead_user_id' AS lead_uid,
            t.payload_json->'teamlead_user_ids' AS lead_uids,
+           o.user_id::text AS op_uid,
            (SELECT COALESCE(SUM(i.amount),0) FROM income_entries i
              WHERE i.operator_id=f.operator_id AND i.status='approved' AND i.entry_type IN ('standard','alt')
                AND f.status <> 'rejected'
@@ -630,28 +633,84 @@ def on_kpi_created(entry: dict):
         )
 
 
+def is_owner_user(user_id, conn=None) -> bool:
+    from app.services.access import OWNER_TELEGRAM_IDS
+
+    if not user_id:
+        return False
+    u = pg_one("SELECT telegram_id FROM app_users WHERE id::text=%s", (str(user_id),), conn=conn) or {}
+    return int(u.get("telegram_id") or 0) in OWNER_TELEGRAM_IDS
+
+
+def own_entry_error(operator_id, user_id, conn=None) -> str | None:
+    """A teamlead who is also a chatter can't decide his own payments/fixations (owners can)."""
+    if not operator_id or not user_id:
+        return None
+    mine = pg_one("SELECT 1 AS ok FROM operators WHERE id::text=%s AND user_id::text=%s",
+                  (str(operator_id), str(user_id)), conn=conn)
+    if not mine or is_owner_user(user_id, conn=conn):
+        return None
+    return "own_entry"
+
+
+def _team_lead_error(team_id, user_id, conn=None) -> str | None:
+    from app.repositories.teams_repo import team_lead_ids
+
+    scheme = team_scheme(team_id)
+    if scheme not in ("king", "tiger"):
+        return None
+    team = pg_one("SELECT payload_json FROM miniapp_teams WHERE id::text=%s", (str(team_id),), conn=conn) or {}
+    leads = team_lead_ids(team.get("payload_json") or {})
+    if str(user_id) in leads:
+        return None
+    if leads:
+        return "not_your_chatter"
+    return "king_events_owner_only" if scheme == "king" else None
+
+
 def approver_error(entry: dict, user_id: str, conn=None) -> str | None:
-    """Tiger events: the chatter's teamlead or an owner. King events: only an owner."""
+    """Bonus events: a teamlead of the chatter's team or an owner (King: its teamlead = Head, else owners)."""
     kind = kind_of(entry.get("entry_subtype"))
     if not kind or kind in SHIFT_POINTS:
         return None
-    u = pg_one("SELECT telegram_id FROM app_users WHERE id::text=%s", (str(user_id),), conn=conn) or {}
-    from app.services.access import OWNER_TELEGRAM_IDS
-
-    if int(u.get("telegram_id") or 0) in OWNER_TELEGRAM_IDS:
+    if is_owner_user(user_id, conn=conn):
         return None
-    team_id = operator_team_at(str(entry["operator_id"]))
-    scheme = team_scheme(team_id)
-    if scheme == "king":
-        return "king_events_owner_only"
-    if scheme == "tiger":
-        from app.repositories.teams_repo import team_lead_ids
+    return _team_lead_error(operator_team_at(str(entry["operator_id"])), user_id, conn=conn)
 
-        team = pg_one("SELECT payload_json FROM miniapp_teams WHERE id::text=%s", (str(team_id),), conn=conn) or {}
-        leads = team_lead_ids(team.get("payload_json") or {})
-        if leads and str(user_id) not in leads:
-            return "not_your_chatter"
-    return None
+
+def hidden_queue_ids(user_id) -> list[str]:
+    """New admin notifications this admin can't decide: his own entries and bonus events of other teamleads'
+    chatters (spec item 9: a teamlead's queue holds only his chatters)."""
+    if not user_id or is_owner_user(user_id):
+        return []
+    rows = pg_fetch(
+        """SELECT n.id::text AS id, n.operator_id::text AS operator_id, o.user_id::text AS op_user,
+                  e.entry_type, e.entry_subtype, COALESCE(n.payload_json->>'cancel','') AS cancel
+           FROM admin_notifications n
+           LEFT JOIN operators o ON o.id = n.operator_id
+           LEFT JOIN income_entries e ON n.related_entity_type='income_entry' AND e.id = n.related_entity_id
+           WHERE n.status='new' AND n.type='payment_confirmation'
+             AND COALESCE(n.payload_json->>'target','admin')='admin'
+             AND COALESCE(n.payload_json->>'require_action','true') NOT IN ('false','False','0')
+             AND (o.user_id::text=%s OR e.entry_type='kpi')""",
+        (str(user_id),),
+    ) or []
+    hidden, by_team = [], {}
+    for r in rows:
+        if r.get("op_user") == str(user_id):
+            hidden.append(r["id"])
+            continue
+        if r.get("cancel") in ("true", "True", "1") or not r.get("operator_id"):
+            continue
+        kind = kind_of(r.get("entry_subtype"))
+        if not kind or kind in SHIFT_POINTS:
+            continue
+        team_id = operator_team_at(r["operator_id"])
+        if team_id not in by_team:
+            by_team[team_id] = _team_lead_error(team_id, user_id)
+        if by_team[team_id]:
+            hidden.append(r["id"])
+    return hidden
 
 
 def on_entry_decided(entry: dict, decision: str, user_id: str | None = None, conn=None):
@@ -716,7 +775,8 @@ def decide_fixation_payload(fix_id: str, decision: str, comment: str, user_id: s
         return {"ok": False, "error": "not_found"}, 404
     mark_overdue()
     f = pg_one("SELECT * FROM miniapp_fixations WHERE id::text=%s", (str(fix_id),))
-    err = approver_error({"entry_subtype": label_of("fix_confirm"), "operator_id": f["operator_id"]}, user_id)
+    err = own_entry_error(f["operator_id"], user_id) or approver_error(
+        {"entry_subtype": label_of("fix_confirm"), "operator_id": f["operator_id"]}, user_id)
     if err:
         return {"ok": False, "error": err}, 403
     comment = " ".join(str(comment or "").split())[:300]
@@ -956,6 +1016,7 @@ def my_payload(operator_id: str):
     for r in s["fixations"]:
         r.pop("lead_uid", None)
         r.pop("lead_uids", None)
+        r.pop("op_uid", None)
     s["shift_kpi"] = shift_kpi_state(operator_id)
     s["back_days"] = int(rules()["back_days"])
     return {"ok": True, "bonus": s}, 200
@@ -969,10 +1030,16 @@ def _lead_ids(row: dict) -> list[str]:
 
 
 def can_decide_row(row: dict, scope) -> bool:
+    """Tiger: a teamlead of the team (any admin if it has none); King: its teamlead (Head); never one's own."""
     if getattr(scope, "is_owner", False):
         return True
+    uid = str(getattr(scope, "user_id", "") or "")
+    if row.get("op_uid") and str(row.get("op_uid")) == uid:
+        return False
     leads = row.get("lead_uids") if isinstance(row.get("lead_uids"), list) else _lead_ids(row)
-    return row.get("scheme") == "tiger" and (not leads or str(getattr(scope, "user_id", "")) in leads)
+    if row.get("scheme") == "king":
+        return uid in leads
+    return row.get("scheme") == "tiger" and (not leads or uid in leads)
 
 
 def fixations_payload(scope, mine: bool = False):
@@ -987,6 +1054,7 @@ def fixations_payload(scope, mine: bool = False):
         r["can_decide"] = can_decide_row(r, scope)
         r.pop("lead_uid", None)
         r.pop("lead_uids", None)
+        r.pop("op_uid", None)
     teams = pg_fetch("SELECT id::text AS id, name FROM miniapp_teams WHERE is_active ORDER BY sort_order, name") or []
     return {"ok": True, "fixations": rows, "teams": teams, "mine": team_ids is not None,
             "can_switch": bool(own) and not getattr(scope, "is_owner", False)}, 200
@@ -1007,6 +1075,7 @@ def operator_payload(operator_id: str):
     for r in s["fixations"]:
         r.pop("lead_uid", None)
         r.pop("lead_uids", None)
+        r.pop("op_uid", None)
     return {"ok": True, "bonus": s}, 200
 
 
@@ -1365,7 +1434,8 @@ def send_period_results(period: dict):
     for t in pg_fetch("""SELECT DISTINCT u.telegram_id FROM miniapp_teams t
                          JOIN app_users u ON (u.id::text = t.payload_json->>'teamlead_user_id'
                               OR COALESCE(t.payload_json->'teamlead_user_ids', '[]'::jsonb) ? u.id::text)
-                         WHERE t.is_active AND u.telegram_id IS NOT NULL""") or []:
+                         WHERE t.is_active AND u.telegram_id IS NOT NULL
+                           AND u.role='admin' AND u.status='active'""") or []:
         ids.add(t["telegram_id"])
     for cid in ids:
         _tg_send(cid, text)
