@@ -10,8 +10,9 @@
 
 from decimal import Decimal, InvalidOperation
 
+from app.db.pg import pg_one
 from app.repositories import roles_repo
-from app.services.admin_permissions import ADMIN_PERMISSION_FIELDS, upsert_admin_permissions
+from app.services.admin_permissions import ADMIN_PERMISSION_FIELDS, get_admin_permissions, upsert_admin_permissions
 from app.services.settings_log_service import record
 
 PAY_TYPES = ("none", "rate", "rate_percent", "percent")
@@ -130,19 +131,69 @@ def _parse_role(data: dict, current: dict | None, can_edit_pay: bool):
     return fields, None
 
 
-def _apply_role_permissions(role: dict, actor_user_id: str | None, user_id: str | None = None):
-    """Role with app access: its permissions become the permissions of its teamlead accounts (never the owner)."""
+def _apply_role_permissions(role: dict, actor_user_id: str | None, user_id: str | None = None, only_keys=None):
+    """Role with app access: its permissions become the permissions of its teamlead accounts (never the owner).
+    only_keys: when a role is edited, only the permissions changed in the role are pushed, so what was set by
+    hand in a teamlead's card for the other permissions stays."""
     if not role or not role.get("app_access"):
         return
     owners = _owner_ids()
     perms = role.get("permissions") or {}
+    keys = [k for k in ADMIN_PERMISSION_FIELDS if only_keys is None or k in only_keys]
+    if not keys:
+        return
     for h in roles_repo.role_holders_with_access(role["id"]):
         if user_id and h["user_id"] != str(user_id):
             continue
         if int(h.get("telegram_id") or 0) in owners:
             continue
-        upsert_admin_permissions(h["user_id"], {k: bool(perms.get(k, False)) for k in ADMIN_PERMISSION_FIELDS},
-                                 actor_user_id)
+        cur = get_admin_permissions(h["user_id"])
+        cur.update({k: bool(perms.get(k, False)) for k in keys})
+        upsert_admin_permissions(h["user_id"], cur, actor_user_id)
+
+
+def apply_user_role_permissions(user_id: str, actor_user_id: str | None):
+    """A teamlead (re)added to admins who still holds a role with app access gets the role's permissions."""
+    person = roles_repo.get_person_by_user(str(user_id))
+    role = roles_repo.get_role(person["role_id"]) if person and person.get("role_id") else None
+    if role:
+        _apply_role_permissions(role, actor_user_id, str(user_id))
+        _sync_role_team_lead(role, str(user_id), actor_user_id)
+
+
+def _role_team_id(role: dict | None) -> str:
+    """Team of a role that gives app access and pays a % of a team (e.g. «Тимлидер тигр» -> TIGER)."""
+    if not role or not role.get("app_access") or role.get("percent_base") != "team":
+        return ""
+    return str(role.get("percent_base_id") or "")
+
+
+def _sync_role_team_lead(role: dict | None, user_id: str | None = None, actor_user_id: str | None = None):
+    """A teamlead with such a role leads that team: he is added to the team's teamleads (others stay)."""
+    from app.repositories.teams_repo import set_team_lead
+
+    team_id = _role_team_id(role)
+    if not team_id:
+        return
+    for h in roles_repo.role_holders_with_access(role["id"]):
+        if user_id and h["user_id"] != str(user_id):
+            continue
+        if set_team_lead(team_id, h["user_id"], True):
+            t = pg_one("SELECT name FROM miniapp_teams WHERE id::text=%s", (team_id,)) or {}
+            u = pg_one("SELECT display_name FROM app_users WHERE id::text=%s", (h["user_id"],)) or {}
+            record("team_lead", t.get("name") or "", "", f"{u.get('display_name') or ''} (роль {role['name']})",
+                   actor_user_id)
+
+
+def sync_all_role_team_leads() -> int:
+    """Once (migration): every current holder of a team role with app access leads that team."""
+    n = 0
+    for r in roles_repo.list_roles():
+        if _role_team_id(r):
+            before = len(roles_repo.role_holders_with_access(r["id"]))
+            _sync_role_team_lead(r)
+            n += before
+    return n
 
 
 def list_payload(with_pay: bool):
@@ -199,8 +250,14 @@ def update_role_payload(role_id: str, data: dict, user_id: str | None, can_edit_
         record("role_update", cur["name"], cur["name"], role["name"], user_id)
     if before != after:
         record("role_update", role["name"], before, after, user_id)
-    if (cur.get("permissions") or {}) != (role.get("permissions") or {}) or (not cur.get("app_access") and role.get("app_access")):
+    old_p, new_p = cur.get("permissions") or {}, role.get("permissions") or {}
+    if not cur.get("app_access") and role.get("app_access"):
         _apply_role_permissions(role, user_id)
+    elif old_p != new_p:
+        changed = [k for k in ADMIN_PERMISSION_FIELDS if bool(old_p.get(k, False)) != bool(new_p.get(k, False))]
+        _apply_role_permissions(role, user_id, only_keys=changed)
+    if _role_team_id(role) and (_role_team_id(role) != _role_team_id(cur)):
+        _sync_role_team_lead(role, None, user_id)
     return {"ok": True, "role": _serialize_role(role, can_edit_pay)}, 200
 
 
@@ -266,10 +323,12 @@ def update_person_payload(person_id: str, data: dict, user_id: str | None, can_e
             fields["role_id"] = new_id
             old = roles_repo.get_role(cur["role_id"]) if cur.get("role_id") else None
             record("role_assign", cur.get("name") or "", old["name"] if old else "", role["name"] if role else "", user_id)
-            if role and cur.get("user_id"):
-                _apply_role_permissions(role, user_id, cur["user_id"])
     if fields:
         roles_repo.update_person(person_id, fields)
+    if fields.get("role_id") and cur.get("user_id"):
+        role = roles_repo.get_role(fields["role_id"])
+        _apply_role_permissions(role, user_id, cur["user_id"])
+        _sync_role_team_lead(role, cur["user_id"], user_id)
     return {"ok": True}, 200
 
 
@@ -301,6 +360,7 @@ def assign_user_role_payload(target_user_id: str, role_id, user_id: str | None):
         roles_repo.insert_person(role["id"], u["id"], u.get("display_name") or "", u.get("username") or "", "", "")
         record("role_assign", u.get("display_name") or "", "", role["name"], user_id)
         _apply_role_permissions(role, user_id, u["id"])
+        _sync_role_team_lead(role, u["id"], user_id)
         return {"ok": True}, 200
     return update_person_payload(person["id"], {"role_id": role["id"] if role else None}, user_id, True)
 

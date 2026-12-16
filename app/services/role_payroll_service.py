@@ -102,7 +102,7 @@ def payroll_payload():
     if not enabled():
         return {"ok": True, "enabled": False, "periods": []}, 200
     roles = {r["id"]: r for r in roles_repo.list_roles()}
-    people = [p for p in roles_repo.list_people()
+    people = [p for p in roles_repo.list_people_for_payroll()
               if p.get("role_id") in roles and (roles[p["role_id"]].get("pay_type") or "none") != "none"]
     paid_rows = pg_fetch(
         """SELECT p.*, p.person_id::text AS person_id, u.display_name AS paid_by_name
@@ -126,6 +126,8 @@ def payroll_payload():
         for p in people:
             role = roles[p["role_id"]]
             stored = paid.get((p["id"], period["from"]))
+            if not stored and not _counts_in(p, period):
+                continue
             if stored:
                 item = {
                     "rate_amount": float(stored["rate_amount"]), "percent_amount": float(stored["percent_amount"]),
@@ -154,10 +156,22 @@ def payroll_payload():
     return {"ok": True, "enabled": True, "periods": periods}, 200
 
 
+def _counts_in(person: dict, period: dict) -> bool:
+    """A role card counts in the periods it existed in: not before it was created, and an ended card (teamlead
+    removed, card deleted) only in periods that began before the end. Re-adding a person never pays twice."""
+    created = person.get("created_at")
+    if created and created >= period["to"]:
+        return False
+    if person.get("is_active", True):
+        return True
+    ended = person.get("ended_at")
+    return bool(ended) and period["from"] < ended
+
+
 def pay_payload(person_id: str, period_from: str, user_id: str | None):
     if not enabled():
         return {"ok": False, "error": "roles_payroll_disabled"}, 409
-    person = roles_repo.get_person(person_id)
+    person = roles_repo.get_person_for_payroll(person_id)
     if not person or not person.get("role_id"):
         return {"ok": False, "error": "not_found"}, 404
     role = roles_repo.get_role(person["role_id"])
@@ -165,7 +179,7 @@ def pay_payload(person_id: str, period_from: str, user_id: str | None):
         return {"ok": False, "error": "role_without_pay"}, 400
     period = next((p for p in _periods(24) if p["from"].isoformat() == str(period_from)
                    or p["from"] == _parse_dt(period_from)), None)
-    if not period:
+    if not period or not _counts_in(person, period):
         return {"ok": False, "error": "period_not_found"}, 400
     calc = person_period_calc(role, period)
     row = pg_exec(

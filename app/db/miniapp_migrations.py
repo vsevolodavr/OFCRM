@@ -1206,6 +1206,8 @@ def _run_migrations_tail():
                updated_at timestamptz NOT NULL DEFAULT now()
            )"""
     )
+    # Roles audit (2026-12-16): when a role card ends; its earlier periods stay in role payroll.
+    _try_exec("ALTER TABLE miniapp_role_people ADD COLUMN IF NOT EXISTS ended_at timestamptz")
     _try_exec(
         "CREATE UNIQUE INDEX IF NOT EXISTS uq_miniapp_role_people_user ON miniapp_role_people(user_id) "
         "WHERE is_active AND user_id IS NOT NULL"
@@ -1362,6 +1364,18 @@ def _run_migrations_tail():
             """INSERT INTO miniapp_schema_meta(key, value)
                VALUES ('miniapp_bonus_system_v1', '1')
                ON CONFLICT (key) DO UPDATE SET value='1', updated_at=now()"""
+        )
+    if not pg_one("SELECT 1 AS ok FROM miniapp_schema_meta WHERE key='miniapp_role_team_leads_v1'"):
+        # Roles audit (2026-12-16): a teamlead holding a role that pays a % of a team leads that team.
+        try:
+            from app.services.role_service import sync_all_role_team_leads
+
+            print(f"role team leads: {sync_all_role_team_leads()} holder(s) checked")
+        except Exception as exc:
+            print(f"role team leads sync failed: {exc}")
+        _try_exec(
+            """INSERT INTO miniapp_schema_meta(key, value) VALUES ('miniapp_role_team_leads_v1', '1')
+               ON CONFLICT (key) DO NOTHING"""
         )
     for key in [
         "income_screens_v1",

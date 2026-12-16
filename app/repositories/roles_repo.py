@@ -101,7 +101,36 @@ def update_person(person_id: str, fields: dict):
 
 def deactivate_person(person_id: str):
     return pg_exec(
-        "UPDATE miniapp_role_people SET is_active=false, updated_at=now() WHERE id::text=%s", (str(person_id),)
+        "UPDATE miniapp_role_people SET is_active=false, ended_at=COALESCE(ended_at, now()), updated_at=now() "
+        "WHERE id::text=%s",
+        (str(person_id),),
+    )
+
+
+def deactivate_people_of_user(user_id: str) -> list[dict]:
+    """End the role cards of a login account (teamlead removed from admins)."""
+    return pg_fetch(
+        """UPDATE miniapp_role_people SET is_active=false, ended_at=COALESCE(ended_at, now()), updated_at=now()
+           WHERE user_id::text=%s AND is_active RETURNING id::text AS id, name""",
+        (str(user_id),),
+    ) or []
+
+
+def list_people_for_payroll():
+    """Active role cards plus cards ended (ended_at set) - those count in the periods that began before the end."""
+    return pg_fetch(
+        f"""SELECT {_PERSON_COLS}, p.is_active, p.ended_at FROM miniapp_role_people p
+            LEFT JOIN app_users u ON u.id = p.user_id
+            WHERE p.is_active OR p.ended_at IS NOT NULL ORDER BY p.created_at"""
+    )
+
+
+def get_person_for_payroll(person_id: str):
+    return pg_one(
+        f"""SELECT {_PERSON_COLS}, p.is_active, p.ended_at FROM miniapp_role_people p
+            LEFT JOIN app_users u ON u.id = p.user_id
+            WHERE p.id::text=%s AND (p.is_active OR p.ended_at IS NOT NULL)""",
+        (str(person_id),),
     )
 
 

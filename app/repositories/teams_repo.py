@@ -270,6 +270,34 @@ def lead_match_sql(team_alias: str, user_id_sql: str) -> str:
             f"OR COALESCE({p}->'teamlead_user_ids', '[]'::jsonb) ? {user_id_sql})")
 
 
+def set_team_lead(team_id: str, user_id: str, on: bool) -> bool:
+    """Add (on) or remove one teamlead of a team; the other teamleads stay. True if the team changed."""
+    row = pg_one("SELECT payload_json FROM miniapp_teams WHERE id::text=%s", (str(team_id),))
+    if not row:
+        return False
+    uid = str(user_id or "").strip()
+    leads = team_lead_ids(row.get("payload_json") or {})
+    if not uid or (uid in leads) == bool(on):
+        return False
+    leads = [*leads, uid] if on else [x for x in leads if x != uid]
+    pg_exec(
+        """UPDATE miniapp_teams SET payload_json = COALESCE(payload_json,'{}'::jsonb) || %s::jsonb, updated_at=now()
+           WHERE id::text=%s""",
+        (json.dumps({"teamlead_user_id": leads[0] if leads else "", "teamlead_user_ids": leads}), str(team_id)),
+    )
+    return True
+
+
+def remove_lead_from_all_teams(user_id: str) -> list[str]:
+    """A user who stops being a teamlead leaves every team's teamlead list. Returns the changed team ids."""
+    rows = pg_fetch(
+        """SELECT id::text AS id FROM miniapp_teams
+           WHERE payload_json->>'teamlead_user_id'=%s OR COALESCE(payload_json->'teamlead_user_ids','[]'::jsonb) ? %s""",
+        (str(user_id), str(user_id)),
+    ) or []
+    return [r["id"] for r in rows if set_team_lead(r["id"], user_id, False)]
+
+
 def _clean_lead_ids(teamlead_user_id: str | None, teamlead_user_ids=None) -> list[str]:
     out: list[str] = []
     for x in [teamlead_user_id, *(teamlead_user_ids or [])]:

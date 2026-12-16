@@ -85,7 +85,8 @@ def target_teamlead_users(team_id: str | None):
                                 OR COALESCE(t.payload_json->'teamlead_user_ids', '[]'::jsonb) ? u.id::text)
            WHERE t.id=%s
              AND t.is_active=true
-             AND u.status='active'""",
+             AND u.status='active'
+             AND u.role='admin'""",
         (team_id,),
     )
 
