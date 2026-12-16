@@ -226,11 +226,7 @@ function renderIncomeStepBody(){
     return `<div class="scard"><div class="shead">Сумма</div>
       <input class="ainput" id="amt-input" type="text" inputmode="decimal" data-amount-input="true" data-amount-expr autocomplete="off" placeholder="0.00" value="${S.incMeta.stdAmt||""}" oninput="setIncomeAmountField('stdAmt', this, true)">
       <div id="amt-warn" class="warn-hint" style="display:none">⚠️ Необычно большая сумма: перепроверьте</div>
-      <label style="display:flex;align-items:center;gap:8px;padding:0 14px 8px;font-size:12px;font-weight:700;color:var(--text);cursor:pointer">
-        <input type="checkbox" ${S.incSplit?"checked":""} onchange="toggleIncomeSplit(this.checked)" style="width:16px;height:16px">
-        Разделить чек с коллегой из команды
-      </label>
-      ${S.incSplit?`<div style="padding:0 14px 10px"><button class="sbtn" style="width:100%" onclick="showIncomeSplitPartnerSheet()">${S.incSplitWithName?`Партнёр: ${S.incSplitWithName}`:"Выбрать оператора"}</button></div>`:""}
+      ${renderIncomeSplitToggle()}
       ${renderIncomeScreenAttachButton({ required: true, pickLabel: `Прикрепить скрин ${_incomePlatformLabel() === "OnlyFans" ? "OF" : _incomePlatformLabel()}` })}
       <button class="okbtn" onclick="iSave()" ${S.incSaving || S.incScreenUploading?"disabled":""}>${S.incSaving?"Сверяю OCR...":(S.incSplit?"Отправить разделённый чек":"Сверить и сохранить")}</button></div>`;
   }
@@ -286,11 +282,7 @@ function renderIncomeStepBody(){
       ${fields}
       ${renderIncomeRequisitePicker()}
       <div style="padding:8px 14px 0;font-size:11px;color:var(--hint)">Скрин можно прикрепить по желанию</div>
-      <label style="display:flex;align-items:center;gap:8px;padding:0 14px 8px;font-size:12px;font-weight:700;color:var(--text);cursor:pointer">
-        <input type="checkbox" ${S.incSplit?"checked":""} onchange="toggleIncomeSplit(this.checked)" style="width:16px;height:16px">
-        Разделить чек с коллегой из команды
-      </label>
-      ${S.incSplit?`<div style="padding:0 14px 10px"><button class="sbtn" style="width:100%" onclick="showIncomeSplitPartnerSheet()">${S.incSplitWithName?`Партнёр: ${S.incSplitWithName}`:"Выбрать оператора"}</button></div>`:""}
+      ${renderIncomeSplitToggle()}
       ${renderIncomeScreenAttachButton({ wrapStyle: "padding:10px 14px 0" })}
       <button class="okbtn" onclick="iSave()" ${S.incScreenUploading?"disabled":""}>${S.incSplit?"Отправить разделённый чек":"Отправить админу на подтверждение"}</button>
     </div>`;
@@ -1010,9 +1002,25 @@ function getIncomeSplitCandidates(){
   }
   return [];
 }
+// Ticking «Разделить чек» opens the list at once; the chosen colleague's name is shown under the tick.
+function renderIncomeSplitToggle(){
+  const name = String(S.incSplitWithName || "");
+  return `<label style="display:flex;align-items:center;gap:8px;padding:0 14px ${S.incSplit ? 2 : 8}px;font-size:12px;font-weight:700;color:var(--text);cursor:pointer">
+        <input type="checkbox" ${S.incSplit?"checked":""} onchange="toggleIncomeSplit(this.checked)" style="width:16px;height:16px">
+        Разделить чек с коллегой из команды
+      </label>
+      ${S.incSplit ? `<button type="button" class="split-with" onclick="showIncomeSplitPartnerSheet()" style="display:block;width:100%;text-align:left;background:none;border:0;padding:0 14px 10px 38px;font-size:12px;color:${name ? "var(--text)" : "var(--hint)"};cursor:pointer">${name ? `С кем: <b>${escapeHtml(name)}</b>` : "Выберите, с кем разделить"}</button>` : ""}`;
+}
 function toggleIncomeSplit(on){
   S.incSplit = !!on;
-  if(!S.incSplit){ S.incSplitWith=""; S.incSplitWithName=""; }
+  if(!S.incSplit){ S.incSplitWith=""; S.incSplitWithName=""; renderIncome(); return; }
+  if(!getIncomeSplitCandidates().length){ S.incSplit = false; renderIncome(); toast("В команде нет других операторов"); return; }
+  renderIncome();
+  showIncomeSplitPartnerSheet();
+}
+function cancelIncomeSplitPick(){
+  closeSheet();
+  if(!S.incSplitWith){ S.incSplit = false; S.incSplitWithName = ""; }
   renderIncome();
 }
 // Spec item 11: compact list grouped by team (own team first). Each team shows 5 people, the rest open with
@@ -1026,7 +1034,7 @@ function showIncomeSplitPartnerSheet(){
   showSheet(`<h3>Разделить платёж</h3>
     ${rows.length > 8 ? `<input class="split-search" type="text" placeholder="Поиск по имени" oninput="S.__splitQ=this.value;_paintSplitList()">` : ""}
     <div id="split-list"></div>
-    <button class="sheetbtn cancel" onclick="closeSheet()">Отмена</button>`);
+    <button class="sheetbtn cancel" onclick="cancelIncomeSplitPick()">Отмена</button>`);
   _paintSplitList();
 }
 function _splitGroups(rows){
@@ -1252,6 +1260,7 @@ installIncomePasteHandler();
 async function iSave(submitForReview=false){
   if(S.incSaving) return;
   if(S.incScreenUploading){ toast("Дождитесь загрузки скрина"); return; }
+  if(S.incSplit && !S.incSplitWith){ showIncomeSplitPartnerSheet(); return; }
   // Spec item 5: put calculated results into the amount fields; a broken expression blocks saving.
   const amountInputs=["amt-input","paypal-amt","card-amt","crypto-amt"].map(id=>document.getElementById(id)).filter(Boolean);
   if(window.OfAmountExpr && amountInputs.some(el=>Number.isNaN(OfAmountExpr.commit(el)))){ toast("Ошибка в сумме: проверьте выражение"); return; }
