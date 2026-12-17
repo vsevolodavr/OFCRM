@@ -202,7 +202,14 @@
       const rows = list.length ? list.map(f=>`<button class="sbtn bonus-pick ${S.incMeta.fixationId === f.id ? "active" : ""}" onclick="S.incMeta.fixationId='${f.id}';renderIncome()">
             <b>${esc(f.fan)}</b><span>${esc(f.model_name || "")}${f.days_left != null && id === "80_150" ? ` · ${f.days_left >= 0 ? f.days_left + " дн." : "срок вышел"}` : ""}</span></button>`).join("")
         : `<div style="font-size:12px;color:var(--hint);padding:4px 2px">${id === "80_150" ? "Нет активных закрепов" : "Нет подтверждённых закрепов"}</div>`;
-      return `<div style="padding:0 14px 10px"><div class="bonus-pick-title">${id === "80_150" ? "Закреп из активных" : "Закреп из подтверждённых"}</div><div class="bonus-pick-list">${rows}</div></div>
+      // 80→150 is chosen from fixations a teamlead already approved; the ones still waiting are shown (not choosable)
+      // and, with nothing to choose, the way to start one: «Новый закреп 80+» first.
+      const waiting = id === "80_150" ? ((S.bonusMe && S.bonusMe.fixations) || []).filter(f=>f.status === "pending_new") : [];
+      const waitingHtml = waiting.map(f=>`<div class="sbtn bonus-pick bonus-pick-wait"><b>${esc(f.fan)}</b><span>ждёт подтверждения</span></div>`).join("");
+      const newSub = id === "80_150" && !list.length ? kpiSubtypesFilter(typeof getKpiSubtypesForIncome === "function" ? getKpiSubtypesForIncome() : []).find(s=>String(s.id) === "80") : null;
+      const newBtn = newSub ? `<div class="bonus-pick-new">Сначала внесите «${esc(newSub.label)}»: после подтверждения закреп появится здесь.</div>
+          <button class="sbtn bonus-pick-newbtn" onclick="iSetSub('80',${esc(JSON.stringify(String(newSub.label)))},${esc(JSON.stringify(String(newSub.icon || "🎯")))})">Внести «${esc(newSub.label)}»</button>` : "";
+      return `<div style="padding:0 14px 10px"><div class="bonus-pick-title">${id === "80_150" ? "Закреп из активных" : "Закреп из подтверждённых"}</div><div class="bonus-pick-list">${rows}${waitingHtml}</div>${newBtn}</div>
         <div class="field" style="padding:0 14px 10px"><label>Ссылка на чат (по желанию)</label><input id="link-input" placeholder="https://onlyfans.com/..." value="${esc(S.incMeta.link || "")}" oninput="S.incMeta.link=this.value"></div>`;
     }
     return "";
@@ -220,7 +227,11 @@
       payload.note = payload.note || ("Фан: " + fan);
     }
     if(id === "80_150" || id === "150"){
-      if(!S.incMeta.fixationId) return "Выберите закреп";
+      if(!S.incMeta.fixationId){
+        const need = id === "80_150" ? ["active", "overdue"] : ["confirmed"];
+        const any = ((S.bonusMe && S.bonusMe.fixations) || []).some(f=>need.includes(f.status));
+        return any || id !== "80_150" ? "Выберите закреп" : "Сначала внесите «Новый закреп 80+»";
+      }
       payload.fixation_id = S.incMeta.fixationId;
       const f = ((S.bonusMe && S.bonusMe.fixations) || []).find(x=>x.id === S.incMeta.fixationId);
       const link = String(document.getElementById("link-input")?.value || "").trim();

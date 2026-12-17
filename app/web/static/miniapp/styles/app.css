@@ -1641,6 +1641,9 @@ input.amount-expr-invalid,input.amount-expr-invalid:focus{border-color:var(--red
 .bonus-pick{display:flex;justify-content:space-between;align-items:center;text-align:left;width:100%}
 .bonus-pick span{font-size:11px;color:var(--hint)}
 .bonus-pick.active{border-color:var(--green);background:rgba(34,197,94,.12)}
+.bonus-pick-wait{opacity:.6;cursor:default}
+.bonus-pick-new{font-size:12px;color:var(--hint);margin:8px 2px 6px}
+.bonus-pick-newbtn{width:100%;font-weight:700}
 .bonus-shift-btn{margin:0 0 10px;background:rgba(245,158,11,.12);border-color:rgba(245,158,11,.4);color:#f59e0b;font-weight:800}
 .bonus-search,.bonus-filters select{width:100%;box-sizing:border-box;background:var(--wa-50);border:1px solid var(--wa-80);border-radius:10px;color:var(--text);font:inherit;font-size:12px;padding:8px 10px}
 .bonus-search{margin-bottom:8px;font-size:13px}
