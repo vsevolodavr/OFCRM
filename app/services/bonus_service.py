@@ -352,7 +352,10 @@ def period_summary(operator_id: str, period: dict | None = None) -> dict:
     pf, pt = period["from"], period["to"]
     scheme = operator_scheme(operator_id, pf)
     r = rules()
-    rows = pg_fetch(
+    start = bonus_from()
+    # Owner, 2026-12-21: bonuses start with the period of bonus_from (16.12.2026); earlier periods show nothing.
+    before_start = bool(start) and pf < start
+    rows = [] if before_start else pg_fetch(
         """SELECT id::text AS id, entry_subtype, status, occurred_at, meta_json,
                   COALESCE(approved_at, occurred_at) AS counted_at
            FROM income_entries
@@ -393,11 +396,11 @@ def period_summary(operator_id: str, period: dict | None = None) -> dict:
             if gkey not in growth_keys and not meta.get("over_limit"):
                 growth_keys.add(gkey)
                 day_points.append((counted_day, 1))
-    decided = pg_one(
+    decided = {} if before_start else (pg_one(
         """SELECT COUNT(*) AS n FROM miniapp_fixations
            WHERE operator_id::text=%s AND confirmed_by_decision AND confirmed_at BETWEEN %s AND %s""",
         (str(operator_id), pf, pt),
-    ) or {}
+    ) or {})
     decided_n = int(decided.get("n") or 0)
     shift_points = sum(min(2, v) for v in shift_groups.values())
     confirmed = fixes + decided_n
@@ -409,8 +412,8 @@ def period_summary(operator_id: str, period: dict | None = None) -> dict:
             per_day[d] = per_day.get(d, 0) + min(2, v)
         for d, v in day_points:
             per_day[d] = per_day.get(d, 0) + v
-        for row in pg_fetch("""SELECT confirmed_at FROM miniapp_fixations WHERE operator_id::text=%s AND confirmed_by_decision
-                               AND confirmed_at BETWEEN %s AND %s""", (str(operator_id), pf, pt)) or []:
+        for row in ([] if before_start else pg_fetch("""SELECT confirmed_at FROM miniapp_fixations WHERE operator_id::text=%s
+                               AND confirmed_by_decision AND confirmed_at BETWEEN %s AND %s""", (str(operator_id), pf, pt)) or []):
             d = row["confirmed_at"].astimezone(tz).date().isoformat()
             per_day[d] = per_day.get(d, 0) + 1
         tigers = sum(min(2, v) for v in per_day.values())

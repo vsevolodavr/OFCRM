@@ -129,7 +129,7 @@ def test_own_choice_wins_over_the_team_scheme():
     b.clear_cache()
 
 
-def _summary(scheme):
+def _summary(scheme, start=None):
     """4 shift dates with 250+ (8 tigers) and 3 confirmed fixations (+3 tigers): 11 tigers, 3 fixations."""
     b.clear_cache()
     at = datetime(2026, 12, 5, 12, tzinfo=timezone.utc)
@@ -142,8 +142,17 @@ def _summary(scheme):
          mock.patch.object(b, "rules", return_value=json_rules()), \
          mock.patch.object(b, "_kind_map", return_value={"S250": "shift250", "FC": "fix_confirm"}), \
          mock.patch.object(b, "pg_fetch", return_value=rows), mock.patch.object(b, "pg_one", return_value={"n": 0}), \
-         mock.patch.object(b, "_tz", return_value=timezone.utc):
+         mock.patch.object(b, "_tz", return_value=timezone.utc), \
+         mock.patch.object(b, "bonus_from", return_value=start):
         return b.period_summary("op", period)
+
+
+def test_periods_before_bonus_start_count_nothing():
+    """Owner, 2026-12-21: bonuses start with the period of bonus_from; 1-15.12 shows no tigers and no bonus."""
+    s = _summary("tiger", start=datetime(2026, 12, 16, tzinfo=timezone.utc))
+    assert (s["tigers"], s["confirmed_fixations"], s["tiger_bonus"], s["fix_bonus"], s["pending"]) == (0, 0, 0.0, 0.0, [])
+    s = _summary("tiger", start=datetime(2026, 12, 1, tzinfo=timezone.utc))
+    assert s["tigers"] == 11
 
 
 def json_rules():
