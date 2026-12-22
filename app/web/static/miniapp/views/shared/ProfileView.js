@@ -33,10 +33,10 @@ function renderProfile(targetId=(S.isAdmin && S.page==="project" && S.management
     const amount = Number(a.amount || 0);
     const isNegative = !!a.isNegative;
     const t = (a.typeId || "standard").trim();
-    const amountColor = isNegative ? "var(--red)" : (t==="kpi" ? "#c4b5fd" : "var(--green)");
+    const amountColor = isNegative ? "var(--red)" : (t==="kpi" ? "var(--c-c4b5fd,#c4b5fd)" : "var(--green)");
     const amountText = t==="kpi" ? "KPI" : (amount ? `${isNegative?"-":"+"}${fmtPay(amount)}` : "-");
     const typeMeta = t==="kpi"
-      ? { dot:"#a78bfa", text:"#c4b5fd", bg:"rgba(167,139,250,.12)", bd:"rgba(167,139,250,.34)" }
+      ? { dot:"#a78bfa", text:"var(--c-c4b5fd,#c4b5fd)", bg:"rgba(167,139,250,.12)", bd:"rgba(167,139,250,.34)" }
       : t==="alt"
       ? { dot:"#f59e0b", text:(window.OfUiDesign?OfUiDesign.accent("#fbbf24"):(window.OfUiDesign?OfUiDesign.accent("#fbbf24"):"#fbbf24")), bg:"rgba(245,158,11,.12)", bd:"rgba(245,158,11,.34)" }
       : { dot:"#38bdf8", text:(window.OfUiDesign?OfUiDesign.accent("#7dd3fc"):"#7dd3fc"), bg:"rgba(14,165,233,.12)", bd:"rgba(14,165,233,.32)" };
@@ -148,12 +148,12 @@ function renderProfile(targetId=(S.isAdmin && S.page==="project" && S.management
   document.getElementById(targetId).innerHTML=`
     ${streamHtml}
 
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
+    <div class="adm-links" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px">
       <button onclick="openAdminJournal('all')" style="background:rgba(245,158,11,.16);border:1px solid rgba(245,158,11,.36);color:var(--c-fbbf24,#fbbf24);font-size:12px;font-weight:900;padding:10px 8px;border-radius:10px;cursor:pointer">📒 Журнал</button>
       <button onclick="showPaymentRequisitesSheet()" style="background:rgba(74,222,128,.12);border:1px solid rgba(74,222,128,.3);color:var(--green);font-size:11px;font-weight:900;padding:9px 8px;border-radius:10px;cursor:pointer">Реквизиты</button>
     </div>
 
-    <div class="card">
+    <div class="card adm-queue">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px">
         <div class="ct" style="margin-bottom:0">Подтверждение оплат</div>
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end">
@@ -168,7 +168,7 @@ function renderProfile(targetId=(S.isAdmin && S.page==="project" && S.management
         </button>`:""}
     </div>
 
-    <button onclick="goPage('wiki')" style="width:100%;display:flex;align-items:center;gap:12px;background:var(--sec);border:1px solid var(--wa-80);border-radius:14px;padding:16px;cursor:pointer;text-align:left;color:var(--text);margin-bottom:10px">
+    <button class="adm-wiki" onclick="goPage('wiki')" style="width:100%;display:flex;align-items:center;gap:12px;background:var(--sec);border:1px solid var(--wa-80);border-radius:14px;padding:16px;cursor:pointer;text-align:left;color:var(--text);margin-bottom:10px">
       <span style="font-size:24px">📚</span>
       <div style="flex:1">
         <div style="font-weight:600;font-size:15px">Обучение и вики</div>
@@ -1140,9 +1140,9 @@ function adminJournalCardStyle(n){
   if(n.kind==="split") return {bg:"rgba(56,189,248,.1)", border:"rgba(56,189,248,.32)", color:(window.OfUiDesign?OfUiDesign.accent("#38bdf8"):"#38bdf8"), label:"Разделение"};
   if(n.kind==="cancel") return {bg:"rgba(248,113,113,.07)", border:"rgba(248,113,113,.24)", color:"var(--red)", label:"Отмена"};
   if(n.isLateIncome) return {bg:"rgba(99,102,241,.07)", border:"rgba(99,102,241,.30)", color:LATE_INCOME_BADGE_TONE.fg, label:"Долет"};
-  if(n.kind==="kpi_info") return {bg:"rgba(139,92,246,.07)", border:"rgba(139,92,246,.24)", color:"#c4b5fd", label:"KPI"};
+  if(n.kind==="kpi_info") return {bg:"rgba(139,92,246,.07)", border:"rgba(139,92,246,.24)", color:"var(--c-c4b5fd,#c4b5fd)", label:"KPI"};
   if(n.typeId==="alt") return {bg:"rgba(245,158,11,.06)", border:"rgba(245,158,11,.22)", color:(window.OfUiDesign?OfUiDesign.accent("#fbbf24"):(window.OfUiDesign?OfUiDesign.accent("#fbbf24"):"#fbbf24")), label:"Crypto"};
-  if(n.typeId==="kpi") return {bg:"rgba(196,181,253,.08)", border:"rgba(196,181,253,.22)", color:"#c4b5fd", label:"KPI"};
+  if(n.typeId==="kpi") return {bg:"rgba(196,181,253,.08)", border:"rgba(196,181,253,.22)", color:"var(--c-c4b5fd,#c4b5fd)", label:"KPI"};
   return {bg:(window.OfUiDesign?OfUiDesign.ink(.035):"rgba(255,255,255,.035)"), border:(window.OfUiDesign?OfUiDesign.ink(.08):"rgba(255,255,255,.08)"), color:"var(--green)", label:"OnlyFans"};
 }
 

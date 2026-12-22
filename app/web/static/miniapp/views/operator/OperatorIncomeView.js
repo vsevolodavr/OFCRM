@@ -809,7 +809,7 @@ function renderIncomeForm(el){
         </div>
       </div>`
     : "";
-  const histHtml=`<div class="card" style="margin-bottom:10px;padding:10px 12px">
+  const histHtml=`<div class="card income-today" style="margin-bottom:10px;padding:10px 12px">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
       <div class="ct" style="margin-bottom:0">Последние записи сегодня</div>
       <button onclick="toggleIncomeHistory()" style="background:var(--wa-60);border:1px solid var(--wa-80);color:var(--text);font-size:10px;font-weight:700;padding:6px 9px;border-radius:9px;cursor:pointer">${S.incomeHistoryOpen?"Скрыть":"Открыть"}</button>
@@ -837,7 +837,7 @@ function renderIncomeForm(el){
       }
       const note = _parseIncomeNote(h.note || h.meta?.note || "");
       const amountText = typeId==="kpi" ? "KPI" : (h.amt>0 ? fmtPay(h.amt) : "-");
-      const amountColor = typeId==="kpi" ? "#c4b5fd" : "var(--green)";
+      const amountColor = typeId==="kpi" ? "var(--c-c4b5fd,#c4b5fd)" : "var(--green)";
       return `<div style="background:var(--wa-30);border:1px solid var(--wa-80);border-radius:12px;padding:9px 10px;margin-top:8px">
         <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px">
           <div style="min-width:0;flex:1">

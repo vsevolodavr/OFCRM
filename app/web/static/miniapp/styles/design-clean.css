@@ -1006,3 +1006,98 @@ html.ui-clean .ni.active .ni-icon-wrap + span { margin-left:13px; }
 html.ui-clean--light .arank-top1 .arank-amt, html.ui-clean--light .arank-badge-1 { color: #b7791f; }
 html.ui-clean--light .arank-top2 .arank-amt, html.ui-clean--light .arank-badge-2 { color: #64748b; }
 html.ui-clean--light .arank-top3 .arank-amt, html.ui-clean--light .arank-badge-3 { color: #c05621; }
+
+/* ══ Finish of the clean design: leftovers of the blue base (2026-12-22) ══ */
+/* one look for every segmented switch */
+html.ui-clean .ui-design-v2 .tabs { background:var(--sec-2) !important; border:1px solid var(--line) !important; box-shadow:none !important; }
+html.ui-clean--dark .ui-design-v2 .tabs { background:var(--sec) !important; }
+html.ui-clean .ui-design-v2 .tabs .tab { background:transparent !important; background-image:none !important; border-color:transparent !important; color:var(--hint) !important; box-shadow:none !important; }
+html.ui-clean .ui-design-v2 .tabs .tab.active { background:var(--sec) !important; color:var(--text) !important; box-shadow:0 1px 3px rgba(16,24,40,.14) !important; }
+html.ui-clean--dark .ui-design-v2 .tabs .tab.active { background:#262c36 !important; box-shadow:none !important; }
+
+/* inner pages: flat background, the shell is only a column, cards stand on it */
+html.ui-clean .subpage-layer, html.ui-clean.subpage-open, html.ui-clean body.subpage-open { background:var(--bg) !important; background-image:none !important; }
+html.ui-clean .ui-design-v2 .journal-shell { background:transparent !important; border:0 !important; border-radius:0 !important; padding:0 !important; }
+html.ui-clean .ui-design-v2 .journal-header { border-radius:24px !important; }
+html.ui-clean .journal-header button.sheetbtn { width:42px; height:42px !important; min-height:0; margin:0; padding:0 !important; border-radius:50% !important; background:var(--sec-2) !important; color:var(--text) !important; box-shadow:none !important; font-size:17px !important; }
+
+/* main action: one green, no blue tail; destructive actions are red */
+html.ui-clean .ui-design-v2 .okbtn { background:linear-gradient(135deg,#12a97b,#0a8a60) !important; color:#fff !important; border-radius:16px; min-height:50px; font-weight:800; box-shadow:0 12px 24px -12px rgba(10,138,96,.7) !important; }
+html.ui-clean .sheetbtn, html.ui-clean .ui-design-v2 .sheetbtn { background:linear-gradient(135deg,#12a97b,#0a8a60) !important; }
+html.ui-clean .ui-design-v2 .sheetbtn.cancel { background:var(--sec-2) !important; }
+html.ui-clean .ui-design-v2 .sheet .sheetbtn[style*="248,113,113"], html.ui-clean .ui-design-v2 .sheet .sheetbtn.sheetbtn-danger { background:color-mix(in srgb,var(--red) 13%,var(--sec)) !important; color:var(--red) !important; border:0 !important; box-shadow:none !important; }
+html.ui-clean .ui-design-v2 .journal-header button.sheetbtn { background:var(--sec-2) !important; }
+html.ui-clean .sheet .btn.dark:not(.owner-team-mock .btn) { height:40px; padding:0 16px; border:0; border-radius:12px; background:var(--sec-2); color:var(--text); font-size:13px; font-weight:700; }
+
+/* fields that kept the browser look or white text */
+html.ui-clean .sheet input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=range]), html.ui-clean .sheet select, html.ui-clean .sheet textarea { color:var(--text) !important; max-width:100%; min-width:0; }
+html.ui-clean .sheet input[type=month], html.ui-clean .sheet input[type=date] { background:var(--sec-2); border:1.5px solid transparent; border-radius:14px; padding:11px 13px; font:inherit; }
+html.ui-clean .sheet .owner-team-mock .field { min-width:0; }
+html.ui-clean input[type=checkbox] { accent-color:var(--green); }
+html.ui-clean--light { color-scheme:light; }
+
+/* blue pills and links of the old base: neutral */
+html.ui-clean .bt-pill { background:var(--sec-2); border-color:transparent; color:var(--text); }
+html.ui-clean .bt-orange, html.ui-clean .bt-mark em, html.ui-clean .bt-chip.yellow, html.ui-clean .bt-box.yellow .bt-cap, html.ui-clean .bt-box.yellow .bt-box-head b { color:var(--gold); }
+html.ui-clean .bt-chip.red, html.ui-clean .bt-box.red .bt-cap { color:var(--red); }
+html.ui-clean .goal-v3-period { color:var(--text); background:var(--sec-2); border-color:transparent; }
+html.ui-clean .goal-card-v3.team .goal-v3-period { color:var(--text); background:var(--sec-2); border-color:transparent; }
+html.ui-clean--light .goal-rank-badge--gold { color:#92400e !important; }
+html.ui-clean .expenses-period-modes button.active { background:var(--clean-accent-soft) !important; color:var(--green) !important; border-color:transparent !important; }
+html.ui-clean .ui-design-v2 .expenses-add-button { background:linear-gradient(135deg,#12a97b,#0a8a60) !important; color:#fff !important; border:0 !important; border-radius:16px !important; min-height:48px; font-weight:800; }
+html.ui-clean .expenses-journal-button span { color:var(--hint); }
+
+/* lists inside inner pages: cards with air instead of glued strips */
+html.ui-clean .bt-fixrow, html.ui-clean .bt-tn-row { padding:12px 14px; }
+html.ui-clean .journal-list > .bt-list, html.ui-clean .journal-shell > .bt-list { background:var(--sec); border:1px solid var(--line); border-radius:20px; overflow:hidden; }
+html.ui-clean .req-admin-type-card { background:var(--sec) !important; border:1px solid var(--line) !important; border-radius:18px !important; padding:14px 16px !important; }
+html.ui-clean .req-admin-type-title { color:var(--text) !important; }
+html.ui-clean .team-goal-history-toggle b { color:var(--text) !important; }
+
+/* cards whose own paddings doubled with .card */
+html.ui-clean .card.arank { padding:0; }
+html.ui-clean .arank-top1, html.ui-clean .arank-top2, html.ui-clean .arank-top3 { box-shadow:none; }
+html.ui-clean .arank-right { flex-wrap:wrap; justify-content:flex-end; }
+html.ui-clean #page-dashboard .health-metric:first-child { padding:13px 14px !important; }
+html.ui-clean .ui-design-v2 #page-salary .salary-row-card { padding:0 !important; }
+html.ui-clean .ui-design-v2 #page-salary .salary-row-main { min-height:64px; padding:10px 16px !important; }
+html.ui-clean .ui-design-v2 #page-salary .salary-row-card.is-open .salary-row-drawer { padding:0 16px 14px; }
+
+/* chatter list in Управление: name takes what is left, buttons always fit */
+html.ui-clean #page-project > div[style*="repeat(2,minmax(0,1fr))"] > div { grid-template-columns:minmax(0,1fr) auto !important; }
+html.ui-clean #page-project > div[style*="repeat(2,minmax(0,1fr))"] > div > div:first-child { min-width:0; }
+
+/* chatter: income form without a frame in a frame, shift card that does not squeeze its text */
+html.ui-clean .income-wizard-shell .scard, html.ui-clean .income-wizard-body .scard { border:0 !important; background:transparent !important; }
+html.ui-clean #page-income .sbtn { background:var(--sec-2); border:1px solid transparent; border-radius:18px; color:var(--text); }
+html.ui-clean #page-income .sbtn:hover { border-color:var(--green); }
+html.ui-clean #page-income .income-entry-toggle { border-radius:18px; }
+/* surfaces standing directly on the page background are cards, not grey films */
+html.ui-clean .subpage-panel .bt-fixlist, html.ui-clean .subpage-panel .bt-tn, html.ui-clean .aph-period { background:var(--sec) !important; border:1px solid var(--line) !important; border-radius:20px !important; }
+html.ui-clean .journal-list > div[style*="background:var(--wa-"] { background:var(--sec) !important; border:1px solid var(--line) !important; border-radius:20px !important; padding:14px !important; }
+html.ui-clean .td2-metrics > .td2-chip { background:var(--sec) !important; border:1px solid var(--line) !important; border-radius:18px !important; }
+html.ui-clean #page-project > div[style*="repeat(2,minmax(0,1fr))"] > div > div:first-child > div { overflow:hidden; text-overflow:ellipsis; }
+html.ui-clean #page-project > div[style*="repeat(2,minmax(0,1fr))"] > div > div:first-child > div:last-child { flex-shrink:0; }
+html.ui-clean #page-income > .card:first-child { flex-wrap:wrap; }
+html.ui-clean #page-income > .card:first-child > div[style="flex:1"] { flex:1 1 170px !important; }
+html.ui-clean .agency-history-card { background:var(--sec) !important; border:1px solid var(--line) !important; border-radius:22px !important; padding:14px !important; }
+html.ui-clean .agency-history-toggle b { color:var(--text) !important; font-size:15px; font-weight:800; }
+html.ui-clean .agency-history-toggle i { color:var(--hint) !important; }
+html.ui-clean .agency-history-summary > div { background:var(--sec-2) !important; border:0 !important; border-radius:14px; }
+html.ui-clean .op-stat-total { background:var(--sec) !important; border:1px solid var(--line) !important; border-radius:22px !important; padding:16px !important; }
+html.ui-clean .adm-links button { background:var(--sec) !important; border:1px solid var(--line) !important; color:var(--text) !important; border-radius:14px !important; font-size:13px !important; font-weight:700 !important; min-height:44px; }
+html.ui-clean .op-stat-days button, html.ui-clean button[onclick*="opStatsDetailOpen"] { background:var(--sec-2) !important; border-color:transparent !important; color:var(--text) !important; }
+/* dialogs with several actions: only the first one is the main (green) button */
+html.ui-clean .ui-design-v2 .sheet > .sheetbtn ~ .sheetbtn:not(.cancel):not([style*="248,113,113"]):not(.sheetbtn-danger) { background:var(--sec-2) !important; color:var(--text) !important; box-shadow:none !important; }
+html.ui-clean .ui-design-v2 .sheet > .sheetbtn { margin-top:8px; }
+html.ui-clean .ui-design-v2 .sheet .okbtn { width:100%; margin:12px 0 0; }
+html.ui-clean .ui-design-v2 .op-stat-total { background:var(--sec) !important; }
+html.ui-clean .badge.blue, html.ui-clean .payroll-bulk-early-mode-btn { background:var(--sec-2) !important; border-color:transparent !important; color:var(--text) !important; }
+html.ui-clean .payroll-bulk-early-mode-btn.active, html.ui-clean .od-period-chip.active, html.ui-clean .expenses-journal-mode-row button.active { background:var(--clean-accent-soft) !important; border-color:transparent !important; color:var(--green) !important; }
+html.ui-clean .expenses-journal-mode-row button, html.ui-clean .od-period-chip { border-radius:999px !important; border-color:transparent; background:var(--sec-2); color:var(--text); }
+html.ui-clean .od-period-chip { padding:9px 15px; font-size:13px; }
+html.ui-clean #page-salary .model-payroll-payout-btn { background:var(--sec-2) !important; border-color:transparent !important; color:var(--text) !important; }
+html.ui-clean .operator-req-overlay { background:rgba(8,12,18,.55) !important; backdrop-filter:blur(6px); }
+/* plain rows of an inner page stand on one card */
+html.ui-clean .ui-design-v2 .journal-shell .journal-list:has(> [onclick*="DayDetail"]), html.ui-clean .ui-design-v2 .op-bonus-flags + .journal-list { background:var(--sec) !important; border:1px solid var(--line) !important; border-radius:22px !important; padding:6px 16px !important; gap:0; }
+html.ui-clean .op-bonus-flags { background:var(--sec); border:1px solid var(--line); border-radius:22px; padding:14px 16px; }

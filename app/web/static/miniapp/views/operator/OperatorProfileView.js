@@ -93,7 +93,7 @@ function renderOpProfile(){
   const opNotifs = (S.operatorNotifications||[]);
   const opNewCount = opNotifs.filter(n=>n.status==="new").length;
   const opRecent = opNotifs.filter(n=>n.status==="new").slice(0,10);
-  const topActions = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">
+  const topActions = `<div class="adm-links" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">
       <button onclick="openOperatorJournal('all')" style="background:rgba(245,158,11,.16);border:1px solid rgba(245,158,11,.36);color:var(--c-fbbf24,#fbbf24);font-size:12px;font-weight:900;padding:10px 8px;border-radius:10px;cursor:pointer">📒 Журнал</button>
       <button onclick="showOperatorNotificationsHistory()" style="background:rgba(37,99,235,.12);border:1px solid rgba(37,99,235,.28);color:var(--blue);font-size:11px;font-weight:700;padding:10px 8px;border-radius:10px;cursor:pointer">История</button>
     </div>`;
@@ -915,11 +915,11 @@ function _renderOpGoalsTab(op){
   const worstDayLabel=stat.worstRow?stat.worstRow.date.toLocaleDateString("ru-RU",{day:"2-digit",month:"short"}):"-";
   const periodLabel=_opStatsPeriodLabel();
   const chips=renderOpStatsPeriodChips("stats");
-  const detailToolbar=`<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px"><div style="flex:1;min-width:0;overflow-x:auto">${chips.replace('margin-bottom:10px','margin-bottom:0')}</div>${renderOpStatsDetailToolbar("stats")}</div>`;
+  const detailToolbar=`<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap"><div style="flex:1 1 270px;min-width:0;overflow-x:auto">${chips.replace('margin-bottom:10px','margin-bottom:0')}</div>${renderOpStatsDetailToolbar("stats")}</div>`;
   const detailCalendar=S.opStatsDetailOpen?`<div class="card" style="margin-bottom:10px">${renderOperatorFinanceCalendar(op)}</div>`:"";
-  const daysListBtn=`<div style="display:flex;justify-content:flex-end;margin:-4px 0 10px"><button onclick="showOpAllDaysSheet()" style="background:rgba(37,99,235,.14);border:1px solid rgba(37,99,235,.24);color:var(--blue);font-size:11px;font-weight:800;padding:7px 10px;border-radius:10px;cursor:pointer">Список дней</button></div>`;
+  const daysListBtn=`<div class="op-stat-days" style="display:flex;justify-content:flex-end;margin:-4px 0 10px"><button onclick="showOpAllDaysSheet()" style="background:rgba(37,99,235,.14);border:1px solid rgba(37,99,235,.24);color:var(--blue);font-size:11px;font-weight:800;padding:7px 10px;border-radius:10px;cursor:pointer">Список дней</button></div>`;
 
-  const totalCard=`<div style="background:rgba(37,99,235,.1);border:1px solid rgba(37,99,235,.22);border-radius:14px;padding:12px 14px;margin-bottom:10px">
+  const totalCard=`<div class="op-stat-total" style="background:rgba(37,99,235,.1);border:1px solid rgba(37,99,235,.22);border-radius:14px;padding:12px 14px;margin-bottom:10px">
     <div style="font-size:11px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">📊 Статистика · ${periodLabel}</div>
     <div style="font-size:28px;font-weight:800;color:var(--green)">${fmtA(total)}</div>
     <div style="display:flex;gap:10px;margin-top:6px">
@@ -999,11 +999,11 @@ function _renderOpStatsContent(op){
   const opEntries=stat.entries;
   const periodLabel = _opStatsPeriodLabel();
   const chips=renderOpStatsPeriodChips("profile");
-  const detailToolbar=`<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px"><div style="flex:1;min-width:0;overflow-x:auto">${chips.replace('margin-bottom:10px','margin-bottom:0')}</div>${renderOpStatsDetailToolbar("profile")}</div>`;
+  const detailToolbar=`<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;flex-wrap:wrap"><div style="flex:1 1 270px;min-width:0;overflow-x:auto">${chips.replace('margin-bottom:10px','margin-bottom:0')}</div>${renderOpStatsDetailToolbar("profile")}</div>`;
   const detailCalendar=S.opStatsDetailOpen?`<div class="card" style="margin-bottom:10px">${renderOperatorFinanceCalendar(op)}</div>`:"";
-  const daysListBtn=`<div style="display:flex;justify-content:flex-end;margin:-4px 0 10px"><button onclick="showOpAllDaysSheet()" style="background:rgba(37,99,235,.14);border:1px solid rgba(37,99,235,.24);color:var(--blue);font-size:11px;font-weight:800;padding:7px 10px;border-radius:10px;cursor:pointer">Список дней</button></div>`;
+  const daysListBtn=`<div class="op-stat-days" style="display:flex;justify-content:flex-end;margin:-4px 0 10px"><button onclick="showOpAllDaysSheet()" style="background:rgba(37,99,235,.14);border:1px solid rgba(37,99,235,.24);color:var(--blue);font-size:11px;font-weight:800;padding:7px 10px;border-radius:10px;cursor:pointer">Список дней</button></div>`;
 
-  const totalCard=`<div style="background:rgba(37,99,235,.1);border:1px solid rgba(37,99,235,.22);border-radius:14px;padding:13px 14px;margin-bottom:10px">
+  const totalCard=`<div class="op-stat-total" style="background:rgba(37,99,235,.1);border:1px solid rgba(37,99,235,.22);border-radius:14px;padding:13px 14px;margin-bottom:10px">
     <div style="font-size:11px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">📊 Статистика · ${periodLabel}</div>
     <div style="font-size:32px;font-weight:800;color:var(--green)">${fmtA(total)}</div>
     <div style="display:flex;gap:10px;margin-top:6px">

@@ -90,7 +90,7 @@ function renderProject(){
     // Item 27: the teamlead is also an operator — same account, operator screens one tap away.
     const leadOpBar = "";  // operator pages are in the bottom menu ("Доход", "Профиль")
     el.innerHTML=tabs+leadOpBar+`<div id="management-journal"></div>
-      <button class="addbtn management-shifts-link" onclick="setManagementShifts()">Смены${shiftPendingTotal?` · ${shiftPendingTotal}`:""}</button>
+      <button class="addbtn management-shifts-link" onclick="setManagementShifts();renderProject()">Смены${shiftPendingTotal?` · ${shiftPendingTotal}`:""}</button>
       <button class="addbtn management-shifts-link" onclick="openFixationsPage()">Закрепы</button>
       ${S.isAdmin ? `<button class="addbtn management-shifts-link" onclick="openSettingsLogPage()">Лог изменений</button>` : ""}`;
     if(typeof renderProfile==="function") renderProfile("management-journal");

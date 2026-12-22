@@ -3,6 +3,8 @@ let __expensesViewRows = [];
 let __expensesViewCategoriesCache = [];
 let __expensesViewRequest = 0;
 
+// Amounts over the bars were pale yellow: unreadable on the light theme.
+function _chartLight(){ return document.documentElement.classList.contains("ui-clean--light"); }
 function _expenseBusinessDateKey(row){
   const raw=String(row?.occurredAt || row?.createdAt || "").trim();
   if(!raw) return "";
@@ -266,10 +268,10 @@ function drawExpensesChart(){
       const fontSize = barW >= 28 ? 10 : (barW >= 16 ? 9 : 8);
       ctx.font = `800 ${fontSize}px system-ui, sans-serif`;
       ctx.textAlign = "center";
-      ctx.fillStyle = selected ? "#fde68a" : "rgba(253,230,138,0.92)";
+      ctx.fillStyle = _chartLight() ? (selected ? "#101828" : "#475467") : (selected ? "#fde68a" : "rgba(253,230,138,0.92)");
       ctx.fillText(amountText, x + barW / 2, Math.max(11, y - 5));
     }
-    ctx.fillStyle = selected ? "#e2e8f0" : "rgba(148,163,184,0.86)";
+    ctx.fillStyle = _chartLight() ? (selected ? "#101828" : "#667085") : (selected ? "#e2e8f0" : "rgba(148,163,184,0.86)");
     ctx.font = "700 10px system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.fillText(item.label, x + barW / 2, height - 8);

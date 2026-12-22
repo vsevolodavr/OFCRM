@@ -158,9 +158,9 @@
     return '<div class="card" id="of-ui-settings" style="margin-top:12px">' +
       '<div class="ct">Дизайн</div>' +
       '<div class="of-seg">' + b("design", "current", "Текущий", d === "current") + b("design", "clean", "Новый", d === "clean") + "</div>" +
-      '<div class="ct" style="margin-top:14px">Тема нового дизайна</div>' +
+      '<div class="ct" style="margin-top:14px">Тема</div>' +
       '<div class="of-seg' + (d === "clean" ? "" : " is-off") + '">' + b("theme", "auto", "Авто", p === "auto") + b("theme", "light", "Светлая", p === "light") + b("theme", "dark", "Тёмная", p === "dark") + "</div>" +
-      '<div class="of-note">Новый дизайн в разработке: часть экранов пока выглядит смешанно. Выбор сохраняется в аккаунте: на телефоне и компьютере одинаково.</div>' +
+      '<div class="of-note">Выбор сохраняется в аккаунте: на телефоне и компьютере одинаково.</div>' +
       "</div>";
   }
 
@@ -278,7 +278,7 @@
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", add); else add();
   }
 
-  global.OfUiDesign = { accent: accent, ink: ink, set: set, apply: apply, syncBody: syncBody, design: design, theme: theme, mountSettings: mountSettings, syncAccount: pullAccount };
+  global.OfUiDesign = { save: pushAccount, accent: accent, ink: ink, set: set, apply: apply, syncBody: syncBody, design: design, theme: theme, mountSettings: mountSettings, syncAccount: pullAccount };
 
   apply();
   loadRuntime();
