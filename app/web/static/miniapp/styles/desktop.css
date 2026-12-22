@@ -4,7 +4,7 @@
  * the current design (colours come from the same tokens).
  */
 html.pc {
-  --pc-side:252px;
+  --pc-side:232px;
   --pc-gap:16px;
   --pc-pad:32px;
   --bnav-clearance:32px;
@@ -60,10 +60,10 @@ html.pc body #bnav .ni { position:relative; }
 html.pc body #bnav .ni-badge { position:absolute; top:50%; right:12px; margin-top:-10px; min-width:22px; height:20px; border:0; border-radius:10px; font-size:11px; display:grid; place-items:center; box-shadow:none; }
 
 /* ── pages ── */
-html.pc body .page { max-width:1320px !important; padding:var(--pc-pad) var(--pc-pad) 56px !important; }
+html.pc body .page { max-width:1680px !important; padding:24px var(--pc-pad) 48px !important; }
 html.pc .page[data-pc-title]::before {
-  content:attr(data-pc-title); display:flex; align-items:center; height:44px; margin:0 0 22px;
-  font-size:28px; font-weight:800; letter-spacing:-.03em; color:var(--text);
+  content:attr(data-pc-title); display:flex; align-items:center; height:40px; margin:0 0 18px;
+  font-size:22px; font-weight:800; letter-spacing:-.03em; color:var(--text);
 }
 html.pc .card, html.pc .scard { margin-bottom:0; }
 
@@ -91,122 +91,3 @@ html.pc .overlay .sheet.fullscreen { width:100%; max-width:760px; height:auto; m
 html.pc .toast { bottom:32px; margin-left:calc(var(--pc-side) / 2); font-size:14px; padding:13px 22px; }
 html.pc #notif-banner { left:auto; right:16px; top:12px; width:400px; }
 
-/* ── period / section switches: compact, on the title line where the page has one ── */
-html.pc .tabs { margin-bottom:18px; }
-html.pc .tab { font-size:13px; padding:10px 14px; }
-
-/* ══ Dashboard ══ */
-html.pc #page-dashboard .phone-wrap, html.pc #page-dashboard .phone { max-width:none; position:static; }
-html.pc #page-dashboard .od-dashboard-periods { position:absolute; top:var(--pc-pad); right:var(--pc-pad); width:560px; height:44px; margin:0 !important; }
-html.pc #page-dashboard .od-dashboard-periods button { padding-top:0 !important; padding-bottom:0 !important; }
-html.pc #owner-dashboard-body { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); column-gap:24px; align-items:start; padding:0 !important; }
-html.pc #owner-dashboard-body > * { grid-column:1 / -1; min-width:0; }
-html.pc #owner-dashboard-body > .spacer { display:none; }
-html.pc #owner-dashboard-body > .section-label { margin:26px 0 12px !important; }
-html.pc #owner-dashboard-body > .section-label:first-child { margin-top:0 !important; }
-html.pc #owner-dashboard-body > .section-label:has(+ .health-wrap) { grid-column:1; grid-row:3; }
-html.pc #owner-dashboard-body > .health-wrap { grid-column:1; grid-row:4; }
-html.pc #owner-dashboard-body > .section-label:has(+ .radar-wrap) { grid-column:2; grid-row:3; }
-html.pc #owner-dashboard-body > .radar-wrap { grid-column:2; grid-row:4; }
-html.pc #page-dashboard .snapshot-grid { grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) !important; gap:var(--pc-gap); align-items:stretch; }
-html.pc #page-dashboard .snapshot-grid .snap-card:first-child { grid-column:auto; }
-html.pc #page-dashboard .money-map-groups { grid-template-columns:repeat(auto-fit,minmax(360px,1fr)); }
-html.pc #page-dashboard .snap-card:hover, html.pc #page-dashboard .radar-card:hover { border-color:var(--ds-line-strong, var(--line)); }
-
-/* ══ Agency ══ */
-html.pc #page-stats .cx-topbar { position:absolute; top:var(--pc-pad); right:var(--pc-pad); height:44px; margin:0; padding:0; width:auto; gap:16px; }
-html.pc #page-stats .cx-topbar .cx-brand-av, html.pc #page-stats .cx-topbar .cx-brand-name { display:none; }
-html.pc #page-stats .cx-topbar .cx-brand-date { margin:0; font-size:13px; }
-html.pc #page-stats .cx-shell { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--pc-gap); align-items:start; }
-html.pc #page-stats .cx-shell > * { grid-column:1 / -1; margin-bottom:0 !important; min-width:0; }
-html.pc #page-stats .cx-shell > .cx-team { grid-column:auto; height:100%; }
-html.pc #page-stats .cx-shell > .cx-hero { padding:24px; }
-html.pc #page-stats .cx-shell > .teams-toolbar { margin:14px 0 0 !important; }
-
-/* ══ Finance ══ */
-html.pc #page-salary .salary-page { background:none; }
-html.pc #page-salary .salary-header-metrics { grid-template-columns:1.4fr 1fr 1fr !important; }
-html.pc #page-salary .finance-summary-total { grid-column:auto; border-bottom:0 !important; padding-bottom:0 !important; }
-html.pc #page-salary .salary-header-metrics > .salary-header-metric-pill:not(.finance-summary-total) { padding-left:22px !important; border-left:1px solid var(--line) !important; justify-content:center; }
-html.pc #page-salary .salary-page-header { padding:22px !important; }
-html.pc #page-salary .salary-section-tabs { position:absolute; top:var(--pc-pad); right:var(--pc-pad); width:320px; margin:0; }
-html.pc #page-salary .salary-list { grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px; align-items:start; background:transparent; border:0; border-radius:0; overflow:visible; }
-html.pc #page-salary .salary-list > .salary-row-card { background:var(--sec) !important; border:1px solid var(--line) !important; border-radius:18px !important; padding:0 !important; transition:border-color .15s; }
-html.pc #page-salary .salary-list > .salary-row-card:hover { border-color:var(--ds-line-strong, var(--line)) !important; }
-html.pc #page-salary .salary-list > :not(.salary-row-card) { grid-column:1 / -1; }
-
-/* ══ Analytics ══ */
-html.pc #page-analytics .analytics-global-periods { position:absolute; top:var(--pc-pad); right:var(--pc-pad); width:560px; height:44px; margin:0; }
-html.pc #page-analytics .analytics-section-tabs { width:520px; }
-html.pc #page-analytics .analytics-page-shell { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--pc-gap); align-items:start; }
-html.pc #page-analytics .analytics-page-shell > * { grid-column:1 / -1; margin:0 !important; min-width:0; }
-html.pc #page-analytics .analytics-page-shell > .arank { grid-column:auto; }
-html.pc #page-analytics .analytics-page-shell > .card:has(#a-ops-share-chart), html.pc #page-analytics .analytics-page-shell > .card:has(#a-mod-chart) { grid-column:2; }
-html.pc #page-analytics .analytics-page-shell > div:has(+ .card #a-ops-share-chart), html.pc #page-analytics .analytics-page-shell > div:has(+ .card #a-mod-chart) { grid-column:1; align-self:stretch; grid-template-columns:1fr !important; }
-html.pc #page-analytics .analytics-page-shell:has(> .expenses-chart-card) > .card { grid-column:2; }
-html.pc #page-analytics .analytics-page-shell > .expenses-chart-card + .card { grid-column:1 !important; grid-row:span 2; }
-html.pc #a-ops-share-legend > div, html.pc #a-mod-legend > div { font-size:12.5px !important; padding:5px 0 !important; }
-
-/* ══ Management ══ */
-html.pc #page-project .management-tabs { position:absolute; top:var(--pc-pad); right:var(--pc-pad); width:320px; margin:0; }
-html.pc #page-project .management-people-tabs { width:520px; }
-html.pc #page-project:has(> #management-journal) { display:grid; grid-template-columns:minmax(0,1.6fr) repeat(3,minmax(0,.36fr)); grid-template-rows:auto auto auto auto auto auto 1fr; gap:var(--pc-gap) 10px; align-items:start; }
-html.pc #page-project:not(.active) { display:none !important; }
-html.pc #page-project:has(> #management-journal)::before { grid-column:1 / -1; grid-row:1; margin-bottom:6px; }
-html.pc #page-project > #management-journal { display:contents; }
-html.pc #page-project #management-journal > * { grid-column:2 / -1; margin:0 !important; min-width:0; }
-html.pc #page-project #management-journal > .adm-queue { grid-column:1; grid-row:2 / span 6; margin-right:6px !important; }
-html.pc #page-project #management-journal > .adm-links { grid-row:2; }
-html.pc #page-project #management-journal > .admin-live-stream-card { grid-row:4; }
-html.pc #page-project #management-journal > .adm-wiki { grid-row:5; }
-html.pc #page-project #management-journal > #of-ui-settings { grid-row:6; }
-html.pc #page-project:has(> #management-journal) > .management-shifts-link { grid-row:3; margin:0 !important; padding:11px 6px; font-size:12px; font-weight:700; color:var(--text); border:1px solid var(--line); border-radius:12px; background:var(--sec); }
-html.pc #page-project .management-shifts-link:hover, html.pc #page-project .adm-links button:hover, html.pc #page-project .adm-wiki:hover { border-color:var(--hint) !important; }
-/* people, models, roles: cards in columns */
-html.pc.ui-clean #page-project > div[style*="repeat(2,minmax(0,1fr))"] { display:grid !important; grid-template-columns:repeat(auto-fill,minmax(400px,1fr)) !important; gap:12px !important; background:none; border:0; border-radius:0; overflow:visible; padding:0; }
-html.pc.ui-clean #page-project > div[style*="repeat(2,minmax(0,1fr))"] > div { background:var(--sec) !important; border:1px solid var(--line) !important; border-radius:18px !important; padding:16px !important; }
-html.pc.ui-clean #page-project > div[style*="repeat(2,minmax(0,1fr))"] > div:hover { border-color:var(--ds-line-strong, var(--line)) !important; }
-
-/* ══ Chatter: goals and profile in two columns ══ */
-html.pc #page-stats > .goal-cards-scope > .tabs { position:absolute; top:var(--pc-pad); right:var(--pc-pad); width:380px; margin:0; }
-html.pc #page-stats > .goal-cards-scope > .goal-cards-scope, html.pc #page-profile.active { columns:2; column-gap:var(--pc-gap); }
-html.pc #page-stats > .goal-cards-scope > .goal-cards-scope > *, html.pc #page-profile > * { break-inside:avoid; margin-bottom:var(--pc-gap) !important; }
-html.pc #page-profile[data-pc-title]::before { column-span:all; }
-html.pc #page-project:has(> .mg-card).active { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:14px var(--pc-gap); align-items:start; }
-html.pc #page-project:has(> .mg-card)::before { grid-column:1 / -1; margin-bottom:4px; }
-html.pc #page-project:has(> .mg-card) > :not(.management-tabs) { grid-column:1 / -1; margin:0 !important; }
-html.pc #page-project:has(> .mg-card) > .mg-card { grid-column:auto; }
-/* expenses: donut and days side by side */
-html.pc .expenses-view-body { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.5fr); gap:var(--pc-gap); align-items:start; }
-html.pc .expenses-view-body > * { grid-column:1 / -1; margin:0 !important; }
-html.pc .expenses-view-body > .expenses-pie-card { grid-column:1; }
-html.pc .expenses-view-body > .expenses-chart-card { grid-column:2; }
-
-/* the agency header repeats the sidebar inside a team page */
-html.pc .subpage-panel .cx-topbar { display:none; }
-/* calendars: days as rows of a normal height, not squares of 130px */
-html.pc .subpage-panel [style*="repeat(7,1fr)"] > *, html.pc .page [style*="repeat(7,1fr)"] > [style*="aspect-ratio:1"] { aspect-ratio:auto !important; min-height:64px; }
-html.pc .subpage-panel [style*="repeat(7,1fr)"] > div:not([style*="aspect-ratio"]) { min-height:0; }
-html.pc .journal-footer .sheetbtn { max-width:280px; }
-
-/* ══ Chatter: income. Form on the left, today's records on the right ══ */
-html.pc #page-income.active { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(0,1fr); grid-auto-rows:auto; gap:14px var(--pc-gap); align-items:start; }
-html.pc #page-income::before { grid-column:1 / -1; margin-bottom:6px; }
-html.pc #page-income > * { grid-column:1; margin:0 !important; min-width:0; }
-html.pc #page-income > .income-today { grid-column:2; grid-row:2 / span 6; }
-html.pc #page-income > #insight-banners-income { grid-column:1 / -1; }
-html.pc #page-income:not(:has(> .income-today)) > *:not(#insight-banners-income) { grid-column:1 / -1; }
-html.pc #page-income .tgrid { grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); }
-/* chatter statistics: cards side by side */
-html.pc #page-stats .op-stat-days { margin:0 0 12px !important; }
-/* roles: cards in columns */
-html.pc #page-project .addbtn { cursor:pointer; }
-/* current design: teams of the agency two in a row as well */
-html.pc #page-stats > .owner-team-mock:not(.cx-shell) { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px var(--pc-gap); align-items:start; }
-html.pc #page-stats > .owner-team-mock:not(.cx-shell) > * { grid-column:1 / -1; margin-bottom:0 !important; min-width:0; }
-html.pc #page-stats > .owner-team-mock:not(.cx-shell) > .team-card--clickable { grid-column:auto; height:100%; }
-/* big monitors */
-@media (min-width:1700px) {
-  html.pc body .page { max-width:1520px !important; }
-  html.pc #page-salary .salary-list { grid-template-columns:repeat(3,minmax(0,1fr)); }
-}

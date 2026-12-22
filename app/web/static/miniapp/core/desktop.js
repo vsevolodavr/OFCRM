@@ -15,6 +15,8 @@
 
   var ICON = {
     sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+    gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a9 9 0 1 0 0 18c1.500 0 2-1 1.500-2-.8-1.600.3-3 2-3H18a3 3 0 0 0 3-3c0-5.500-4-10-9-10z"/><circle cx="7.500" cy="12" r="1"/><circle cx="10" cy="7.500" r="1"/><circle cx="15" cy="7.800" r="1"/></svg>',
+    book: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h11"/></svg>',
     moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>',
   };
 
@@ -25,10 +27,18 @@
     if (el || !doc.body) return el;
     el = doc.createElement("aside");
     el.id = "pc-side";
-    el.innerHTML = '<div class="pc-brand"></div><div class="pc-user"></div>';
+    el.innerHTML = '<div class="pc-brand"></div><div class="pc-foot"><button type="button" class="pc-link" data-pc="wiki" title="Обучение">' + ICON.book + '<span>Обучение</span></button><div class="pc-user"></div></div>';
     doc.body.appendChild(el);
     el.addEventListener("click", function (ev) {
-      if (ev.target.closest && ev.target.closest(".pc-theme")) toggleTheme();
+      var b = ev.target.closest && ev.target.closest("[data-pc]");
+      if (!b) return;
+      var k = b.getAttribute("data-pc");
+      if (k === "theme") toggleTheme();
+      if (k === "wiki" && global.goPage) global.goPage("wiki");
+      if (k === "design" && global.showSheet && global.OfUiDesign) {
+        global.showSheet('<h3>Оформление</h3><div class="pc-design"></div><button class="sheetbtn cancel" onclick="closeSheet()">Закрыть</button>');
+        global.OfUiDesign.mountSettings(doc.querySelector("#sheet .pc-design"));
+      }
     });
     return el;
   }
@@ -60,8 +70,8 @@
     try { ava = personAva({ name: st.me || "", telegram_id: st.meTg }, 36); } catch (_e) {}
     var light = global.OfUiDesign && global.OfUiDesign.theme() === "light";
     var theme = root.classList.contains("ui-clean")
-      ? '<button type="button" class="pc-theme" aria-label="Сменить тему" title="' + (light ? "Тёмная тема" : "Светлая тема") + '">' + (light ? ICON.moon : ICON.sun) + "</button>" : "";
-    put(el.querySelector(".pc-user"), ava + '<div class="pc-user-txt"><b>' + esc(st.me || "") + "</b><span>" + role + "</span></div>" + theme);
+      ? '<button type="button" class="pc-theme" data-pc="theme" aria-label="Сменить тему" title="' + (light ? "Тёмная тема" : "Светлая тема") + '">' + (light ? ICON.moon : ICON.sun) + "</button>" : "";
+    put(el.querySelector(".pc-user"), ava + '<div class="pc-user-txt"><b>' + esc(st.me || "") + "</b><span>" + role + "</span></div>" + theme + '<button type="button" class="pc-theme" data-pc="design" aria-label="Оформление" title="Оформление">' + ICON.gear + "</button>");
     // Page title above the content = the name of the opened menu item.
     var active = nav.querySelector(".ni.active > span:last-child");
     var page = doc.querySelector(".page.active");
