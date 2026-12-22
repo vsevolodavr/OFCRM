@@ -2589,6 +2589,12 @@ function dateKey(d){
   return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
 }
 
+// Days of the period that have already started (today included): the divisor of "average per day".
+function elapsedDaysInRange(from, to){
+  const now = new Date();
+  const last = to < now ? to : now;
+  return Math.max(1, Math.round((_startOfDay(last) - _startOfDay(from)) / 86400000) + 1);
+}
 function buildDailyRowsFromEntries(entries, from=null, to=null){
   const map = new Map();
   (entries || []).forEach(e=>{

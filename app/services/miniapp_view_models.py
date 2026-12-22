@@ -166,6 +166,15 @@ def _operator_income_team_context(scope, operator_id: str | None) -> dict:
     return {"primary_team": primary, "members": members, "rank": None}
 
 
+def _elapsed_days(date_from: str, date_to: str, today: date | None = None) -> int:
+    """Days of the period that have already started (today included): an average per day of a
+    running month must not be divided by the days that are still ahead."""
+    current = today or date.fromisoformat(business_today_iso())
+    first = date.fromisoformat(str(date_from)[:10])
+    last = min(date.fromisoformat(str(date_to)[:10]), current)
+    return max(1, (last - first).days + 1)
+
+
 def _income_entries_today(rows: list[dict]) -> list[dict]:
     today = business_today_iso()
     out = []
@@ -341,7 +350,7 @@ def _analytics_period_payload(scope, period: str, *, operator_payload=None, mode
     totals = income_repo.income_totals(approved_where, params) or {}
     approved_amount = float((totals or {}).get("approved_amount") or 0)
     approved_count = int((totals or {}).get("approved_count") or 0)
-    days = max(1, (datetime.strptime(date_to, "%Y-%m-%d").date() - datetime.strptime(date_from, "%Y-%m-%d").date()).days + 1)
+    days = _elapsed_days(date_from, date_to)
     finance = _analytics_finance_totals(
         scope,
         date_from,

@@ -93,7 +93,7 @@
       + stats([
         stat("Выручка", `<span class="x-green">${money(total)}</span>`, ch ? `${pctCell(ch)} ${vs()}` : "", { main: 1 }),
         stat("План", plan > 0 ? `${pct}%` : "-", plan > 0 ? `из ${money(plan)}` : "не задан"),
-        stat("В среднем за день", money(rows.length ? Math.round(total / rows.length) : 0), ""),
+        stat("В среднем за день", money(Math.round(total / elapsedDaysInRange(from, to))), ""),
         stat("Лучший день", money(best ? best.value : 0), dl(best), { tone: "green", click: dc(best) }),
         stat("Худший день", money(worst ? worst.value : 0), dl(worst), { tone: "red", click: dc(worst) }),
       ])

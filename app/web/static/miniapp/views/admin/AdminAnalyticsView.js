@@ -330,7 +330,7 @@ function _legacyAnalyticsPayrollTotal(){
 
 function _legacyAnalyticsDaySpan(dayRows, from, to){
   if(from && to){
-    return Math.max(1, Math.floor((_endOfDay(to).getTime() - _startOfDay(from).getTime()) / 86400000) + 1);
+    return elapsedDaysInRange(from, to);
   }
   if(dayRows.length >= 2){
     return Math.max(1, Math.floor((_startOfDay(dayRows[dayRows.length - 1].date).getTime() - _startOfDay(dayRows[0].date).getTime()) / 86400000) + 1);
@@ -1512,7 +1512,7 @@ function renderAnalyticsOperatorsDetail(){
   const opEntries=getAnalyticsApprovedEntries({ opTg: op.tg, opId: op._uuid });
   const opTotal=sumEntriesAmount(opEntries);
   const dayRows=buildDailyRowsFromEntries(opEntries, periodFrom, periodTo);
-  const opAvgDay=dayRows.length?Math.round(opTotal/dayRows.length):0;
+  const opAvgDay=Math.round(opTotal/elapsedDaysInRange(periodFrom, periodTo));
   const positiveRows=dayRows.filter(r=>r.value>0);
   const bestRow=positiveRows.length?positiveRows.reduce((a,b)=>b.value>a.value?b:a,positiveRows[0]):null;
   const worstRow=positiveRows.length?positiveRows.reduce((a,b)=>b.value<a.value?b:a,positiveRows[0]):null;

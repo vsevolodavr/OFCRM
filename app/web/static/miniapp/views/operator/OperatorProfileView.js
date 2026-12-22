@@ -736,7 +736,7 @@ function buildOpStatsSummary(op){
     const entries=own || [];
     const total=sumEntriesAmount(entries);
     const dayRows=buildDailyRowsFromEntries(entries, range.from, range.to);
-    const days=Math.max(1, dayRows.length||1);
+    const days=elapsedDaysInRange(range.from, range.to);
     const positiveRows=dayRows.filter(r=>r.value>0);
     const change=ownChange(range.from, range.to);
     return {
@@ -769,7 +769,7 @@ function buildOpStatsSummary(op){
     const total = analyticsMatchesRange
       ? Number(analytics.total || 0)
       : dayRows.reduce((sum, row) => sum + Number(row.value || 0), 0);
-    const days=Math.max(1, dayRows.length||1);
+    const days=elapsedDaysInRange(range.from, range.to);
     const avgDay=Math.round(total/days);
     const positiveRows=dayRows.filter(r=>r.value>0);
     const bestRow=positiveRows.length?positiveRows.reduce((a,b)=>b.value>a.value?b:a,positiveRows[0]):null;
@@ -803,7 +803,7 @@ function buildOpStatsSummary(op){
     : getApprovedEntriesByExplicitRange(range.from, range.to, {opTg: op.tg});
   const total=sumEntriesAmount(entries);
   const dayRows=buildDailyRowsFromEntries(entries, range.from, range.to);
-  const days=Math.max(1, dayRows.length||1);
+  const days=elapsedDaysInRange(range.from, range.to);
   const avgDay=Math.round(total/days);
   const positiveRows=dayRows.filter(r=>r.value>0);
   const bestRow=positiveRows.length?positiveRows.reduce((a,b)=>b.value>a.value?b:a,positiveRows[0]):null;
