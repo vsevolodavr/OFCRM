@@ -3,6 +3,11 @@
 // ═══════════════════════════════════════════════════════════════
 let _opProfChart=null, _opProfStatsChart=null, _opProfDonut=null;
 
+function currentPayPeriodRange(){
+  const n=new Date(), first=n.getDate()<=15;
+  return { from:new Date(n.getFullYear(),n.getMonth(),first?1:16), to:first?new Date(n.getFullYear(),n.getMonth(),15):new Date(n.getFullYear(),n.getMonth()+1,0) };
+}
+
 function renderOpProfile(){
   const profileVm = typeof getProfileScreenVm === "function" ? getProfileScreenVm() : null;
   const el=document.getElementById("page-profile");
@@ -46,8 +51,11 @@ function renderOpProfile(){
   }).join("");
 
   // ── Шапка ──
-  const opChange=changePct(op.earned, op.prev_earned);
-  const changeBadge=`<span style="background:${opChange===null?(window.OfUiDesign?OfUiDesign.ink(.06):"rgba(255,255,255,.06)"):opChange>=0?"rgba(74,222,128,.15)":"rgba(248,113,113,.15)"};color:${changeBadgeColor(opChange)};font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px">${changeBadgeText(opChange)}</span>`;
+  // Current pay period up to today against the same dates of the previous month (owner, 2026-12-22).
+  const payPeriod=currentPayPeriodRange();
+  const ownDiff=typeof ownChange === "function" ? ownChange(payPeriod.from, payPeriod.to) : null;
+  const opChange=ownDiff ? ownDiff.pct : null;
+  const changeBadge=!ownDiff ? "" : `<span style="background:${opChange===null?(window.OfUiDesign?OfUiDesign.ink(.06):"rgba(255,255,255,.06)"):opChange>=0?"rgba(74,222,128,.15)":"rgba(248,113,113,.15)"};color:${changeBadgeColor(opChange)};font-size:11px;font-weight:700;padding:2px 8px;border-radius:6px">${changeBadgeText(opChange, ownDiff.label ? "к "+ownDiff.label : "")}</span>`;
 
   const header=`<div style="display:flex;align-items:center;gap:12px;margin-bottom:14px">
     ${opAva(op,48)}
@@ -716,8 +724,29 @@ function renderOpStatsPeriodChips(surface){
     }).join("")}
   </div>`;
 }
+function opChangeLineHtml(stat){
+  if(stat.loading) return "";
+  return `<span style="font-size:11px;color:${changeBadgeColor(stat.periodChange)}">${changeBadgeText(stat.periodChange, stat.changeLabel ? "к "+stat.changeLabel : "")}</span>`;
+}
 function buildOpStatsSummary(op){
   const range=_opStatsRange();
+  if(!S.isAdmin && typeof getOwnApprovedEntries === "function"){
+    // Counted from the chatter's own entries of exactly this range: the screens carry only the current half.
+    const own=getOwnApprovedEntries(range.from, range.to);
+    const entries=own || [];
+    const total=sumEntriesAmount(entries);
+    const dayRows=buildDailyRowsFromEntries(entries, range.from, range.to);
+    const days=Math.max(1, dayRows.length||1);
+    const positiveRows=dayRows.filter(r=>r.value>0);
+    const change=ownChange(range.from, range.to);
+    return {
+      range, entries, total, dayRows, days, loading:!own,
+      avgDay:Math.round(total/days),
+      bestRow:positiveRows.length?positiveRows.reduce((x,y)=>y.value>x.value?y:x,positiveRows[0]):null,
+      worstRow:positiveRows.length?positiveRows.reduce((x,y)=>y.value<x.value?y:x,positiveRows[0]):null,
+      periodChange:change?change.pct:null, changeLabel:change?change.label:"",
+    };
+  }
   const analytics = !S.isAdmin && typeof getOperatorStatsAnalyticsVm === "function"
     ? getOperatorStatsAnalyticsVm()
     : (!S.isAdmin ? window.MiniAppStore?.getScreenVm?.("stats")?.income_analytics : null);
@@ -921,10 +950,9 @@ function _renderOpGoalsTab(op){
 
   const totalCard=`<div class="op-stat-total" style="background:rgba(37,99,235,.1);border:1px solid rgba(37,99,235,.22);border-radius:14px;padding:12px 14px;margin-bottom:10px">
     <div style="font-size:11px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">📊 Статистика · ${periodLabel}</div>
-    <div style="font-size:28px;font-weight:800;color:var(--green)">${fmtA(total)}</div>
+    <div style="font-size:28px;font-weight:800;color:var(--green)">${stat.loading?"...":fmtA(total)}</div>
     <div style="display:flex;gap:10px;margin-top:6px">
-      <span style="font-size:11px;color:${changeBadgeColor(stat.periodChange)}">${changeBadgeText(stat.periodChange,"период")}</span>
-      <span style="font-size:11px;color:${changeBadgeColor(stat.monthChange)}">${changeBadgeText(stat.monthChange,"мес.")}</span>
+      ${opChangeLineHtml(stat)}
     </div>
   </div>`;
 
@@ -1005,10 +1033,9 @@ function _renderOpStatsContent(op){
 
   const totalCard=`<div class="op-stat-total" style="background:rgba(37,99,235,.1);border:1px solid rgba(37,99,235,.22);border-radius:14px;padding:13px 14px;margin-bottom:10px">
     <div style="font-size:11px;color:var(--hint);text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px">📊 Статистика · ${periodLabel}</div>
-    <div style="font-size:32px;font-weight:800;color:var(--green)">${fmtA(total)}</div>
+    <div style="font-size:32px;font-weight:800;color:var(--green)">${stat.loading?"...":fmtA(total)}</div>
     <div style="display:flex;gap:10px;margin-top:6px">
-      <span style="font-size:11px;color:${changeBadgeColor(stat.periodChange)}">${changeBadgeText(stat.periodChange,"период")}</span>
-      <span style="font-size:11px;color:${changeBadgeColor(stat.monthChange)}">${changeBadgeText(stat.monthChange,"мес.")}</span>
+      ${opChangeLineHtml(stat)}
     </div>
   </div>`;
 

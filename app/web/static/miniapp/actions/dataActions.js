@@ -1105,7 +1105,8 @@ function recalcOperator(op){
     });
     op.spark = spark;
     const prevFrom = new Date(NOW.getFullYear(), NOW.getMonth()-1, 1);
-    const prevTo = new Date(NOW.getFullYear(), NOW.getMonth(), 0, 23, 59, 59, 999);
+    // op.earned is the month up to today: the previous month is counted up to the same date.
+    const prevTo = samePeriodLastMonth(new Date(NOW.getFullYear(), NOW.getMonth(), 1), NOW).to;
     op.prev_earned = sumEntriesAmount(getApprovedEntriesByExplicitRange(prevFrom, prevTo, {opTg: op.tg}));
   }
   op.earned = spark.slice(0, DAY_OF_MONTH).reduce((a,b)=>a+b,0);
@@ -2619,6 +2620,74 @@ function getPreviousRange(from, to){
   prevFrom.setDate(prevFrom.getDate() - days + 1);
   return { from:_startOfDay(prevFrom), to:_endOfDay(prevTo) };
 }
+
+// Owner's comparison rule (2026-12-22): the same dates one month earlier. A running range counts up to today:
+// on the 7th 1-7 is compared with 1-7, on the 22nd 16-22 with 16-22. A finished half or month is compared
+// with the whole half or month (16-31 Dec -> 16-30 Nov).
+function samePeriodLastMonth(from, to){
+  if(!from || !to) return null;
+  const today = _startOfDay(new Date());
+  const end = _startOfDay(to) > today ? today : _startOfDay(to);
+  const start = _startOfDay(from);
+  if(end < start) return null;
+  const back = (d, isTo)=>{
+    const last = new Date(d.getFullYear(), d.getMonth(), 0).getDate();
+    const monthEnd = d.getDate() === new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    return new Date(d.getFullYear(), d.getMonth() - 1, isTo && monthEnd ? last : Math.min(d.getDate(), last));
+  };
+  return { from: _startOfDay(back(start, false)), to: _endOfDay(back(end, true)), curFrom: start, curTo: _endOfDay(end) };
+}
+function samePeriodLabel(r){
+  if(!r) return "";
+  const m = (d)=>d.toLocaleString("ru", { month: "short" });
+  if(r.from.getMonth() === r.to.getMonth() && r.from.getFullYear() === r.to.getFullYear()){
+    return r.from.getDate() === r.to.getDate() ? `${r.from.getDate()} ${m(r.from)}` : `${r.from.getDate()}-${r.to.getDate()} ${m(r.from)}`;
+  }
+  return `${r.from.getDate()} ${m(r.from)} - ${r.to.getDate()} ${m(r.to)}`;
+}
+window.samePeriodLastMonth = samePeriodLastMonth;
+window.samePeriodLabel = samePeriodLabel;
+
+// The chatter's own entries from the start of the previous month (or earlier for a custom range). The screens
+// carry only the current half, so a month or a comparison must not be counted from them.
+const _ownEntries = { from: "", at: 0, rows: null, loading: false };
+function getOwnApprovedEntries(from, to){
+  if(S.isAdmin || !from || !to || typeof IncomeApi === "undefined") return null;
+  const now = new Date();
+  const base = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const need = toIsoDate(_startOfDay(from) < base ? _startOfDay(from) : base);
+  const op = getCurrentOperator();
+  const owner = String(op?._uuid || S.operatorId || "");
+  if(_ownEntries.owner !== owner){ _ownEntries.rows = null; _ownEntries.at = 0; _ownEntries.owner = owner; _ownEntries.from = ""; }
+  const covers = !!_ownEntries.rows && _ownEntries.from <= need;
+  if((!covers || Date.now() - _ownEntries.at > 45000) && !_ownEntries.loading){
+    _ownEntries.loading = true;
+    IncomeApi.list({ from: need })
+      .then(r=>r.json().then(d=>{
+        if(!r.ok || !Array.isArray(d.entries) || _ownEntries.owner !== owner) return;
+        _ownEntries.rows = d.entries.map(e=>typeof mapIncomeEntryFromApi === "function" ? mapIncomeEntryFromApi(e) : e);
+        _ownEntries.from = need;
+      }))
+      .catch(()=>null)
+      .finally(()=>{
+        _ownEntries.loading = false;
+        _ownEntries.at = Date.now();
+        if(S.page === "stats" && typeof renderStats === "function") renderStats();
+        else if(S.page === "profile" && typeof renderProfile === "function") renderProfile();
+      });
+  }
+  return covers ? _filterApprovedEntries(_ownEntries.rows, _startOfDay(from), _endOfDay(to)) : null;
+}
+window.getOwnApprovedEntries = getOwnApprovedEntries;
+// Change of the chatter's income against the same dates of the previous month; null while loading / no data.
+function ownChange(from, to){
+  const r = samePeriodLastMonth(from, to);
+  if(!r) return null;
+  const cur = getOwnApprovedEntries(r.curFrom, r.curTo), prev = getOwnApprovedEntries(r.from, r.to);
+  if(!cur || !prev) return null;
+  return { pct: changePct(sumEntriesAmount(cur), sumEntriesAmount(prev)), label: samePeriodLabel(r) };
+}
+window.ownChange = ownChange;
 
 function getApprovedEntriesByExplicitRange(from, to, opts={}){
   if(!S.isAdmin){

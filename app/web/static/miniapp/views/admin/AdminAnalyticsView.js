@@ -1336,36 +1336,13 @@ function buildAnalyticsOperatorsBreakdown(entriesArg){
 }
 
 // Owner, 2026-12-16: one card look for operators and models. Closed: name, share of revenue, revenue and the
-// change against the same dates one month earlier (1-15 Dec -> 1-15 Nov); everything else when opened.
+// change against the same dates one month earlier; everything else when opened.
 function _analyticsPrevRange(){
   if(S.analyticsPeriod === "alltime") return null;
   const { from, to } = getAnalyticsRange();
-  if(!from || !to) return null;
-  const back = (d, keepMonthEnd)=>{
-    const last = new Date(d.getFullYear(), d.getMonth(), 0).getDate();
-    const isEnd = d.getDate() === new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-    return new Date(d.getFullYear(), d.getMonth() - 1, keepMonthEnd && isEnd ? last : Math.min(d.getDate(), last));
-  };
-  let prevTo = back(to, true);
-  // A range that is still running is compared up to the end of the same payroll half one month earlier:
-  // on 14 Dec «Месяц» (1-31 Dec, so far 1-14) is compared with 1-15 Nov (owner's example).
-  const today = _startOfDay(new Date());
-  if(to >= today){
-    const halfEnd = today.getDate() <= 15 ? new Date(today.getFullYear(), today.getMonth(), 15)
-      : new Date(today.getFullYear(), today.getMonth() + 1, 0);
-    const cap = back(halfEnd, true);
-    if(cap < prevTo) prevTo = cap;
-  }
-  return { from: back(from, false), to: prevTo };
+  return samePeriodLastMonth(from, to);
 }
-function _analyticsPrevLabel(r){
-  if(!r) return "";
-  const m = (d)=>d.toLocaleString("ru", { month: "short" });
-  if(r.from.getMonth() === r.to.getMonth() && r.from.getFullYear() === r.to.getFullYear()){
-    return r.from.getDate() === r.to.getDate() ? `${r.from.getDate()} ${m(r.from)}` : `${r.from.getDate()}-${r.to.getDate()} ${m(r.from)}`;
-  }
-  return `${r.from.getDate()} ${m(r.from)} - ${r.to.getDate()} ${m(r.to)}`;
-}
+function _analyticsPrevLabel(r){ return samePeriodLabel(r); }
 // Approved entries of the previous range (null while loading).
 function getAnalyticsPrevEntries(){
   const r = _analyticsPrevRange();
@@ -1549,9 +1526,10 @@ function renderAnalyticsOperatorsDetail(){
   const expNow=periodGoal;
   const opTempo=expNow>0?Math.round((opTotal/expNow-1)*100):0;
   const tClass=opTempo>=10?"ahead":opTempo<=-10?"behind":"ontrack";
-  const prevRange=getPreviousRange(periodFrom, periodTo);
-  const prevPeriodTotal=sumEntriesAmount(getApprovedEntriesByExplicitRange(prevRange.from, prevRange.to, {opTg: op.tg, opId: op._uuid}));
-  const opChgPct=changePct(opTotal, prevPeriodTotal);
+  const prevEntriesAll=getAnalyticsPrevEntries();
+  const opChgPct=prevEntriesAll
+    ? changePct(opTotal, sumEntriesAmount(prevEntriesAll.filter(e=>String(e.operatorId||"")===String(op._uuid||"") || (op.tg && String(e.tg||"")===String(op.tg)))))
+    : null;
 
   const incomeByType = buildTypeBreakdown(opEntries, opTotal);
   const modelStats = buildModelBreakdown(opEntries, opTotal);
