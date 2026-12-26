@@ -735,8 +735,8 @@ def on_entry_decided(entry: dict, decision: str, user_id: str | None = None, con
         op_id = str(entry["operator_id"])
         if kind == "fix_new":
             f = pg_one("SELECT * FROM miniapp_fixations WHERE new_entry_id::text=%s", (eid,), conn=conn)
-            if not f:
-                return
+            if not f or f.get("status") != "pending_new":
+                return  # already confirmed / overdue / released: a decision on the old request changes nothing
             if decision == "approved":
                 pg_exec("UPDATE miniapp_fixations SET status=CASE WHEN deadline_at < now() THEN 'overdue' ELSE 'active' END, updated_at=now() WHERE id=%s", (f["id"],), conn=conn)
                 days = (f["deadline_at"].astimezone(_tz()).date() - _now().astimezone(_tz()).date()).days

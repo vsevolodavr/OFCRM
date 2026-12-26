@@ -115,3 +115,13 @@ def test_days_before_the_bonus_start_are_not_counted():
 def test_message_has_no_tigers_when_the_scheme_does_not_count_them():
     _, note = _auto([], [pay(at(25, 23), 255.8)], when=at(25, 23), tiger=False)
     assert "🐯" not in note.call_args[0][2]
+
+
+def test_rejecting_an_old_request_does_not_touch_a_confirmed_fixation():
+    entry = {"id": "e", "operator_id": "op", "entry_type": "kpi", "entry_subtype": "fix_new"}
+    for decision in ("approved", "rejected"):
+        with mock.patch.object(b, "kind_of", return_value="fix_new"), \
+             mock.patch.object(b, "pg_one", return_value={"id": "f", "status": "confirmed", "fan": "x", "deadline_at": NOW}), \
+             mock.patch.object(b, "pg_exec") as ex, mock.patch.object(b, "_notify_operator") as note:
+            b.on_entry_decided(entry, decision)
+        assert not ex.called and not note.called
