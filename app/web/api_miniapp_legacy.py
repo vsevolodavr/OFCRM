@@ -2206,11 +2206,11 @@ def create_income():
             notify_admins_bot_fn=_notify_admins_bot,
             operator_telegram_info_fn=_operator_telegram_info,
         )
-        if late_income and status == 200:
+        if entry_type in ("standard", "alt") and status == 200:
             from app.services import bonus_service
 
             for op in (_str(operator_id), split_with):
-                bonus_service.auto_fix_shift_at(op, occurred_at_override)
+                bonus_service.auto_fix_shift_at(op, occurred_at_override or datetime.now(timezone.utc))
         return _jsonify(result, status)
 
     target_status = (
@@ -2346,11 +2346,11 @@ def create_income():
     entry_id = _str(entry["id"])
 
     income_repo.insert_income_event(entry_id, g.user_id, "created")
-    if late_income and entry_type in ("standard", "alt"):
-        # Spec item 9: a late payment that brings its (closed) shift to 100+/250+ counts by itself.
+    if entry_type in ("standard", "alt"):
+        # Spec item 9: a payment outside the running shift that brings its date to 100+/250+ counts by itself.
         from app.services import bonus_service
 
-        bonus_service.auto_fix_shift_at(_str(operator_id), occurred_at_override)
+        bonus_service.auto_fix_shift_at(_str(operator_id), entry.get("occurred_at") or datetime.now(timezone.utc))
     if entry_type == "kpi":
         try:
             from app.services import bonus_service

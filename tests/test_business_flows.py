@@ -707,7 +707,7 @@ class BusinessFlowTests(unittest.TestCase):
 
             notif = pg_one(
                 """SELECT * FROM admin_notifications
-                   WHERE operator_id=%s AND status='new'
+                   WHERE operator_id=%s AND status='new' AND payload_json->>'kind'='split_income_review'
                    ORDER BY created_at DESC LIMIT 1""",
                 (self.operator["id"],),
             )

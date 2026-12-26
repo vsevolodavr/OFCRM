@@ -238,4 +238,7 @@ def close_shift_session_payload(
             row["duration_minutes"] = max(0, int((row["ended_at"] - row["started_at"]).total_seconds() // 60))
         except Exception:
             pass
+    from app.services.bonus_service import on_shift_closed
+
+    on_shift_closed(row)
     return {"ok": True, "status": "closed", "session": row}, 200

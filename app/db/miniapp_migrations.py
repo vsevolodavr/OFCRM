@@ -1406,6 +1406,21 @@ def _run_migrations_tail():
             (key,),
         )
 
+    if not pg_one("SELECT 1 AS ok FROM miniapp_schema_meta WHERE key='miniapp_shift_day_kpi_v1'"):
+        # Owner, 2026-12-26: shift 100+/250+ counts by the money of the date, also without «Начать смену». Dates of
+        # tiger chatters since the bonus start that were missed get their shift KPI once.
+        try:
+            from app.services.bonus_service import _first_shift_day, count_missed_shift_days
+
+            first = _first_shift_day()
+            print(f"missed shift days: {count_missed_shift_days(first) if first else 0} counted")
+        except Exception as exc:
+            print(f"missed shift days failed: {exc}")
+        _try_exec(
+            """INSERT INTO miniapp_schema_meta(key, value) VALUES ('miniapp_shift_day_kpi_v1', '1')
+               ON CONFLICT (key) DO NOTHING"""
+        )
+
 
 def schema_ready() -> bool:
     row = pg_one("SELECT to_regclass('public.miniapp_admin_settings') AS admin_settings")

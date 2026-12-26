@@ -7,7 +7,7 @@ Decisions where the spec is unclear (owner: "сделать логично"):
   the Head of the spec; a King team without a teamlead: owners only. Nobody but an owner decides his own entries.
 * Operator salary percentages stay as they are (owner): the 20/23 % rule of the spec is not applied.
 * Shifts 100+/250+ are fixed by the chatter from his payments (no admin approval), the KPI entry is approved
-  at once. A fixation is its own record with a 7-day timer.
+  at once. What he did not fix counts by itself, by the money of the day (see "shift 100+ / 250+" below). A fixation is its own record with a 7-day timer.
 * An event counts in the period in which it was approved (approved_at), so closed periods never change.
 * Numbers (thresholds, sums, days) are agency settings; defaults are the SYNDICATE values of the spec.
 """
@@ -19,6 +19,7 @@ import logging
 import re
 import time
 from datetime import date, datetime, time as dtime, timedelta, timezone
+from decimal import Decimal
 from uuid import uuid4
 
 from app.db.pg import pg_conn, pg_exec, pg_fetch, pg_one
@@ -45,6 +46,7 @@ DEFAULT_RULES = {
     "growth_amount": 150,   # $ net on top for a growth event
     "remind_days": [3, 6],  # reminders to the chatter (and the approver on the last one)
     "back_days": 3,         # how old the "$80 net" date may be
+    "shift_max_hours": 24,  # a shift left open covers only its first hours, later payments count by their date
     "day_limit": False,     # max 2 tigers per calendar day (off in SYNDICATE rules)
 }
 
@@ -164,7 +166,7 @@ def update_rules_payload(data: dict, user_id: str):
             new["tiger_levels"] = parse_levels(data["tiger_levels"]) if isinstance(data["tiger_levels"], str) else data["tiger_levels"]
         if "fix_levels" in data:
             new["fix_levels"] = parse_levels(data["fix_levels"]) if isinstance(data["fix_levels"], str) else data["fix_levels"]
-        for k in ("shift_min", "shift_high", "fix_days", "fix_min", "fix_target", "growth_amount", "back_days"):
+        for k in ("shift_min", "shift_high", "shift_max_hours", "fix_days", "fix_min", "fix_target", "growth_amount", "back_days"):
             if k in data and str(data[k]).strip() != "":
                 new[k] = int(float(str(data[k]).replace(",", ".")))
         if "remind_days" in data:
@@ -177,7 +179,7 @@ def update_rules_payload(data: dict, user_id: str):
         return {"ok": False, "error": "invalid_rules"}, 400
     if (new["shift_min"] <= 0 or new["shift_high"] <= new["shift_min"] or not (1 <= new["fix_days"] <= 60)
             or new["fix_min"] <= 0 or new["fix_target"] <= new["fix_min"] or new["growth_amount"] <= 0
-            or not (0 <= new["back_days"] <= 60)
+            or not (0 <= new["back_days"] <= 60) or not (1 <= new["shift_max_hours"] <= 72)
             or any(d < 1 or d >= new["fix_days"] for d in new["remind_days"])):
         return {"ok": False, "error": "invalid_rules"}, 400
     set_setting("bonus_rules", json.dumps(new), user_id)
@@ -825,32 +827,107 @@ _LATE_ONLY_APPROVED = """
              AND (NOT COALESCE((meta_json->>'late_income')::boolean, false) OR status IN ('approved','cancel_requested'))"""
 
 
-def shift_total(operator_id: str, shift: dict) -> tuple[float, str | None]:
-    """Net of the shift: platform payments count at once, Crypto/TG Wallet/PayPal/card when approved.
+def _shift_end(shift: dict, now: datetime, max_hours) -> datetime:
+    return min(shift.get("ended_at") or now, shift["started_at"] + timedelta(hours=float(max_hours)))
+
+
+def _is_running(shift: dict, now: datetime, max_hours) -> bool:
+    return not shift.get("ended_at") and now < shift["started_at"] + timedelta(hours=float(max_hours))
+
+
+def shift_day_money(day: date, shifts: list, pays: list, now: datetime, max_hours, tz) -> dict:
+    """Money of one shift date (owner, 2026-12-26). A shift owns the payments made during it and belongs to the date
+    it started; a shift left open owns only its first `max_hours`. Payments outside every shift belong to their own
+    calendar date and are added to the shift of that date; without a shift the date counts on its own.
+    Two shifts of one date do not add up: the better one counts."""
+    spans = [(s, s["started_at"], _shift_end(s, now, max_hours)) for s in sorted(shifts, key=lambda x: x["started_at"])]
+    by_shift: dict = {}
+    outside = []
+    for p in pays:
+        owner = None
+        for s, start, end in spans:
+            if start <= p["occurred_at"] <= end:
+                owner = str(s["id"])
+        if owner:
+            by_shift.setdefault(owner, []).append(p)
+        elif p["occurred_at"].astimezone(tz).date() == day:
+            outside.append(p)
+
+    def total_of(rows):
+        return sum((Decimal(str(r["amount"] or 0)) for r in rows), Decimal("0"))
+
+    own = [s for s, start, _ in spans if start.astimezone(tz).date() == day]
+    best = max(own, key=lambda s: total_of(by_shift.get(str(s["id"]), [])), default=None)
+    rows = (by_shift.get(str(best["id"]), []) if best else []) + outside
+    models: dict = {}
+    for r in rows:
+        models[r["model_id"]] = models.get(r["model_id"], Decimal("0")) + Decimal(str(r["amount"] or 0))
+    return {"total": float(total_of(rows)), "shift": best,
+            "model_id": max(models, key=models.get) if models else None,
+            "last_at": max((r["occurred_at"] for r in rows), default=None)}
+
+
+def _day_bounds(day: date) -> tuple[datetime, datetime]:
+    tz = _tz()
+    return datetime.combine(day, dtime(), tzinfo=tz), datetime.combine(day + timedelta(days=1), dtime(), tzinfo=tz)
+
+
+def _day_shifts(operator_id: str, start: datetime, end: datetime) -> list[dict]:
+    return pg_fetch(
+        """SELECT * FROM shift_sessions WHERE operator_id::text=%s AND status <> 'rejected'
+             AND started_at >= %s AND started_at < %s ORDER BY started_at""",
+        (str(operator_id), start, end),
+    ) or []
+
+
+def _day_payments(operator_id: str, start: datetime, end: datetime) -> list[dict]:
+    """Net payments: platform ones count at once, Crypto/TG Wallet/PayPal/card when approved.
     Late payments (долеты) count by the time the money came, and only once they are approved."""
-    end = shift.get("ended_at") or _now()
-    row = pg_one(
-        """SELECT COALESCE(SUM(amount) FILTER (WHERE entry_type='standard' AND status IN ('approved','pending_admin','cancel_requested')),0)
-                + COALESCE(SUM(amount) FILTER (WHERE entry_type='alt' AND status='approved'),0) AS total
+    return pg_fetch(
+        """SELECT occurred_at, amount, model_id::text AS model_id
            FROM income_entries WHERE operator_id::text=%s AND entry_type IN ('standard','alt')
-             AND occurred_at BETWEEN %s AND %s""" + _LATE_ONLY_APPROVED,
-        (str(operator_id), shift["started_at"], end),
-    ) or {}
-    top = pg_one(
-        """SELECT model_id::text AS model_id FROM income_entries
-           WHERE operator_id::text=%s AND entry_type IN ('standard','alt') AND status IN ('approved','pending_admin','cancel_requested')
-             AND occurred_at BETWEEN %s AND %s""" + _LATE_ONLY_APPROVED + """ GROUP BY model_id ORDER BY SUM(amount) DESC LIMIT 1""",
-        (str(operator_id), shift["started_at"], end),
-    ) or {}
-    return float(row.get("total") or 0), top.get("model_id")
+             AND ((entry_type='standard' AND status IN ('approved','pending_admin','cancel_requested'))
+                  OR (entry_type='alt' AND status='approved'))
+             AND occurred_at >= %s AND occurred_at < %s""" + _LATE_ONLY_APPROVED,
+        (str(operator_id), start, end),
+    ) or []
 
 
-def _shift_kpi_entry(operator_id: str, shift_id: str):
-    return pg_one(
+def day_money(operator_id: str, day: date) -> dict:
+    max_hours = rules()["shift_max_hours"]
+    span = timedelta(hours=float(max_hours))
+    start, end = _day_bounds(day)
+    return shift_day_money(day, _day_shifts(operator_id, start - span, end), _day_payments(operator_id, start, end + span),
+                           _now(), max_hours, _tz())
+
+
+def _shift_day(shift: dict) -> date:
+    return shift["started_at"].astimezone(_tz()).date()
+
+
+def shift_total(operator_id: str, shift: dict) -> tuple[float, str | None]:
+    m = day_money(operator_id, _shift_day(shift))
+    return m["total"], m["model_id"]
+
+
+def _day_kpi_entry(operator_id: str, day: date, conn=None):
+    """The shift KPI entry of a date (one per date; the highest if older data has two)."""
+    rows = pg_fetch(
         """SELECT * FROM income_entries WHERE operator_id::text=%s AND entry_type='kpi'
-             AND meta_json->>'shift_id'=%s AND status IN ('approved','pending_admin') ORDER BY created_at DESC LIMIT 1""",
-        (str(operator_id), str(shift_id)),
-    )
+             AND meta_json->>'shift_date'=%s AND status IN ('approved','pending_admin') ORDER BY created_at DESC""",
+        (str(operator_id), day.isoformat()), conn=conn,
+    ) or []
+    return max(rows, key=lambda e: SHIFT_POINTS.get(kind_of(e.get("entry_subtype")), 0), default=None)
+
+
+def _day_state(operator_id: str, day: date, money: dict, existing: dict | None) -> dict:
+    r = rules()
+    total = money["total"]
+    level = 250 if total >= r["shift_high"] else (100 if total >= r["shift_min"] else 0)
+    fixed = 0
+    if existing:
+        fixed = 250 if kind_of(existing.get("entry_subtype")) == "shift250" else 100
+    return {"total": round(total, 2), "level": level, "fixed": fixed, "can_fix": level > fixed, "date": day.isoformat()}
 
 
 def shift_kpi_state(operator_id: str, shift: dict | None = None) -> dict:
@@ -858,17 +935,11 @@ def shift_kpi_state(operator_id: str, shift: dict | None = None) -> dict:
     if not shift:
         return {"ok": True, "shift_id": None, "level": 0, "fixed": 0, "can_fix": False}
     r = rules()
-    total, _ = shift_total(operator_id, shift)
-    level = 250 if total >= r["shift_high"] else (100 if total >= r["shift_min"] else 0)
-    existing = _shift_kpi_entry(operator_id, str(shift["id"]))
-    fixed = 0
-    if existing:
-        fixed = 250 if kind_of(existing.get("entry_subtype")) == "shift250" else 100
-    return {"ok": True, "shift_id": str(shift["id"]), "total": round(total, 2), "level": level, "fixed": fixed,
-            "can_fix": level > fixed, "shift_min": r["shift_min"], "shift_high": r["shift_high"],
-            "label": label_of("shift250" if level == 250 else "shift100") if level else "",
+    day = _shift_day(shift)
+    st = _day_state(operator_id, day, day_money(operator_id, day), _day_kpi_entry(operator_id, day))
+    return {"ok": True, "shift_id": str(shift["id"]), **st, "shift_min": r["shift_min"], "shift_high": r["shift_high"],
+            "label": label_of("shift250" if st["level"] == 250 else "shift100") if st["level"] else "",
             "closed": bool(shift.get("ended_at")),
-            "date": shift["started_at"].astimezone(_tz()).date().isoformat(),
             "started_at": shift["started_at"].isoformat(),
             "ended_at": shift["ended_at"].isoformat() if shift.get("ended_at") else None}
 
@@ -889,34 +960,86 @@ def _shift_fix_window_start() -> datetime:
     return max(start, released) if released else start
 
 
+def _first_shift_day() -> date | None:
+    """Shift dates before the bonus start (16.12.2026) never get a new shift KPI."""
+    start = bonus_from() or _bonus_released_at()
+    return start.astimezone(_tz()).date() if start else None
+
+
+def _counts_tigers(operator_id: str) -> bool:
+    return SCHEME_FLAGS.get(operator_scheme(operator_id), (False, False))[0]
+
+
 def auto_fix_shift_at(operator_id: str, at: datetime | None):
-    """A payment landed in a shift that is already closed (a late payment / долет, or Crypto approved after the
-    shift ended): the shift 100+/250+ counts by itself, the chatter has nothing to press."""
+    """A payment landed (sent, sent late or approved): the shift 100+/250+ of its date counts by itself.
+    Only the shift that is running now keeps its own «Зафиксировать KPI» window until it is closed."""
     try:
         if not at or not operator_id:
             return None
         op_id = str(operator_id)
-        shift = _shift_for(op_id, at)
-        if not shift or not shift.get("ended_at"):
-            return None  # the open shift keeps its own «Зафиксировать KPI» window
-        released = _bonus_released_at()
-        if released and shift["ended_at"] < released:
-            return None
-        st = shift_kpi_state(op_id, shift)
-        if not st["can_fix"]:
-            return None
-        before = SHIFT_POINTS.get("shift250" if st["fixed"] == 250 else ("shift100" if st["fixed"] == 100 else ""), 0)
-        user = pg_one("SELECT user_id::text AS uid FROM operators WHERE id::text=%s", (op_id,)) or {}
-        payload, status = _fix_shift(op_id, user.get("uid"), shift, st)
-        if status == 200:
-            day = shift["started_at"].astimezone(_tz())
-            added = SHIFT_POINTS["shift250" if st["level"] == 250 else "shift100"] - before
-            _notify_operator(op_id, f"Смена {day:%d.%m} засчитана: {st['level']}+",
-                             f"С долётами за смену ${st['total']:.2f} net, +{added} 🐯.")
-        return payload
+        max_hours = rules()["shift_max_hours"]
+        now = _now()
+        day = at.astimezone(_tz()).date()
+        for s in _day_shifts(op_id, at - timedelta(hours=float(max_hours)), at + timedelta(seconds=1)):
+            if s["started_at"] <= at <= _shift_end(s, now, max_hours):
+                day = _shift_day(s)
+        return count_shift_day(op_id, day)
     except Exception:
         log.exception("auto shift KPI failed")
         return None
+
+
+def count_shift_day(operator_id: str, day: date):
+    """Counts the shift KPI of one date if its money reached a higher level; None = nothing to count."""
+    first = _first_shift_day()
+    if first and day < first:
+        return None
+    max_hours = rules()["shift_max_hours"]
+    now = _now()
+    start, end = _day_bounds(day)
+    if any(_shift_day(s) == day and _is_running(s, now, max_hours) for s in _day_shifts(operator_id, start, end)):
+        return None
+    money = day_money(operator_id, day)
+    st = _day_state(operator_id, day, money, _day_kpi_entry(operator_id, day))
+    if not st["can_fix"]:
+        return None
+    user = pg_one("SELECT user_id::text AS uid FROM operators WHERE id::text=%s", (str(operator_id),)) or {}
+    payload, status = _save_day_kpi(operator_id, user.get("uid"), day, money, st)
+    if status != 200:
+        return None
+    before = SHIFT_POINTS.get({250: "shift250", 100: "shift100"}.get(st["fixed"], ""), 0)
+    added = SHIFT_POINTS["shift250" if st["level"] == 250 else "shift100"] - before
+    _notify_operator(operator_id, f"Смена {day:%d.%m} засчитана: {st['level']}+",
+                     f"Сумма ${st['total']:.2f} net" + (f", +{added} 🐯." if _counts_tigers(operator_id) else "."))
+    return payload
+
+
+def count_missed_shift_days(date_from: date | None = None) -> int:
+    """Safety net (every half hour, last back_days days) and the one-time catch-up: dates of tiger chatters that
+    reached 100+/250+ and were not counted, e.g. the shift was left open and nobody pressed the button."""
+    today = _now().astimezone(_tz()).date()
+    day = date_from or today - timedelta(days=int(rules()["back_days"]))
+    n = 0
+    ops = [str(o["id"]) for o in pg_fetch("SELECT id FROM operators WHERE is_active ORDER BY created_at") or []]
+    ops = [o for o in ops if _counts_tigers(o)]
+    while day <= today:
+        for op_id in ops:
+            try:
+                if count_shift_day(op_id, day):
+                    n += 1
+            except Exception:
+                log.exception("shift day count failed")
+        day += timedelta(days=1)
+    return n
+
+
+def on_shift_closed(shift: dict | None):
+    """The chatter closed the shift without «Зафиксировать KPI»: it counts anyway."""
+    try:
+        if shift and shift.get("started_at"):
+            count_shift_day(str(shift["operator_id"]), _shift_day(shift))
+    except Exception:
+        log.exception("shift KPI on close failed")
 
 
 def autofix_late_shifts_once() -> int:
@@ -950,38 +1073,49 @@ def fix_shift_kpi_payload(operator_id: str, user_id: str, shift_id: str | None =
     st = shift_kpi_state(operator_id, shift)
     if not st["can_fix"]:
         return {"ok": False, "error": "nothing_to_fix", "state": st}, 409
-    return _fix_shift(operator_id, user_id, shift, st)
+    day = _shift_day(shift)
+    payload, status = _save_day_kpi(operator_id, user_id, day, day_money(operator_id, day), st)
+    if status == 200:
+        payload["state"] = shift_kpi_state(operator_id, shift)
+    return payload, status
 
 
-def _fix_shift(operator_id: str, user_id: str | None, shift: dict, st: dict):
-    kind = "shift250" if st["level"] == 250 else "shift100"
-    label = label_of(kind)
-    total, model_id = shift_total(operator_id, shift)
-    existing = _shift_kpi_entry(operator_id, str(shift["id"]))
-    meta = {"auto_shift": True, "shift_id": str(shift["id"]), "shift_total": round(total, 2),
-            "shift_date": shift["started_at"].astimezone(_tz()).date().isoformat(),
-            "note": f"Смена {shift['started_at'].astimezone(_tz()):%d.%m %H:%M}: ${total:.2f} net"}
+def _save_day_kpi(operator_id: str, user_id: str | None, day: date, money: dict, st: dict):
+    shift = money["shift"]
+    total = money["total"]
+    label = label_of("shift250" if st["level"] == 250 else "shift100")
+    when = f"{shift['started_at'].astimezone(_tz()):%d.%m %H:%M}" if shift else f"{day:%d.%m}"
+    meta = {"auto_shift": True, "shift_total": round(total, 2), "shift_date": day.isoformat(),
+            "note": f"Смена {when}: ${total:.2f} net"}
+    if shift:
+        meta["shift_id"] = str(shift["id"])
+    occurred_at = min((shift.get("ended_at") if shift else money["last_at"]) or _now(), _now())
     with pg_conn() as conn:
+        # Two requests (a payment and the half-hour check) must not create the entry twice.
+        pg_one("SELECT pg_advisory_xact_lock(hashtext(%s)) IS NULL AS ok", (f"shift-kpi:{operator_id}:{day}",), conn=conn)
+        existing = _day_kpi_entry(operator_id, day, conn=conn)
+        if existing and SHIFT_POINTS.get(kind_of(existing.get("entry_subtype")), 0) >= SHIFT_POINTS["shift250" if st["level"] == 250 else "shift100"]:
+            return {"ok": False, "error": "nothing_to_fix"}, 409
         if existing:
             # 100+ is replaced by 250+ (a shift gives at most 2 tigers).
             pg_exec("UPDATE income_entries SET entry_subtype=%s, meta_json=%s::jsonb, approved_at=now() WHERE id=%s",
                     (label, json.dumps({**_payload(existing.get("meta_json")), **meta}), existing["id"]), conn=conn)
-            entry = pg_one("SELECT * FROM income_entries WHERE id=%s", (existing["id"],), conn=conn)
+            entry = existing
         else:
-            if not model_id:
+            if not money["model_id"]:
                 return {"ok": False, "error": "no_payments"}, 400
             entry = pg_one(
                 """INSERT INTO income_entries (operator_id, model_id, entry_type, entry_subtype, amount, meta_json, status,
                        occurred_at, approved_at)
                    VALUES (%s,%s,'kpi',%s,0,%s::jsonb,'approved',%s, now()) RETURNING *""",
-                (str(operator_id), model_id, label, json.dumps(meta), min(shift.get("ended_at") or _now(), _now())),
+                (str(operator_id), money["model_id"], label, json.dumps(meta), occurred_at),
                 conn=conn,
             )
             pg_exec("INSERT INTO income_entry_events (income_entry_id, actor_user_id, event_type, comment) VALUES (%s,%s,'approved',%s)",
                     (entry["id"], user_id, "auto shift KPI"), conn=conn)
     clear_cache()
     notify_levels(str(operator_id))
-    return {"ok": True, "entry_id": str(entry["id"]), "state": shift_kpi_state(operator_id, shift)}, 200
+    return {"ok": True, "entry_id": str(entry["id"])}, 200
 
 
 def recheck_shift_for_entry(entry: dict):
@@ -989,25 +1123,30 @@ def recheck_shift_for_entry(entry: dict):
     occ = entry.get("occurred_at")
     if not occ:
         return
-    shift = _shift_for(str(entry["operator_id"]), occ)
-    if not shift:
-        return
-    existing = _shift_kpi_entry(str(entry["operator_id"]), str(shift["id"]))
+    op_id = str(entry["operator_id"])
+    # The date the payment counted for: its shift's date, else its own (both are checked, only a real drop acts).
+    shift = _shift_for(op_id, occ)
+    for day in sorted({_shift_day(shift) if shift else occ.astimezone(_tz()).date(), occ.astimezone(_tz()).date()}):
+        _recheck_shift_day(op_id, day)
+
+
+def _recheck_shift_day(op_id: str, day: date):
+    existing = _day_kpi_entry(op_id, day)
     if not existing or not _payload(existing.get("meta_json")).get("auto_shift"):
         return
     r = rules()
-    total, _ = shift_total(str(entry["operator_id"]), shift)
+    total = day_money(op_id, day)["total"]
     cur = kind_of(existing.get("entry_subtype"))
     if total >= r["shift_high"] or (cur == "shift100" and total >= r["shift_min"]):
         return
     if total >= r["shift_min"]:
         pg_exec("UPDATE income_entries SET entry_subtype=%s WHERE id=%s", (label_of("shift100"), existing["id"]))
-        _notify_operator(str(entry["operator_id"]), "KPI смены понижен до 100+", f"После отклонения платежа сумма смены ${total:.2f}.")
+        _notify_operator(op_id, "KPI смены понижен до 100+", f"После отклонения платежа сумма смены ${total:.2f}.")
     else:
         pg_exec("""UPDATE income_entries SET status='rejected', rejected_at=now(),
                    meta_json = meta_json || jsonb_build_object('rejection', jsonb_build_object('code','other','label','Сумма смены ниже порога'))
                    WHERE id=%s""", (existing["id"],))
-        _notify_operator(str(entry["operator_id"]), "KPI смены снят", f"После отклонения платежа сумма смены ${total:.2f}, меньше ${r['shift_min']}.")
+        _notify_operator(op_id, "KPI смены снят", f"После отклонения платежа сумма смены ${total:.2f}, меньше ${r['shift_min']}.")
     clear_cache()
 
 
@@ -1229,6 +1368,10 @@ def run_reminders() -> int:
             if age > timedelta(hours=48) and _send_once(f"ev:{e['id']}:48", list(OWNER_TELEGRAM_IDS),
                                                          f"KPI «{e['entry_subtype']}» ждёт подтверждения больше 48 часов."):
                 sent += 1
+    try:
+        count_missed_shift_days()
+    except Exception:
+        log.exception("missed shift days check failed")
     try:
         sent += release_fired_operators()
         sent += close_finished_periods()
